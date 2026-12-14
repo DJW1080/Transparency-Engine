@@ -1,0 +1,70 @@
+# Transparency Engine for Firefox
+
+Version 0.1.0 is a local pilot for Firefox desktop 140 or later. Open the toolbar shield to see the current page’s network requests, inspect possible canvas fingerprinting signals, set blocking rules and save a signed activity receipt. No build, account or external service is required.
+
+## Load the pilot
+
+[Download the Firefox test ZIP](https://github.com/DJW1080/Transparency-Engine/raw/refs/heads/main/output/transparency-engine-0.1.0-firefox.zip) and leave it compressed. If you cloned the repository, the same ZIP is in the `output` directory.
+
+1. Open Firefox and enter `about:debugging#/runtime/this-firefox` in the address bar.
+2. Choose **Load Temporary Add-on**. Select `transparency-engine-0.1.0-firefox.zip`. For development, select [extension/manifest.json](extension/manifest.json) instead.
+3. Open a regular website in a normal window, or reload a tab that was already open. Use Firefox’s Extensions menu to open **Transparency Engine**. Pin it to the toolbar for easier access.
+4. If the panel reports limited coverage, use **Grant website access** to restore the requested permissions. Reload the website. A test profile is a good way to try the pilot away from everyday browsing.
+
+The ZIP is unsigned. Firefox unloads [temporary extensions](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/) on restart. Some local data, such as settings, can survive temporary removal. For ongoing installation on standard Firefox, the extension needs [Mozilla signing](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/). This pilot has not been submitted to Mozilla or published on Firefox Add-ons.
+
+## Try a controlled example
+
+From the project directory, run the local fixture with Python 3.9 or later.
+
+```sh
+python3 tests/fixture.py
+```
+
+On Windows, `py -3 tests/fixture.py` also works if the Python launcher is installed. Open [the local test page](http://localhost:8765/) in Firefox with the extension loaded. It reads a drawing and has a button that requests a separate image from a second hostname on the same computer.
+
+1. Open the shield. Look for **Canvas read**. No image request has been made yet.
+2. Choose **Strict**. Return to the page and select **Request the image**. The image should be unavailable and the server count should remain zero.
+3. Open the shield, select the blocked `127.0.0.1` request and choose **Allow once**. Click **Request the image** again within 60 seconds without reloading the page. The terminal should report one arrival.
+4. Click the page button a third time. The image should be unavailable again. The total at the server should still be one.
+5. Open **Export receipt**, review the preview and choose **Save JSON**. Save the fingerprint and checkpoint separately. Use **Print / PDF** on the same screen for a readable copy. The gear menu can check the downloaded JSON offline.
+6. Return to **Standard** when finished. Stop the test server with Ctrl+C.
+
+## Controls and evidence
+
+| Control | Effect on future requests |
+| --- | --- |
+| Standard, the default | Blocks third-party requests matching the seven [listed service domains](docs/trackers.md) and their subdomains. Allows other covered requests by default. |
+| Strict | Blocks covered third-party resources by default. This can stop sign-in, payments and video playback. The selector changes the mode for **all** sites. |
+| Block here / Always allow here | Saves a rule for this exact top-level hostname and destination hostname. Rules apply across paths, ports and HTTP/HTTPS. A saved rule overrides the mode. Use **Site rules** to remove it. |
+| Allow once | Overrides the rule for the next matching GET in this tab, to this hostname and of this resource type. A different path or port may match. One pending grant per tab. It expires on use, after 60 seconds, on a new observed top-level request, or if revoked. The extension never resubmits a form. |
+| Clear | Discards the current page’s timeline and temporary grant. Saved rules, the signing key and any exported files remain. |
+
+**Allowed** records the engine’s decision. Check the event detail for completion, a cache hit, redirection, failure or an unconfirmed outcome. **Blocked** requires a block decision and Firefox reporting cancellation. Another extension or browser protection may also affect a request. The toolbar badge counts confirmed cancellations among retained entries.
+
+A **Canvas read** is a page-reported call to `toDataURL`, `toBlob` or `getImageData`. Reports are batched for about 180 ms per frame, with counts capped at 10,000 per API per batch. Page code can imitate or suppress them. Event times reflect observation on the device. Timing cannot establish that a site sent image data or intended to identify someone.
+
+## Privacy and limits
+
+- Firefox supplies [request events](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest) and destination metadata for permitted sites. Broad HTTP and HTTPS access is necessary to see requests from the page to other hosts. The extension uses blocking permission to cancel covered requests before they proceed. It never substitutes fabricated device values.
+- The extension makes no network calls of its own. It has no analytics, server, membership check, public reporting or automatic bypass. It discards full URLs, query strings and paths from records. It does not request headers, cookies, form contents, message bodies or image pixels.
+- Up to 200 entries per current page in up to 48 tabs are kept in memory using [Firefox session storage](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/session). Each observed top-level request starts a new timeline, including a reload or top-level redirect. Closing the tab discards its timeline. Earlier entries can be evicted. The panel indicates known gaps. Capture can also miss events.
+- Only mode and saved hostname rules persist in extension local storage. A non-extractable signing key is created in local IndexedDB on first export. A print preview uses a one-use session copy and removes it on opening. The print tab and downloaded files may outlive the timeline. Treat hostnames, times and signed exports as sensitive. The public key can link receipts.
+- The signature protects a snapshot at export. The PDF is a readable summary. Use the original JSON and separately saved references to verify integrity. See [offline verification and its limits](docs/receipts.md).
+- Scope excludes top-level blocking, private windows, Firefox restricted pages, unsupported protocols, traffic without a tab, other apps and server-side transfers. Standard mode uses a deliberately short list. Audio, hardware probing and other fingerprinting techniques are outside this pilot. No claim of full device protection is made.
+
+## Development
+
+Firefox loads the files in [extension](extension/) directly. The background event page applies [policy](extension/policy.js), correlates request outcomes through the [engine](extension/engine.js), and signs exports through [receipts](extension/receipts.js). Page signals cross an isolated content script. Only the extension popup can issue commands. The popup and print view use local HTML, CSS and JavaScript.
+
+Use Node.js 22 or later, Python 3.9 or later and desktop Firefox on PATH. Set the `FIREFOX` environment variable to the executable if needed. No npm packages are required to build or run the tests.
+
+```sh
+node --test tests/*.test.mjs
+python3 tools/package.py
+python3 -B tests/firefox.py --addon output/transparency-engine-0.1.0-firefox.zip --rounds 100
+```
+
+The packaging script checks the manifest and ZIP contents. The integration runner uses a temporary profile, loopback server and Firefox’s built-in Marionette driver. It sets `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1` only for its temporary Firefox subprocess. Run it on a trusted development computer. It loads the popup document as a tab targeting the fixture, exercises the controls, checks the server counts, and verifies both original and altered receipts. Add `--screenshots /tmp/te-check` on Linux to capture images and an A4 sample PDF. Omit `--addon` to test the source directory.
+
+For optional packaging checks, run `web-ext lint --source-dir=extension` with Mozilla’s web-ext installed. Before wider release, test supported operating systems, assess breakage on representative sites and review the permissions, storage and signing design independently.
