@@ -11,7 +11,9 @@ Version 0.1.0 is a local pilot for Firefox desktop 140 or later. Open the toolba
 3. Open a regular website in a normal window, or reload a tab that was already open. Use Firefox’s Extensions menu to open **Transparency Engine**. Pin it to the toolbar for easier access.
 4. If the panel reports limited coverage, use **Grant website access** to restore the requested permissions. Reload the website. A test profile is a good way to try the pilot away from everyday browsing.
 
-The ZIP is unsigned. Firefox unloads [temporary extensions](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/) on restart. Some local data, such as settings, can survive temporary removal. For ongoing installation on standard Firefox, the extension needs [Mozilla signing](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/). This pilot has not been submitted to Mozilla or published on Firefox Add-ons.
+The ZIP is unsigned. Firefox unloads [temporary extensions](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/) on restart. Some local data, such as settings, can survive temporary removal.
+
+Version 0.1.0 was submitted to Mozilla for signing and public distribution under the [MIT License](https://spdx.org/licenses/MIT.html). Once Mozilla publishes the signed version, you can install it from [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/transparency-engine/).
 
 ## Try a controlled example
 
