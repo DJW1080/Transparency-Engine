@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+web-ext-artifacts/
+.DS_Store
+
+# Local project brief, draft proposal and design reference
+/The-Transparency-Engine-Project-AR.pdf
+/output/pdf/
+/docs/popup-concept.png
+
+# Exported activity receipts and local test output
+transparency-*.json
+/screenshots/
