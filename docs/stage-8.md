@@ -1,6 +1,8 @@
 # Stage 8 · Follow a test address, explain the evidence and prepare for a pilot
 
-**Proposal for 0.8.0 · 17 December 2026 · Firefox, Chrome and Microsoft Edge desktop**
+**Original plan for 0.8.0 · 17 December 2026 · Firefox, Chrome and Microsoft Edge desktop**
+
+**Implementation update** · The [candidate and validation record](stage-8-validation.md) now track actual outcomes. For a walkthrough, [try Repeat a test](tracing.md#repeat-a-test-with-two-fictional-addresses). The estimates and gates below are the original plan.
 
 **First decision.** Can we distinguish a request that changes with a fictional email address from one that keeps sending an old copy? Spend the first two developer days testing this distinction. A convincing-looking false result would make both the summary and the pilot misleading.
 

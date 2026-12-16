@@ -1,10 +1,45 @@
 # Trace my data
 
-In **0.7.1**, [follow a generated test address](stage-7.md#follow-a-test-address) on your own test page, or try the [two local email cases](stage-6.md#try-the-two-email-cases). Trace can check request URLs for email-shaped query values in memory without saving the values. This is separate from email field monitoring. It also supports optional audio buffer reports and shows when the browser prepared to send. From 0.7.0, the ordinary timeline independently records preparation to send and the start of a response when available. These flags can appear in signed snapshots and local history. The URL results and audio reports remain live only.
+From **0.7.1**, [follow a generated test address](stage-7.md#follow-a-test-address) on your own test page, or try the [two local email cases](stage-6.md#try-the-two-email-cases). Trace can check request URLs for email-shaped query values in memory without saving the values. This is separate from email field monitoring. It also supports optional audio buffer reports and shows when the browser prepared to send. From 0.7.0, the ordinary timeline independently records preparation to send and the start of a response when available. These flags can appear in signed snapshots and local history. The URL results and audio reports remain live only.
 
 Version 0.4.0 introduced three local tools to the [Firefox and Chrome pilots](../README.md). Click the shield on a regular website, then choose **Trace ↗**. Check the site shown before starting. You can use **Flow lab** and **Check an alias** without starting a watch.
 
 In version 0.5.0, all three tools are also available in [Microsoft Edge](edge.md). You can [compare requests before and after one action](stage-5.md) during a watch in all three browsers. The marker and comparison stay in the trace tab and clear with the live rows.
+
+## Repeat a test with two fictional addresses
+
+**Firefox users** · Use Firefox 153 or later for a change or fixed-value verdict. Earlier versions lack the [document identity supplied by newer Firefox versions](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Work_with_documentId). The observed rows remain inspectable, but Trace has to report **Inconclusive**. This can also happen on newer browsers when coverage is incomplete.
+
+Start this short exercise in a disposable Firefox, Chrome or Edge desktop profile with the 0.8.0 test build loaded. It requires no account. Keep it on a page you control. A website, its server and your clipboard can retain a copy of anything you paste.
+
+1. In the project folder run `python3 -B tests/fixture.py` (on Windows, `python -B tests/fixture.py`). Open [the local exercise](http://localhost:8765/repeat). The default example sends the address as a query value to a receiver on this computer.
+2. Open the shield, then **Trace ↗ → Repeat a test**. The five-minute clock starts. Use **Select address** and copy the highlighted text. The extension never fills in or submits the page for you.
+3. Choose **Start pass → Go to watched tab**. Paste into **Test address** and choose **Perform action** once. Wait for the fixture’s message. Switch back to Trace and choose **End pass**.
+4. Repeat step 3 with the newly displayed address B, then with the original A, copying each address from Trace. **View row 2** opens the middle request. Check the destination, pass and browser outcome.
+5. For a useful control, open **Facilitator controls** on the exercise page, select **Read and send first copy**, then **Reset example**. Use **Clear rows** in Trace to rotate both addresses and repeat the three passes. The second pass now carries A even though you entered B. Restart the watch if time runs short.
+6. Choose **Stop & erase**, reset and close the local page, replace the clipboard contents and stop the server with Ctrl+C. Clearing Trace leaves the ordinary activity timeline and previously saved files alone.
+
+If Trace warns that a request started late or its timing was uncertain, check the rows, then choose **Clear rows** and repeat the three passes with the fresh pair. Wait until Trace says **Recording** before acting. Wait for the page to finish before ending each pass.
+
+![A changing example with links to three observations](store/images/firefox-repeat.png)
+
+| What Trace reports | What it means in this exercise |
+| --- | --- |
+| Address followed the changes | A whole query value matched A, B and A in order. |
+| SHA-256 followed the changes | A whole query value matched the corresponding lowercase hexadecimal digest each time. |
+| Same value each time | All three carried the same recognised value. A separate copy can produce this result even if the page never reads the test field. |
+| No request observed | Trace saw no eligible request. Some activity can be missed. |
+| Inconclusive | There was insufficient, ambiguous or incomplete evidence. Try the unrelated counter, POST body or Base64 examples. The local receiver can confirm data that Trace cannot see. |
+
+The browser sees a request start. The exercise page separately checks a digest returned by the receiver. Only the second observation confirms what reached that receiver. Neither establishes how another service uses, stores or shares data.
+
+### What the comparison checks
+
+Trace groups requests by host, method, resource type, known endpoint and redirect step. Different paths can share a group. A positive result requires one unambiguous request per pass and a consistent representation. Only complete, once-decoded query values are compared, case sensitively. Keys, URL fragments, nested encodings, bodies, headers and other transformations are outside this check. The only values the extension hashes are its own generated fictional addresses.
+
+This mode watches requests for the selected top document. It does not activate page read hooks. Each pass is assigned by browser start time. Uncertain timing, missing coverage or loss of rows can invalidate a result. Trace retains up to 200 rows, skips checking URLs over 8,192 characters and erases the test on expiry, stop, document change, loss of access or tab closure. **Clear rows** starts a new pair without extending the clock. Generated values and matches stay out of activity receipts, saved history and printing. Ordinary request metadata such as a host and time may still appear there.
+
+See the [validation results](stage-8-validation.md) and [privacy notice](privacy.md).
 
 ## Try it with a test address
 

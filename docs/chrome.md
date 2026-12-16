@@ -1,12 +1,14 @@
-# Chrome pilot 0.7.1
+# Chrome pilot 0.8.0
 
 This is a local development build for desktop Chrome 145 or later. It uses Chrome's [declarative network rules](https://developer.chrome.com/docs/extensions/reference/api/declarativeNetRequest) for blocking. The browser can keep enforcing rules while the background worker sleeps.
+
+The 0.8.0 test candidate adds [Repeat a test](tracing.md#repeat-a-test-with-two-fictional-addresses) and [linked findings](receipts.md) in Inspect and print. Check the [validation record](stage-8-validation.md) before testing. The previous published release remains [0.7.1](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.7.1).
 
 [Stage 7](stage-7.md) adds company filters and dated sources, two optional browser observations in signed receipts and a separate opt-in test address in Trace. The same seven Standard rules apply.
 
 ## Load the extension
 
-1. Extract the [Chrome ZIP](../output/transparency-engine-0.7.1-chrome.zip) into an empty folder. If you built from source, use the generated `output/chrome` folder directly. The source folder named `chrome` needs the packaging step below.
+1. Extract the [Chrome ZIP](../output/transparency-engine-0.8.0-chrome.zip) into an empty folder. If you built from source, use the generated `output/chrome` folder directly. The source folder named `chrome` needs the packaging step below.
 2. In a separate desktop Chrome profile, go to `chrome://extensions` and enable **Developer mode**. Click **Load unpacked** and select the folder containing the extracted manifest.
 3. Pin the shield from the Extensions menu. Allow website access for the sites you want to test. Open or reload a normal HTTP or HTTPS page.
 4. Click the shield. Select an event for details. Use the gear to check a previously downloaded receipt. To uninstall, choose **Remove** on the extension card. Exported files stay on disk.

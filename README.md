@@ -2,16 +2,26 @@
 
 Open the shield to see a page's network activity and canvas signals, change protection and save a signed receipt. The Firefox, Chrome and Microsoft Edge desktop pilots run locally without an account. Each browser profile has its own settings and signing key.
 
-## Stage 7 · Which company and what evidence?
+## Stage 8 · Does the request change with the address?
 
-**[Download 0.7.1 on GitHub](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.7.1)** for [Firefox](#firefox-071), [Chrome](#chrome-071) or [Microsoft Edge](#microsoft-edge-071). Choose the ZIP named for your browser under **Assets**. These unsigned desktop test builds share an on-device directory and keep the permissions from 0.6.0.
+**0.8.0 test candidate** for [Firefox](#firefox-080), [Chrome](#chrome-080) and [Microsoft Edge](#microsoft-edge-080). These unsigned builds are for desktop test profiles. For the full repeat comparison use Firefox 153+, Chrome 145+ or Edge 145+. The [published release is 0.7.1](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.7.1).
+
+- **Shield → Trace ↗ → Repeat a test** compares three passes using fictional addresses A, B and A again. It can distinguish a changing query value or SHA-256 digest from an unchanged copy. [Try the local exercise](docs/tracing.md#repeat-a-test-with-two-fictional-addresses).
+- **Shield → Inspect** shows missing coverage, totals and up to three findings. **View rows** opens the original evidence, even after filtering or sorting. The same numbers appear in print and verified saved receipts.
+- A browser match cannot establish delivery or later use. The local exercise has a separate receiver for confirmation. Live test values and matches stay out of signed receipts.
+
+![Example result from the local exercise](docs/store/images/chrome-repeat.png)
+
+[Validation and ZIP checksums](docs/stage-8-validation.md) · [Privacy](docs/privacy.md) · [Australian pilot](docs/stage-8-pilot.md) · [Implementation plan](docs/stage-8.md)
+
+## Stage 7 · Which company and what evidence?
 
 - **Inspect → Company matches** groups destinations by reviewed provider. Select a company or **No company match**, filter the results by browser stage, then expand a host to check the sources. Search also covers documented parent companies. A host association cannot identify who received the data.
 - **Prepared to send** and **Response started** are separate browser observations. When available, these now appear in ordinary signed snapshots, independently of Trace. Older JSON files still verify. Neither signal confirms the contents or server use.
 - **Trace ↗ → Follow a generated test address** looks for an exact match in a URL query on a page you control. This separate opt-in keeps the generated address and match results out of signed snapshots. [Try the two local cases](docs/stage-7.md#follow-a-test-address).
 - The [directory](docs/stage-7-directory.md) covers 20 endpoint patterns and 12 providers. The [seven Standard blocking rules](docs/trackers.md) are unchanged.
 
-See the [Stage 7 guide](docs/stage-7.md) for privacy limits and an explanation of the evidence. The [0.7.1 retest](docs/stage-7-retest.md) covers the twelve [0.7.0 audit findings](docs/code-audit-0.7.0.md). Use the 0.7.1 packages below for testing.
+See the [Stage 7 guide](docs/stage-7.md) for privacy limits and an explanation of the evidence. The [0.7.1 retest](docs/stage-7-retest.md) covers the twelve [0.7.0 audit findings](docs/code-audit-0.7.0.md).
 
 ## Stage 6 · What left the page?
 
@@ -48,15 +58,15 @@ Select **Inspect** to sign a snapshot on this device and open it in a new tab. E
 
 To try a redirect safely, run `python3 tests/fixture.py`, open [the local test page](http://localhost:8765/) in Standard mode and click **Load a cacheable image through a redirect**. Choose **Inspect → Redirect chains**. The image should show HTTP 307 followed by HTTP 200 with a shared chain number. Browser caching can change what appears on a repeat visit.
 
-## Microsoft Edge 0.7.1
+## Microsoft Edge 0.8.0
 
-Extract the [Edge test ZIP](output/transparency-engine-0.7.1-edge.zip) or use the generated `output/edge` folder. In a separate desktop Edge profile, open `edge://extensions`, enable **Developer mode** and choose **Load unpacked**. Select the folder containing `manifest.json`. Reload an ordinary website and open the shield.
+Extract the [Edge test ZIP](output/transparency-engine-0.8.0-edge.zip) or use the generated `output/edge` folder. In a separate desktop Edge profile, open `edge://extensions`, enable **Developer mode** and choose **Load unpacked**. Select the folder containing `manifest.json`. Reload an ordinary website and open the shield.
 
 Edge shares Chrome’s **Allow in this tab** behaviour. Matching GET requests may repeat until you revoke the exception. Use the Edge package for receipts labelled **Microsoft Edge**. See the [Edge testing guide](docs/edge.md).
 
-## Chrome 0.7.1
+## Chrome 0.8.0
 
-Use the [Chrome test ZIP](output/transparency-engine-0.7.1-chrome.zip) for desktop Chrome 145 or later in a separate test profile. This local pilot requires Developer mode.
+Use the [Chrome test ZIP](output/transparency-engine-0.8.0-chrome.zip) for desktop Chrome 145 or later in a separate test profile. This local pilot requires Developer mode.
 
 1. Extract the Chrome ZIP into a folder you can leave in place. If you built the project locally, the ready-to-load folder is `output/chrome`.
 2. Go to `chrome://extensions`, turn on **Developer mode** and click **Load unpacked**. Select the folder containing the extracted `manifest.json`.
@@ -64,22 +74,24 @@ Use the [Chrome test ZIP](output/transparency-engine-0.7.1-chrome.zip) for deskt
 
 Standard blocks listed third-party destinations. Strict expands protection across all sites. **Allow in this tab** can let multiple matching requests through until you revoke it. See the [Chrome guide](docs/chrome.md) for the exact scope, the local test, build steps, and how to interpret failures.
 
-## Firefox 0.7.1
+## Firefox 0.8.0
 
-Version 0.7.1 is a local pilot for Firefox desktop 140 or later. Open the toolbar shield to see the current page’s network requests, inspect possible canvas fingerprinting signals, set blocking rules and save a signed activity receipt. No build, account or external service is required.
+Use **Firefox 153 or newer** for the full three-pass result. Firefox 140–152 can show matching rows but must report **Inconclusive** because the browser cannot supply the document identity this test requires. [Mozilla introduced this in Firefox 153](https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/153).
+
+Version 0.8.0 is a local pilot for Firefox desktop 140 or later. Open the toolbar shield to see the current page’s network requests, inspect possible canvas fingerprinting signals, set blocking rules and save a signed activity receipt. No build, account or external service is required.
 
 ### Load the Firefox pilot
 
-Use the [Firefox test ZIP](output/transparency-engine-0.7.1-firefox.zip) and leave it compressed. Use a separate test profile to keep the pilot apart from an installed release.
+Use the [Firefox test ZIP](output/transparency-engine-0.8.0-firefox.zip) and leave it compressed. Use a separate test profile to keep the pilot apart from an installed release.
 
 1. Open Firefox and enter `about:debugging#/runtime/this-firefox` in the address bar.
-2. Choose **Load Temporary Add-on**. Select `transparency-engine-0.7.1-firefox.zip`. For development, select [extension/manifest.json](extension/manifest.json) instead.
+2. Choose **Load Temporary Add-on**. Select `transparency-engine-0.8.0-firefox.zip`. For development, select [extension/manifest.json](extension/manifest.json) instead.
 3. Open a regular website in a normal window, or reload a tab that was already open. Use Firefox’s Extensions menu to open **Transparency Engine**. Pin it to the toolbar for easier access.
 4. If the panel reports limited coverage, use **Grant website access** to restore the requested permissions. Reload the website. A test profile is a good way to try the pilot away from everyday browsing.
 
 The ZIP is unsigned. Firefox unloads [temporary extensions](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/) on restart. Some local data, such as settings, can survive temporary removal.
 
-Version 0.1.0 was submitted to Mozilla for signing and public distribution under the [MIT License](https://spdx.org/licenses/MIT.html). Once Mozilla publishes the signed version, you can install it from [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/transparency-engine/).
+Mozilla’s Developer Hub showed version 0.1.0 awaiting review on 17 December 2026. No 0.8.0 update has been submitted. See the [Firefox worksheet](docs/store/firefox.md).
 
 ### Try a controlled example in Firefox
 
@@ -132,9 +144,13 @@ Use Node.js 22 or later, Python 3.9 or later and desktop Firefox on PATH. Set th
 ```sh
 node --test tests/*.test.mjs
 python3 tools/package.py
-python3 -B tests/firefox.py --addon output/transparency-engine-0.7.1-firefox.zip --rounds 100
+python3 -B tests/firefox.py --addon output/transparency-engine-0.8.0-firefox.zip --rounds 100
 ```
 
 The packaging script checks the manifest and ZIP contents. The integration runner uses a temporary profile, loopback server and Firefox’s built-in Marionette driver. It sets `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1` only for its temporary Firefox subprocess. Run it on a trusted development computer. It loads the popup document as a tab targeting the fixture, exercises the controls, checks the server counts, and verifies both original and altered receipts. Add `--screenshots /tmp/te-check` on Linux to capture images and an A4 sample PDF. Omit `--addon` to test the source directory.
 
 For optional packaging checks, run `web-ext lint --source-dir=extension` with Mozilla’s web-ext installed. Before wider release, test supported operating systems, assess breakage on representative sites and review the permissions, storage and signing design independently.
+
+## Licence
+
+Copyright (c) 2026 DJW1080. The [MIT License](LICENSE) applies to this project and is included in all three 0.8.0 extension ZIPs.

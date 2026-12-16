@@ -1,6 +1,6 @@
 # Stage 8.3 · Pilot and store readiness implementation plan
 
-> **For agentic workers** — Use superpowers:subagent-driven-development or superpowers:executing-plans task by task. Track progress with the checkboxes.
+> For current results, limitations and remaining manual checks, see the [candidate validation record](../../stage-8-validation.md).
 
 **Goal** — Prepare a Windows-tested candidate, assess whether Australian testers understand it and document a submission decision for each browser.
 
@@ -28,11 +28,12 @@
 
 **Files and interface** — Modify `extension/manifest.json` and `chrome/manifest.json` to 0.8.0 when integrating. Create `docs/stage-8-validation.md` with one row per browser, OS, version and case. Use the [Windows setup](../../stage-6-validation.md#run-the-suite-on-windows) with the current versioned ZIP.
 
-- [ ] Record the open checks as Pending. First confirm the candidate inventory check fails for a missing or altered ZIP in a disposable directory. Compare privileges with v0.7.1 and reject any increase.
-- [ ] Build twice from the same clean source. Match SHA-256 digests, manifest versions, inventories and package targets. Run the commands below. Commit version changes and the test matrix separately from any eventual release.
-- [ ] On Linux and Windows, run 100 protection cycles per current browser. On Windows run at least one full scenario pass with one protection cycle on each minimum version in isolation. Expected image arrivals before, during and after a grant are 0/1/0 for Firefox and 0/2/0 for Chrome and Edge. Retest Back, Forward, 204, failures, startup, restart, Clear and permission recovery.
-- [ ] Click the actual shield in all six Windows configurations. Exercise controlled sign-in, checkout, media and editing pages, including recovery after disabling a rule. On current versions check keyboard, NVDA, Narrator, 200% zoom, high contrast, narrow layout, visible focus and spoken rule scope. Hold on any inaccessible essential action.
-- [ ] Verify earlier signed JSON offline, signature tamper rejection, history expiry and deletion. Review all stored data, scopes, network traffic, third-party assets and signing assumptions independently. Require zero unresolved critical or high-impact findings before outside testing. Record failures as regression cases and retest each changed package.
+- [x] Record the open checks as Pending. First confirm the candidate inventory check fails for a missing or altered ZIP in a disposable directory. Compare privileges with v0.7.1 and reject any increase.
+- [x] Build twice from the same clean source. Match SHA-256 digests, manifest versions, inventories and package targets. Run the commands below. Commit version changes and the test matrix separately from any eventual release.
+- [x] On Linux and hosted Windows, run 100 protection cycles per current browser. On Windows run at least one full scenario pass with one protection cycle on each minimum version in isolation. Expected image arrivals before, during and after a grant are 0/1/0 for Firefox and 0/2/0 for Chrome and Edge. Retest Back, Forward, 204, failures and Clear. Chromium also covered startup and restart. Firefox 140 requires inconclusive comparisons. See the [tested versions](../../stage-8-validation.md#results-by-browser).
+- [ ] Click the actual shield in all six Windows configurations and check permission removal and recovery. Exercise controlled sign-in, checkout, media and editing pages, including recovery after disabling a rule. On current versions check keyboard, NVDA, Narrator, 200% zoom, high contrast, narrow layout, visible focus and spoken rule scope. Hold on any inaccessible essential action.
+- [x] Verify earlier signed JSON offline, signature tamper rejection and manual deletion in the local drivers.
+- [ ] Verify elapsed history expiry and deletion on installed builds. Review all stored data, scopes, network traffic, third-party assets and signing assumptions independently. Require zero unresolved critical or high-impact findings before outside testing. Record failures as regression cases and retest each changed package.
 
 #### Candidate commands
 
@@ -58,7 +59,7 @@ Require zero failing or skipped mandatory checks. Separate the new 72 packaged p
 
 **Files and interface** — Create `docs/stage-8-pilot.md` with the participant script, fictional scenarios, opt-out instructions and aggregate scoring template. Keep identifiable recruitment information out of the repository.
 
-- [ ] Dry-run the tasks internally. Check both example orders, the no-request control and the distinction between a browser match and receiver confirmation. Record instructions that inadvertently give away an answer, then revise.
+- [x] Dry-run the tasks internally. Check both example orders, the no-request control and the distinction between a browser match and receiver confirmation. Record instructions that inadvertently give away an answer, then revise.
 - [ ] With recruitment authorised and participant consent, run supervised sessions with 5–8 Australian adults of mixed experience, including accessibility needs. Cover all three browsers. Alternate whether the changing or fixed case comes first.
 - [ ] Ask “What changed and which row shows it?”, “What confirms arrival?” and “What remains unknown?” Have each tester retry a blocked image, end the permission, verify an older receipt and delete a saved copy. Ask whether the trace was saved.
 - [ ] Record counts of unaided success, help required, incorrect inference and incomplete tasks. Use no real accounts or participant recordings. Discard profiles after each session. Review misleading wording and repeat the task after each correction. Commit only the protocol and non-identifying aggregate conclusions.
@@ -68,8 +69,8 @@ Require zero failing or skipped mandatory checks. Separate the new 72 packaged p
 
 **Files and interface** — Create `docs/store/{firefox,chrome,edge}.md` and `docs/privacy.md`. For each pack include publisher access status, package hash, intended audience, listing text, synthetic screenshots, permission explanations, privacy and support links, reviewer steps and hold reasons.
 
-- [ ] Check the earlier Firefox 0.1.0 submission and add-on ID before preparing an update. Verify the MIT licensing record and whether a repository licence file is needed. Include build instructions and relevant source for reviewers. Follow [Mozilla guidance](https://extensionworkshop.com/documentation/publish/submitting-an-add-on/).
-- [ ] Prepare Chrome's single purpose, privacy answers, distribution selection and test instructions against the [Chrome Web Store checklist](https://developer.chrome.com/docs/webstore/publish).
-- [ ] Check the Edge manifest branding, Partner Center access, availability, privacy responses and listing against [Microsoft's steps](https://learn.microsoft.com/en-us/microsoft-edge/extensions/publish/publish-extension).
+- [x] Check the earlier Firefox 0.1.0 submission and add-on ID before preparing an update. Verify the MIT licensing record and whether a repository licence file is needed. Include build instructions and relevant source for reviewers. Follow [Mozilla guidance](https://extensionworkshop.com/documentation/publish/submitting-an-add-on/).
+- [x] Prepare Chrome's single purpose, privacy answers, distribution selection and test instructions against the [Chrome Web Store checklist](https://developer.chrome.com/docs/webstore/publish).
+- [x] Check the Edge manifest branding, Partner Center access prompt, proposed availability, privacy responses and listing against [Microsoft's steps](https://learn.microsoft.com/en-us/microsoft-edge/extensions/publish/publish-extension). Sign-in and publisher identity remain pending.
 - [ ] Have a reviewer follow each pack from a clean profile. Record **Ready for submission**, **Hold** or **Pending** per browser, with evidence. Commit the reviewed public documentation. Keep store credentials, private notes and personal data out of Git.
 - [ ] Treat submission, approval and installed-build verification as separate later decisions. Once signed packages exist, retest install, upgrades where available, settings and local history, existing receipt verification, expiry, uninstall and recovery before recommending wider deployment.
