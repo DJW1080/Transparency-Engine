@@ -756,12 +756,33 @@ def check_repeated_address(ff, server, page, popup, tab_id, command, screenshots
         ff.click("#clear")
         ready(1)
         assert not ff.js("return document.querySelectorAll('#repeatResults h3,#events .request').length")
-    ff.click("#stop")
-    # Wait for the UI to confirm it processed Stop. At that instant there
-    # must already be no address or observations left, even after a Clear.
-    wait_for(lambda: ff.js("return document.getElementById('live').hidden"), "Stop confirmation", 2)
+    # Clear collapses the result list below the fold. Wait for the layout
+    # and scroll position before sending a real pointer click to the header.
     assert ff.js("""
-        return !document.getElementById('repeatAddress').value
+        const button = document.getElementById('stop')
+        button.scrollIntoView({behavior:'instant', block:'center'})
+        return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+            const rect = button.getBoundingClientRect()
+            resolve(document.elementFromPoint(rect.x + rect.width/2, rect.y + rect.height/2) === button)
+        })))
+    """), "Stop was not the pointer target"
+    # Observe the trusted event after the button handler runs. Do not retry
+    # the click or allow a delay for the live data to disappear.
+    ff.js("""
+        const stop = document.getElementById('stop')
+        stop.addEventListener('click', event => {
+            stop.dataset.clickSeen = String(event.isTrusted)
+            stop.dataset.cleared = String(document.getElementById('live').hidden &&
+                !document.getElementById('repeatAddress').value &&
+                !document.getElementById('events').childElementCount &&
+                !document.getElementById('repeatResults').textContent)
+        }, {once:true})
+    """)
+    ff.click("#stop")
+    assert ff.js("return document.getElementById('stop').dataset.clickSeen === 'true'"), "Stop missed the click"
+    assert ff.js("return document.getElementById('stop').dataset.cleared === 'true'"), "Stop did not erase on click"
+    assert ff.js("""
+        return document.getElementById('live').hidden && !document.getElementById('repeatAddress').value
             && !document.getElementById('events').childElementCount
             && !document.getElementById('repeatResults').textContent
     """), "Trace stopped without erasing the live test"

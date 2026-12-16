@@ -644,7 +644,16 @@ async function checkRepeatedAddress(page, popup, change, url) {
   assert(await trace.isHidden("#live") && await trace.isVisible("#tracePrintNotice"));
   await trace.emulateMedia({media:"screen"});
   assert(await trace.isHidden("#compareBox") && await trace.isHidden("#experiment"));
-  for (const [scenario, expected] of Object.entries(cases)) {
+  async function clearTrial() {
+    await trace.click("#clear");
+    await trace.locator("#startPass:enabled").waitFor();
+    assert.equal(await trace.locator("#repeatResults h3,#events .request").count(),0);
+  }
+  const pending = Object.keys(cases);
+  const uncertain = new Set();
+  while (pending.length) {
+    const scenario = pending.shift();
+    const expected = cases[scenario];
     console.log("Testing", scenario);
     await page.click("#resetExample");
     await page.selectOption("#example",scenario);
@@ -692,6 +701,23 @@ async function checkRepeatedAddress(page, popup, change, url) {
     }
     const verdicts = trace.locator("#repeatResults h3");
     await verdicts.first().waitFor();
+    // Exercise the recovery offered to a user when the browser's start
+    // timestamp is ambiguous. This observation must not count as any of
+    // the 24 clean passes. Never retry a wrong verdict or a missing link.
+    if (await trace.locator("#gaps").textContent() === "A request start arrived late or its timing was uncertain.") {
+      assert.notEqual(scenario,"readOnly");
+      assert.deepEqual(await verdicts.allTextContents(),["Inconclusive"]);
+      assert.equal(await trace.locator("#events .request").count(),3);
+      assert.match(await trace.innerText("#repeatResults"),/Clear rows and repeat the test/);
+      checkClean(await trace.innerText("#repeatResults"));
+      checkClean(await change("receipt"),true);
+      console.log("Verified inconclusive timing warning for",scenario);
+      assert(!uncertain.has(scenario),"The same example had two timing gaps");
+      uncertain.add(scenario);
+      await clearTrial();
+      pending.unshift(scenario);
+      continue;
+    }
     assert.deepEqual(await verdicts.allTextContents(),[expected],scenario);
     if (scenario === "query") {
       assert(!await address.inputValue(), "A completed test still displays an address");
@@ -754,19 +780,23 @@ async function checkRepeatedAddress(page, popup, change, url) {
           n -= batch;
         }
       },count);
+      // A timing warning can precede the eviction count during a burst.
+      // Match the whole number even when several warnings are present.
       await more(198);
-      await trace.locator("#gaps").filter({hasText:/^1 older /}).waitFor();
+      await trace.locator("#gaps").filter({hasText:/(?:^|\s)1 older entries were discarded\./}).waitFor();
       assert.deepEqual(await verdicts.allTextContents(),["Inconclusive"]);
       assert.deepEqual(await trace.locator("#repeatResults button").allTextContents(),["View row 2","View row 3"]);
-      await more(2);
-      await trace.locator("#gaps").filter({hasText:/^3 older /}).waitFor();
+      await more(1);
+      await trace.locator("#gaps").filter({hasText:/(?:^|\s)2 older entries were discarded\./}).waitFor();
+      assert.deepEqual(await verdicts.allTextContents(),["Inconclusive"]);
+      assert.deepEqual(await trace.locator("#repeatResults button").allTextContents(),["View row 3"]);
+      await more(1);
+      await trace.locator("#gaps").filter({hasText:/(?:^|\s)3 older entries were discarded\./}).waitFor();
       assert.equal(await trace.locator("#events .request").count(),200);
       assert.deepEqual(await verdicts.allTextContents(),["Inconclusive"]);
       assert.equal(await trace.locator("#repeatResults button").count(),0);
     }
-    await trace.click("#clear");
-    await trace.locator("#startPass:enabled").waitFor();
-    assert.equal(await trace.locator("#repeatResults h3,#events .request").count(),0);
+    await clearTrial();
   }
   await trace.click("#stop");
   assert.equal(await address.inputValue(),"");
