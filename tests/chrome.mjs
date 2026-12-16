@@ -734,13 +734,14 @@ async function checkRepeatedAddress(page, popup, change, url) {
     }
     assert.equal(await trace.locator("#events .request").count(),scenario === "readOnly" ? 0 : 3);
     assert.equal(await trace.locator("#events .read,#events .call").count(),0);
+    const ids = await trace.locator("#events .request").evaluateAll(items => items.map(el => el.dataset.id).reverse());
+    const links = ids.map(id => "View row " + id);
     if (scenario !== "readOnly") {
       const rows = trace.locator("#repeatResults button");
-      const ids = await trace.locator("#events .request").evaluateAll(items => items.map(el => el.dataset.id).reverse());
       for (let n = 1; n <= 3; n++) {
         const link = trace.locator("#repeatResults li").nth(n - 1).locator("button");
         assert.equal(await link.count(),1, "Expected one trace link for pass " + n);
-        assert.equal(await link.innerText(), "View row " + ids[n-1]);
+        assert.equal(await link.innerText(),links[n-1]);
       }
       assert.equal(await rows.count(),3);
       await rows.nth(1).press("Enter");
@@ -785,11 +786,11 @@ async function checkRepeatedAddress(page, popup, change, url) {
       await more(198);
       await trace.locator("#gaps").filter({hasText:/(?:^|\s)1 older entries were discarded\./}).waitFor();
       assert.deepEqual(await verdicts.allTextContents(),["Inconclusive"]);
-      assert.deepEqual(await trace.locator("#repeatResults button").allTextContents(),["View row 2","View row 3"]);
+      assert.deepEqual(await trace.locator("#repeatResults button").allTextContents(),links.slice(1));
       await more(1);
       await trace.locator("#gaps").filter({hasText:/(?:^|\s)2 older entries were discarded\./}).waitFor();
       assert.deepEqual(await verdicts.allTextContents(),["Inconclusive"]);
-      assert.deepEqual(await trace.locator("#repeatResults button").allTextContents(),["View row 3"]);
+      assert.deepEqual(await trace.locator("#repeatResults button").allTextContents(),links.slice(2));
       await more(1);
       await trace.locator("#gaps").filter({hasText:/(?:^|\s)3 older entries were discarded\./}).waitFor();
       assert.equal(await trace.locator("#events .request").count(),200);
