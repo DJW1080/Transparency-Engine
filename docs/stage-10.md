@@ -65,6 +65,7 @@ Use the [desktop test dependencies](chrome.md#build-and-test) and keep the Stage
 
 ```sh
 node --test tests/*.test.mjs
+python3 -B -m unittest discover -s tests -p test_windows.py
 web-ext lint --source-dir=extension --no-input
 python3 -B tools/package.py
 python3 -B tools/package.py --chrome
@@ -75,6 +76,7 @@ node tests/chrome.mjs --rounds 100
 node tests/chrome.mjs --edge --rounds 100
 node tests/chrome.mjs --restore
 node tests/chrome.mjs --edge --restore
+node tests/chrome.mjs --edge --digest-recovery
 python3 -B tests/flow_probe.py --browser all
 ```
 
@@ -82,7 +84,7 @@ For a shorter live test, replace `--rounds 100` with `--baseline` in a browser d
 
 ## Local verification
 
-The automated test suite passed 197 tests with zero skips. Mozilla web-ext lint reported zero errors, warnings or notices. Two independent builds produced identical ZIP bytes. The manifest version is the only manifest change from 0.9.0. The package inventory and MIT notice are unchanged.
+All 197 JavaScript tests and three Windows version checks passed locally with zero skips. Mozilla web-ext lint reported zero errors, warnings or notices. Two independent builds produced identical ZIP bytes. The manifest version is the only manifest change from 0.9.0. The package inventory and MIT notice are unchanged.
 
 | Linux browser | Files | ZIP SHA-256 |
 | --- | ---: | --- |
@@ -104,27 +106,37 @@ The tests used disposable profiles, controlled pages and local receivers. The au
 
 ## Windows verification
 
-All seven configurations passed in [one Windows Server 2025 run](https://github.com/DJW1080/Transparency-Engine/actions/runs/49899503892) on [commit c1bf253](https://github.com/DJW1080/Transparency-Engine/commit/c1bf253027face3a181ad9a30df89759e9e0fba0). Each job checked all three ZIPs against source and the 0.9.0 inventory. Each target rebuilt twice, byte for byte, matching the Linux hashes above.
+All eight configurations passed after three targeted retries in the [Windows Server 2025 run](https://github.com/DJW1080/Transparency-Engine/actions/runs/49926069853) for [commit 3c66e78](https://github.com/DJW1080/Transparency-Engine/commit/3c66e785a259f03d127109a41968e8eb6fbc49e4). The eight passing jobs completed **404 protection cycles**. The totals below exclude the three incomplete attempts. Each job checked all three ZIPs against source and the 0.9.0 inventory. Each target rebuilt twice with the Linux hashes above.
 
 | Browser and job log | Track | Protection cycles | Result |
 | --- | --- | ---: | --- |
-| [Firefox 161.0.1](https://github.com/DJW1080/Transparency-Engine/actions/runs/49899503892/job/153782188647) | Current | 100 | Passed |
-| [Chrome for Testing 159.0.8154.107](https://github.com/DJW1080/Transparency-Engine/actions/runs/49899503892/job/153782188047) | Current | 100 | Passed |
-| [Microsoft Edge 158.0.4370.61](https://github.com/DJW1080/Transparency-Engine/actions/runs/49899503892/job/153782188485) | Current | 100 | Passed |
-| [Firefox 153.0](https://github.com/DJW1080/Transparency-Engine/actions/runs/49899503892/job/153782188706) | Document identity | 1 | Passed |
-| [Firefox 140.0](https://github.com/DJW1080/Transparency-Engine/actions/runs/49899503892/job/153782188677) | Minimum | 1 | Compatibility passed. All 13 scenarios inconclusive. |
-| [Chrome for Testing 145.0.7632.117](https://github.com/DJW1080/Transparency-Engine/actions/runs/49899503892/job/153782188665) | Minimum | 1 | Passed |
-| [Microsoft Edge 145.0.3800.97](https://github.com/DJW1080/Transparency-Engine/actions/runs/49899503892/job/153782188526) | Minimum | 1 | Passed |
+| [Firefox 161.0.1](https://github.com/DJW1080/Transparency-Engine/actions/runs/49926069853/job/153877115519) | Runner | 100 | Passed |
+| [Chrome for Testing 159.0.8154.107](https://github.com/DJW1080/Transparency-Engine/actions/runs/49926069853/job/153879731914) | Stable | 100 | Passed |
+| [Microsoft Edge 158.0.4370.61](https://github.com/DJW1080/Transparency-Engine/actions/runs/49926069853/job/153877115541) | Runner | 100 | Passed |
+| [Microsoft Edge 159.0.4402.55](https://github.com/DJW1080/Transparency-Engine/actions/runs/49926069853/job/153879731832) | Pinned regression | 100 | Passed |
+| [Firefox 153.0](https://github.com/DJW1080/Transparency-Engine/actions/runs/49926069853/job/153877115616) | Document identity | 1 | Passed |
+| [Firefox 140.0](https://github.com/DJW1080/Transparency-Engine/actions/runs/49926069853/job/153879731297) | Minimum | 1 | Passed with all 13 comparisons inconclusive |
+| [Chrome for Testing 145.0.7632.117](https://github.com/DJW1080/Transparency-Engine/actions/runs/49926069853/job/153877115414) | Minimum | 1 | Passed |
+| [Microsoft Edge 145.0.3800.97](https://github.com/DJW1080/Transparency-Engine/actions/runs/49926069853/job/153877115475) | Minimum | 1 | Passed |
 
-The three current jobs completed 300 protection cycles. The four compatibility jobs added one each. Every job completed 24 quick passes and 25 controlled passes. The independent receiver checked 21 quick and 24 controlled payloads per job. The separate Flow Lab observer passed 24 cases and 21 receiver checks per job. Chrome and Edge also verified Strict mode after restart, removal of temporary rules and cached Back and Forward navigation. The final run logged no timing warnings.
+Each job completed 24 quick passes and 25 controlled passes with 21 and 24 independent receiver checks respectively. The separate Flow Lab observer passed 24 cases and 21 receiver checks per job. Chrome and Edge also verified Strict mode after restart, removal of temporary rules and cached Back and Forward navigation.
 
 Firefox 140 lacks document identity. Its test required **Inconclusive** for all eight quick and five controlled scenarios while preserving the observed rows. Firefox 153 passed the full comparisons.
 
-**Edge 159 has yet to pass the full Windows suite.** The current jobs use the browsers on the runner or the Chrome for Testing stable build. The final runner image supplied Edge 158. An earlier runner supplied Edge 159.0.4402.55, which had two failed attempts detailed below.
+### Edge 159 regression checks
 
-### What changed during testing
+The [previous run](https://github.com/DJW1080/Transparency-Engine/actions/runs/49899503892) used Edge 158 on its current runner. The extra job now verifies the installer checksum and requires Microsoft Edge **159.0.4402.55** for the extension, restart, restoration, timing and observer tests. A different build fails the job. Both Windows attempts on this build completed 100 protection cycles. The passing attempt had no timing warnings during ordinary comparisons.
 
-The extension code, permissions and ZIP bytes stayed the same across all runs. We changed the test drivers. Counts above cover the passing jobs only.
+- **Image allowances.** Each cycle checks the installed rule and its effect for the test tab before the image requests. The server and browser must both report zero images before the allowance, two while allowed and zero after revocation. The driver reports the two counts separately on failure. The original log lacked a server count for the failed pair, so it cannot establish the cause.
+- **Digest timing.** The driver waits for the clock to advance after starting a pass and again after the observed response before ending it. An extra test in a separate profile simulates a clock discrepancy during the third SHA-256 request. It requires **Inconclusive**, leaves that request unassigned, then checks five fresh passes with new values. This deliberate warning and its recovery are separate from the normal totals.
+
+### Retries on this commit
+
+The [first attempt](https://github.com/DJW1080/Transparency-Engine/actions/runs/49926069853/attempts/1) passed five jobs. [Edge 159](https://github.com/DJW1080/Transparency-Engine/actions/runs/49926069853/job/153877115525) completed 100 image cycles and then stopped after two timing warnings in the unrelated-counter example. The five intervening clock probes showed no future or invalid timestamps. [Firefox 140](https://github.com/DJW1080/Transparency-Engine/actions/runs/49926069853/job/153877114978) stopped when WebDriver tried to click **End pass**. [Chrome 159](https://github.com/DJW1080/Transparency-Engine/actions/runs/49926069853/job/153877115455) stopped while generating the 198 local requests for the history limit check. Those three jobs passed on fresh runners with identical code and assertions. The exact cause of the intermittent timing warnings remains open.
+
+### Earlier Windows runs
+
+The extension code, permissions and ZIP bytes stayed the same across these runs. The changes were in the test drivers and Windows workflow.
 
 - During the [first run](https://github.com/DJW1080/Transparency-Engine/actions/runs/49892840456), Edge 145 reported two uncertain timestamps in the quick POST case and passed on retry. We stopped the Chrome 145 job after about ten minutes without further browser output. The next run superseded a second attempt at the same log entry.
 - With filtered progress logging, [Chrome 145](https://github.com/DJW1080/Transparency-Engine/actions/runs/49896548363/job/153771396667) passed both comparisons and stalled at the restart check. [Edge 158](https://github.com/DJW1080/Transparency-Engine/actions/runs/49896548363/job/153771396350) gave two timing warnings for the controlled query. The [revised driver](https://github.com/DJW1080/Transparency-Engine/commit/160cf749b2f0299ba8bcdc35fee1617a3922651f) lets the browser close its last tab on shutdown, looks up the test tab from an extension page and limits post-restart checks to 60 seconds. The original cause of the stall remains unknown.
