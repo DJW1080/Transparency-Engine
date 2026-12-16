@@ -80,10 +80,13 @@ async function openPopup(ctx, page) {
   if (values.edge) assert.match(await page.evaluate(() => navigator.userAgent), /Edg\//, "Expected Microsoft Edge");
   const predicate = w => w.url().endsWith("/" + manifest.background.service_worker);
   const worker = ctx.serviceWorkers().find(predicate) || await ctx.waitForEvent("serviceworker", { predicate });
-  const tabId = await worker.evaluate(async url =>
+  // Use a packaged extension page to look up the fixture tab. A service worker
+  // can be asleep after a restart even when Playwright still lists its URL.
+  const popup = await ctx.newPage();
+  await popup.goto(new URL("lab.html", worker.url()).href);
+  const tabId = await popup.evaluate(async url =>
     (await chrome.tabs.query({})).find(tab => tab.url === url)?.id, page.url());
   assert(Number.isInteger(tabId), "Fixture tab does not have host access");
-  const popup = await ctx.newPage();
   const url = new URL("popup.html?tabId=" + tabId, worker.url());
   await popup.goto(url.href);
   assert.match(await popup.title(), /Transparency Engine/);
@@ -1462,8 +1465,20 @@ async function exercise(ctx, url) {
   await change("allow", { eventId: eligible.id });
   await page.close();
   await until(async () => !(await installed()).length, "tab closure cleanup");
-  await popup.close();
+  // Let the persistent context close its last tab during shutdown.
   console.log("Verified exact destination, top-site scope, revisit, mode change and tab-close cleanup.");
+}
+
+async function checkRestart(ctx, url) {
+  const page = ctx.pages()[0];
+  await page.goto(url);
+  console.log("Testing popup after restart");
+  const { state, installed } = await openPopup(ctx, page);
+  console.log("Testing Strict mode and session rules after restart");
+  assert.equal((await state()).mode, "strict");
+  assert.equal((await installed()).length, 0);
+  assert.equal(await page.evaluate(() => window.imageRequest()), false);
+  console.log("Strict persisted after a browser restart.");
 }
 
 const fixture = spawn(process.env.PYTHON || "python3", ["-B", "tests/fixture.py", "--port", "0"],
@@ -1491,16 +1506,19 @@ try {
     await checkRestores(browser, url);
   } else {
     await exercise(browser, url);
-    console.log("Testing browser restart");
+    console.log("Testing browser shutdown");
     await browser.close();
+    console.log("Testing relaunch with the same profile");
     browser = await launch();
-    const page = browser.pages()[0];
-    await page.goto(url);
-    const { state, installed } = await openPopup(browser, page);
-    assert.equal((await state()).mode, "strict");
-    assert.equal((await installed()).length, 0);
-    assert.equal(await page.evaluate(() => window.imageRequest()), false);
-    console.log("Strict persisted after a browser restart.");
+    // Playwright's action timeout does not bound promises returned by evaluate().
+    let timer;
+    try {
+      await Promise.race([checkRestart(browser, url), new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Restart checks timed out")), 60_000);
+      })]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
   assert.deepEqual(failures, []);
 } finally {

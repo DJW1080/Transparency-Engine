@@ -155,6 +155,8 @@ def main():
         else:
             print("Verified changing, hashed, fixed and unsupported cases with document identity.")
         if browser != "firefox":
+            if "Strict persisted after a browser restart." not in log:
+                raise ValueError("Missing restart and Strict mode checks")
             run(*driver, "--restore")
         observer = run(sys.executable, "-uB", "tests/flow_probe.py", "--browser", "chromium" if browser == "chrome" else browser)
         if "Passed 24 cases and 21 receiver checks" not in observer:
