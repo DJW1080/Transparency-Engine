@@ -18,6 +18,9 @@ ARCHIVES = {
     "firefox": (
         "https://archive.mozilla.org/pub/firefox/releases/140.0/win64/en-US/Firefox%20Setup%20140.0.exe",
         "2e112a61761ccfbd9d10cd9245a6a04a2ea14df4ca5de8a6b632e5b10a2293ff"),
+    "firefox153": (
+        "https://archive.mozilla.org/pub/firefox/releases/153.0/win64/en-US/Firefox%20Setup%20153.0.exe",
+        "b409ff5af3419214f11f928e67b1f44c1ad0f8a46f7db7e697caedefa02a6d2a"),
     "chrome": (
         "https://storage.googleapis.com/chrome-for-testing-public/145.0.7632.117/win64/chrome-win64.zip",
         "8a5dbab0f694f89285a48f8d93baa6445d11681b8d41aaa4cac1b6d7743198a0"),
@@ -38,7 +41,8 @@ def fetch(url, dest, digest):
     print("Browser archive SHA-256", actual)
 
 
-def prepare(browser, minimum, folder):
+def prepare(browser, track, folder):
+    minimum = track != "current"
     if browser == "edge":
         path = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft/Edge/Application/msedge.exe"
         if minimum:
@@ -53,7 +57,7 @@ def prepare(browser, minimum, folder):
     if browser == "firefox" and not minimum:
         return "FIREFOX", Path(os.environ["ProgramFiles"]) / "Mozilla Firefox/firefox.exe"
     if minimum:
-        url, digest = ARCHIVES[browser]
+        url, digest = ARCHIVES["firefox153" if track == "document-id" else browser]
     else:
         endpoint = "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json"
         with urlopen(endpoint, timeout=30) as response:
@@ -91,7 +95,7 @@ def run(*args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("browser", choices=MINIMUM)
-    parser.add_argument("track", choices=("current", "minimum"))
+    parser.add_argument("track", choices=("current", "minimum", "document-id"))
     args = parser.parse_args()
     if not (sys.platform == "win32" and os.getenv("GITHUB_ACTIONS") == "true" and
             os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and
@@ -101,7 +105,10 @@ def main():
     print(platform.platform(), platform.version(), args.browser, args.track)
     os.environ["PYTHON"] = sys.executable
     browser = args.browser
-    minimum = args.track == "minimum"
+    if args.track == "document-id" and browser != "firefox":
+        parser.error("The document-id boundary applies to Firefox")
+    minimum = args.track != "current"
+    required = 153 if args.track == "document-id" else MINIMUM[browser]
     if browser == "firefox" and not minimum:
         run("node", "--test", *map(str, sorted(Path("tests").glob("*.test.mjs"))))
     # Test the candidate bytes checked into this branch. Compare both local rebuilds.
@@ -114,7 +121,7 @@ def main():
         if candidate.read_bytes() != published:
             raise ValueError("Rebuild differed from the tested branch ZIP")
     with TemporaryDirectory() as td:
-        key, path = prepare(browser, minimum, Path(td))
+        key, path = prepare(browser, args.track, Path(td))
         os.environ[key] = str(path.resolve(strict=True))
         rounds = "1" if minimum else "100"
         if browser == "firefox":
@@ -123,10 +130,17 @@ def main():
             driver = ["node", "tests/chrome.mjs", *(["--edge"] if browser == "edge" else [])]
         log = run(*driver, "--rounds", rounds)
         match = re.search(r"^(?:Firefox|Microsoft Edge|Chromium) (\d+)\.", log, re.MULTILINE)
-        if not match or int(match[1]) < MINIMUM[browser] or (minimum and int(match[1]) != MINIMUM[browser]):
+        if not match or int(match[1]) < required or (minimum and int(match[1]) != required):
             raise ValueError("Browser version did not meet the requested track")
         if "Repeat a test passed 24 live observations" not in log:
             raise ValueError("Missing repeat results")
+        legacy = browser == "firefox" and args.track == "minimum"
+        if legacy != ("Document identity unavailable." in log):
+            raise ValueError("Expected Firefox 140 alone to report limited comparisons")
+        if legacy:
+            print("Compatibility only. Document identity unavailable. All eight verdicts were inconclusive.")
+        else:
+            print("Verified changing, hashed, fixed and unsupported cases with document identity.")
         if browser != "firefox":
             run(*driver, "--restore")
         run(sys.executable, "-uB", "tests/flow_probe.py", "--browser", "chromium" if browser == "chrome" else browser)

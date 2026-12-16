@@ -3,6 +3,7 @@ on:
   push:
     branches: [codex/stage-8]
     paths:
+      - '.github/workflows/stage-8-windows.yml'
       - 'extension/**'
       - 'chrome/**'
       - 'tools/**'
@@ -24,6 +25,9 @@ jobs:
       matrix:
         browser: [firefox, chrome, edge]
         track: [current, minimum]
+        include:
+          - browser: firefox
+            track: document-id
     env:
       PYTHONUTF8: '1'
       PYTHONDONTWRITEBYTECODE: '1'

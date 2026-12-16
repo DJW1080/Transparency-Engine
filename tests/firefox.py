@@ -49,7 +49,8 @@ class Driver:
         self.seq = 0
         assert self._read()["marionetteProtocol"] == 3
         info = self.call("WebDriver:NewSession", capabilities={"alwaysMatch": {}})
-        print("Firefox", info["capabilities"]["browserVersion"])
+        self.version = info["capabilities"]["browserVersion"]
+        print("Firefox", self.version)
 
     def _read(self):
         size = b""
@@ -619,6 +620,10 @@ def check_stages_and_cleanup(ff, server, page, popup, tab_id, command):
 
 def check_repeated_address(ff, server, page, popup, tab_id, command, screenshots):
     cases = json.loads(Path(__file__).with_name("repeat-cases.json").read_text("utf-8"))
+    # Firefox 153 introduced documentId on messaging and webRequest events.
+    # Still verify the rows, pass assignments, and receiver on older builds.
+    # There must be no claim of a change or fixed value without that identity.
+    legacy = int(ff.version.split(".")[0]) < 153
     ff.switch(page)
     ff.navigate(server.url + "repeat")
     ff.click("summary")
@@ -690,7 +695,12 @@ def check_repeated_address(ff, server, page, popup, tab_id, command, screenshots
         verdicts = wait_for(lambda: ff.js("""
             return [...document.querySelectorAll('#repeatResults h3')].map(el => el.textContent)
         """), "repeat verdict")
-        assert verdicts == [expected], (scenario, verdicts)
+        if legacy:
+            assert verdicts == ["Inconclusive"], (scenario, verdicts)
+            assert ff.js("return document.getElementById('repeatResults').innerText"
+                         ".includes('could not identify the document')")
+        else:
+            assert verdicts == [expected], (scenario, verdicts)
         if scenario == "query":
             assert not ff.js("return document.querySelector('#repeatAddress').value")
             ff.screenshot(screenshots, "repeat")
@@ -758,6 +768,8 @@ def check_repeated_address(ff, server, page, popup, tab_id, command, screenshots
     ff.call("WebDriver:CloseWindow")
     ff.switch(popup)
     ff.navigate(f"{ff.popup_url}?tabId={tab_id}")
+    if legacy:
+        print("Document identity unavailable. All eight comparisons required Inconclusive.")
     print("Repeat a test passed 24 live observations, 21 receiver checks, signed evidence separation and erasure.")
 
 
@@ -965,14 +977,17 @@ def exercise(ff, server, directory, rounds, screenshots, repeat=False):
 
     def attempt(expected_hits, reason):
         before = server.hits
+        prior = max((e["id"] for e in command()["events"]), default=0)
         result = load_image("#request")
         assert server.hits - before == expected_hits, (before, server.hits, result)
         assert result.endswith("image received" if expected_hits else "image unavailable")
         # Firefox can deliver the terminal webRequest event after the
         # image's DOM event. The extension marks unsettled events unconfirmed.
         def settled():
-            last = command()["events"][-1]
-            return last if last["outcome"] != "unconfirmed" else None
+            # A delayed canvas batch can follow the image in the same snapshot.
+            return next((e for e in command()["events"] if e["id"] > prior and
+                         e.get("type") == "image" and e["host"] == "127.0.0.1" and
+                         e.get("outcome") in ("completed", "cancelled", "failed", "cached")), None)
         latest = wait_for(settled, "terminal browser outcome", 2)
         assert latest["reason"] == reason and latest["host"] == "127.0.0.1", latest
         assert latest["thirdParty"] and latest["type"] == "image"
