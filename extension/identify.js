@@ -3,11 +3,53 @@
 (() => {
   "use strict";
   const googleTags = "https://developers.google.com/tag-platform/security/guides/csp";
-  const redditPixel = "https://business.reddithelp.com/articles/Knowledge/reddit-pixel";
+  const redditPixel = "https://business.reddithelp.com/s/article/reddit-pixel";
   const redditAssets = "https://developers.reddit.com/apps/sublounge";
   const redditImages = "https://developers.reddit.com/apps/cm-devvit";
   const recaptcha = "https://developers.google.com/recaptcha/docs/faq";
   const directory = new Map();
+  // The blocking list matches domain suffixes. This separate lookup requires
+  // an exact, reviewed hostname and never uses a label from an imported file.
+  const companies = new Map();
+  // A host reference supports a service association. The second source
+  // documents an organisation, separately from any network observation.
+  const organisations = new Map([
+    ["Google", ["Alphabet Inc. lists Google LLC as a subsidiary in its 2025 filing.",
+      "Alphabet subsidiary list", "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000018/googexhibit2101q42025.htm"]],
+    ["LinkedIn", ["LinkedIn Corporation names Microsoft Corporation as its parent.",
+      "LinkedIn company data sheet (PDF)", "https://legal.linkedin.com/documents/LinkedIn_Corporation_Data_Sheet_2025.pdf#page=1"]],
+    ["Microsoft", ["Microsoft Corporation publishes the group’s annual report.",
+      "Microsoft 2026 annual report", "https://www.microsoft.com/investor/reports/ar26/index.html"]],
+    ["Apple", ["Apple lists Apple Pty Limited as an affiliate for Australia and New Zealand.",
+      "Apple affiliates", "https://www.apple.com/legal/privacy/en-ww/affiliated-company/"]],
+    ["LiveRamp", ["MMS USA Holdings, Inc. acquired LiveRamp Holdings, Inc. in November 2026.",
+      "LiveRamp acquisition filing (PDF)", "https://investors.liveramp.com/static-files/cfd70e83-1058-41e9-bb43-08802abc4503#page=2"]],
+    ["Cloudflare", ["Cloudflare, Inc. describes its role and its customers’ roles in its privacy policy.",
+      "Cloudflare privacy policy", "https://www.cloudflare.com/privacypolicy/"]],
+    ["Reddit", ["Reddit, Inc. reports on the Reddit business. The contracting entity can vary by region.",
+      "Reddit corporate report", "https://investor.redditinc.com/news-events/news-releases/news-details/2026/Reddit-Reports-Third-Quarter-2026-Results/default.aspx"]],
+    ["Plausible", ["Plausible Insights OÜ operates Plausible Analytics.",
+      "Plausible vendor information", "https://plausible.io/procurement"]],
+    ["Sentry", ["Functional Software, Inc. trades as Sentry.",
+      "Sentry terms", "https://sentry.io/terms/index.html"]],
+    ["Amplitude", ["Amplitude’s terms name Amplitude, Inc. as the service provider.",
+      "Amplitude terms", "https://amplitude.com/terms"]],
+    ["Vimeo", ["Bending Spoons acquired Vimeo, Inc. in November 2025.",
+      "Bending Spoons filing", "https://www.sec.gov/Archives/edgar/data/2004711/000200471126000027/bsp_ex99-2.htm"]],
+    ["PayPal", ["PayPal Holdings, Inc. describes the PayPal business. Local service providers can vary.",
+      "PayPal corporate announcement", "https://investor.pypl.com/news-and-events/news-details/2026/PayPal-Announces-Strategic-Reorganization-to-Accelerate-Growth/default.aspx"]]
+  ]);
+
+  function associate(hosts, name, note, source, url) {
+    const [text, title, link] = organisations.get(name);
+    const organisation = Object.freeze({ text, source:title, url:link });
+    const profile = Object.freeze({ name, note, source, url, organisation, checked: "2026-12-16" });
+    for (const host of hosts) companies.set(host, profile);
+  }
+
+  function company(host) {
+    return companies.get(Policy.canonicalHost(host)) || null;
+  }
 
   function add(hosts, name, area, note, source, url) {
     for (const host of hosts) directory.set(host, { name, area, note, source, url });
@@ -68,6 +110,46 @@
     "The hostname and image resource type suggest visual assets such as styling, thumbnails or emoji. The specific content is unknown.",
     "Reddit developer app documentation", redditAssets);
 
+  // Identify the organisation documenting the service. Neither the customer
+  // using it nor the legal recipient of a particular request is identified.
+  associate(["analytics.google.com", "www.googletagmanager.com", "google-analytics.com",
+    "googleadservices.com", "googlesyndication.com", "doubleclick.net"], "Google",
+    "Google lists these domains for its measurement or advertising tools. The customer is unknown.",
+    "Google tag verification", "https://developers.google.com/tag-platform/gtagjs");
+  associate(["www.google-analytics.com", "region1.google-analytics.com", "www.googleadservices.com",
+    "pagead2.googlesyndication.com", "googleads.g.doubleclick.net", "ad.doubleclick.net",
+    "www.google.com", "www.google.com.au"], "Google",
+    "Google lists this host or domain family in its tag guidance. These hosts can serve several purposes.",
+    "Google tag destinations", googleTags);
+  associate(["www.recaptcha.net", "www.gstatic.com"], "Google",
+    "Google documents these hosts for reCAPTCHA. They can also serve other resources.",
+    "Google reCAPTCHA FAQ", recaptcha);
+  associate(["play.google.com"], "Google",
+    "Google hosts its app store here. Individual app publishers can be independent.",
+    "Google Play links", "https://developer.android.com/distribute/marketing-tools/linking-to-google-play");
+  associate(["clarity.ms", "www.clarity.ms", ...Array.from("abcdefghijklmnopqrstuvwxyz", c => c + ".clarity.ms")],
+    "Microsoft", "Microsoft lists the hosts used by Clarity. The site’s configuration is unknown.",
+    "Microsoft Clarity hosts", "https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-csp");
+  associate(["px.ads.linkedin.com", "px4.ads.linkedin.com", "dc.ads.linkedin.com"], "LinkedIn",
+    "LinkedIn lists these hosts for its Insight Tag. This does not identify the advertiser.",
+    "LinkedIn Insight Tag troubleshooting", "https://www.linkedin.com/help/linkedin/answer/a425696");
+  associate(["alb.reddit.com", "www.redditstatic.com", "pixel-config.reddit.com", "ads.reddit.com"], "Reddit",
+    "Reddit lists this host for its advertising pixel. Some hosts also provide ordinary page resources.",
+    "Reddit Pixel hosts", redditPixel);
+  associate(["www.reddit.com"], "Reddit",
+    "Reddit provides the website. Posts and links can come from its users.",
+    "Reddit website and terms", "https://redditinc.com/policies/user-agreement");
+  for (const [host, name, note] of [
+    ["accounts.google.com", "Google", "Google supplies the sign-in tools. The account and service using them are unknown."],
+    ["appleid.cdn-apple.com", "Apple", "Apple supplies this sign-in library. The requesting app may belong to someone else."],
+    ["static.cloudflareinsights.com", "Cloudflare", "Cloudflare distributes the analytics script independently of the site using it."],
+    ["plausible.io", "Plausible", "Plausible documents this hostname for its hosted service. Self-hosted installations may differ."],
+    ["id.rlcdn.com", "LiveRamp", "LiveRamp documents this host for its identity service. The partner is unknown."]
+  ]) {
+    const {source, url} = directory.get(host);
+    associate([host], name, note, source, url);
+  }
+
   // Paths are checked transiently against fixed rules. No captures, query
   // values, filenames, browser IDs or URLs enter the exported evidence.
   const endpoints = new Map();
@@ -127,6 +209,99 @@
     "This loads Apple’s sign-in library. It does not establish that anyone signed in.",
     "The library request can indicate a language or region.");
 
+  // Keep the service pattern and the provider's published example together.
+  // A different path or verb can identify the host but cannot claim the route.
+  const reports = ["xmlhttprequest", "ping", "beacon"];
+  function service({ code, hosts, path, provider, association, source, url, name, area, note, possible,
+    types = loaders, methods = ["GET"] }) {
+    associate(hosts, provider, association, source, url);
+    register(code, hosts, types, path, name, area, note, possible, source, url, methods);
+  }
+
+  service({
+    code: "cloudflare-rum", hosts: ["cloudflareinsights.com"], path: "/cdn-cgi/rum",
+    methods: ["POST"], types: reports, provider: "Cloudflare",
+    association: "Cloudflare documents this destination for performance reports from sites using its analytics script.",
+    source: "Cloudflare Web Analytics FAQ", url: "https://developers.cloudflare.com/web-analytics/faq/",
+    name: "Cloudflare performance report", area: "Measurement",
+    note: "This route accepts page performance measurements. The browser cannot tell which metrics were included.",
+    possible: "Reports can describe load times, page layout changes and responsiveness."
+  });
+  service({
+    code: "amplitude-event", hosts: ["api2.amplitude.com", "api.eu.amplitude.com"], path: "/2/httpapi",
+    methods: ["POST"], types: reports, provider: "Amplitude",
+    association: "Amplitude lists these event collection hosts. A hostname alone cannot establish where data was stored.",
+    source: "Amplitude HTTP V2 API", url: "https://www.amplitude.com/docs/apis/analytics/http-v2",
+    name: "Amplitude events", area: "Measurement",
+    note: "This route accepts analytics events. A request may contain several events or be rejected.",
+    possible: "An event can describe an action and include a user or device identifier."
+  });
+  service({
+    code: "microsoft-uet", hosts: ["bat.bing.com"], path: "/bat.js", provider: "Microsoft",
+    association: "Microsoft documents this host for advertising tags. The advertiser is unknown.",
+    source: "Microsoft Universal Event Tracking", url: "https://help.ads.microsoft.com/apex/index/3/en/56686",
+    name: "Microsoft advertising tag", area: "Advertising",
+    note: "This script can measure actions following an ad. A script request cannot show whether an action was reported.",
+    possible: "Loading a tag can expose network details. Event reports require separate requests."
+  });
+  service({
+    code: "linkedin-insight", hosts: ["snap.licdn.com"], path: "/li.lms-analytics/insight.min.js",
+    provider: "LinkedIn", association: "LinkedIn distributes the Insight Tag for sites that use its advertising tools.",
+    source: "LinkedIn Insight Tag setup (PDF, p. 13)",
+    url: "https://business.linkedin.com/content/dam/lem/business/en/advertise/ads/targeting/linkedIn-matched-audiences-final.pdf#page=13",
+    name: "LinkedIn Insight Tag", area: "Advertising",
+    note: "This script can measure visits and conversions. Loading it does not establish a match to a LinkedIn member.",
+    possible: "Network details may be visible when an external script is requested. Visit reports are separate."
+  });
+  service({
+    code: "sentry-loader", hosts: ["js.sentry-cdn.com"], path: /^\/[a-f0-9]{32}\.min\.js$/,
+    provider: "Sentry", association: "Sentry provides a script for each configured project. The project owner is unknown.",
+    source: "Sentry client key and loader example", url: "https://docs.sentry.io/api/projects/list-a-projects-client-keys/",
+    name: "Sentry monitoring script", area: "Diagnostics",
+    note: "This pattern matches Sentry’s script loader. It does not show that an error occurred or a report was sent.",
+    possible: "The file name can identify a project. The extension discards the file name."
+  });
+  service({
+    code: "paypal-sdk", hosts: ["www.paypal.com"], path: "/sdk/js", provider: "PayPal",
+    association: "PayPal supplies checkout tools to merchants. This match does not identify a merchant or customer.",
+    source: "PayPal JavaScript SDK configuration", url: "https://developer.paypal.com/sdk/js/configuration/",
+    name: "PayPal checkout script", area: "Payments",
+    note: "A page can request this script to display payment controls before a customer decides to buy.",
+    possible: "The address can specify a merchant app and currency. A script request does not establish a payment."
+  });
+  service({
+    code: "google-fonts-css2", hosts: ["fonts.googleapis.com"], path: "/css2", types: ["stylesheet"],
+    provider: "Google", association: "Google supplies font stylesheets here. Individual typefaces can have other creators.",
+    source: "Google Fonts CSS API", url: "https://developers.google.com/fonts/docs/css2",
+    name: "Google Fonts stylesheet", area: "Page resources",
+    note: "This route supplies instructions for displaying fonts. The font files can require further requests.",
+    possible: "The address can specify a typeface and particular characters to display."
+  });
+  service({
+    code: "youtube-player", hosts: ["www.youtube.com"], path: "/iframe_api", provider: "Google",
+    association: "Google documents the YouTube player on this host. The video publisher is unknown.",
+    source: "YouTube player API", url: "https://developers.google.com/youtube/iframe_api_reference",
+    name: "YouTube player script", area: "Media",
+    note: "This script allows a page to control an embedded video. A request alone cannot establish playback.",
+    possible: "A script request may expose network details even before you press play."
+  });
+  service({
+    code: "vimeo-player", hosts: ["player.vimeo.com"], path: "/api/player.js", provider: "Vimeo",
+    association: "Vimeo supplies the player. The publisher of an embedded video can be a different organisation.",
+    source: "Vimeo Player SDK", url: "https://developer.vimeo.com/player/sdk/basics",
+    name: "Vimeo player script", area: "Media",
+    note: "This script can control a video player. The request does not indicate which video, if any, played.",
+    possible: "Network details can accompany a script request before a video starts."
+  });
+  service({
+    code: "cloudflare-turnstile", hosts: ["challenges.cloudflare.com"], path: "/turnstile/v0/api.js",
+    provider: "Cloudflare", association: "Cloudflare supplies the challenge widget. The site chooses when to use it.",
+    source: "Cloudflare Turnstile setup", url: "https://developers.cloudflare.com/turnstile/get-started/client-side-rendering/",
+    name: "Cloudflare Turnstile", area: "Bot checks",
+    note: "This script helps a site check for bots. Requesting it does not tell us whether a check ran or passed.",
+    possible: "The request can include widget options. A later check may involve additional browser signals."
+  });
+
   function applicable(rule, host, request) {
     return rule && rule.hosts.includes(host) && rule.types.includes(request.type) &&
       rule.methods.includes(request.method);
@@ -135,23 +310,29 @@
   function matchEndpoint(request, host) {
     for (const [code, rule] of endpoints) {
       if (!applicable(rule, host, request)) continue;
-      const parsed = new URL(request.url);
-      if (parsed.port || parsed.protocol !== "https:") return;
+      let parsed;
+      try { parsed = new URL(request.url); }
+      catch { return; }
+      if (parsed.port || parsed.protocol !== "https:" || Policy.canonicalHost(parsed.hostname) !== host) return;
       if (typeof rule.path === "string" ? parsed.pathname === rule.path : rule.path.test(parsed.pathname)) return code;
     }
   }
 
   function priorStep(page, request) {
     if (!page || !request.requestId) return;
-    return page.events.findLast(e => e._request === request.requestId && e.outcome === "redirected" &&
-      (e.type === "main_frame") === (request.type === "main_frame") && e.chain && e.hop);
+    return page.events.findLast(e => e._request === request.requestId);
+  }
+
+  function followsRedirect(prior, request) {
+    return prior?.outcome === "redirected" && prior.chain && prior.hop &&
+      (prior.type === "main_frame") === (request.type === "main_frame");
   }
 
   // A fresh top-level navigation must not carry a previous page's history.
   // Preserve only already observed main-frame redirects from this same request.
   function navigation(next, previous, request) {
     const prior = priorStep(previous, request);
-    if (!prior || request.type !== "main_frame") return;
+    if (request.type !== "main_frame" || !followsRedirect(prior, request)) return;
     next.events = previous.events.filter(e => e.type === "main_frame" && e.chain === prior.chain &&
       e.outcome === "redirected").map(e => ({ ...e }));
     next.next = previous.next;
@@ -160,8 +341,19 @@
 
   function capture(page, request, host, browser) {
     const prior = priorStep(page, request);
-    const fields = prior ? { chain: prior.chain, hop: prior.hop + 1 } : { chain: page.next, hop: 1 };
-    if (prior) delete prior._request;
+    const fields = followsRedirect(prior, request) ?
+      { chain: prior.chain, hop: prior.hop + 1 } : { chain: page.next, hop: 1 };
+    // The browser can reuse an ID on a retry. A late callback must never
+    // fall back to a superseded row after the latest one finishes.
+    if (prior) {
+      delete prior._request;
+      delete prior._pending;
+    }
+    // Keep just enough context in the pending row to reject a stale callback
+    // after a same-host redirect. Neither field enters a snapshot.
+    fields._pending = {};
+    if (Number.isInteger(request.frameId)) fields._pending.frameId = request.frameId;
+    if (Number.isFinite(request.timeStamp)) fields._pending.start = request.timeStamp;
     if (request.type === "main_frame") return fields;
     const sources = browser === "Chrome" ? ["initiator"] : ["originUrl", "documentUrl"];
     for (const key of sources) {
@@ -177,7 +369,37 @@
     return fields;
   }
 
+  // The caller scopes the lookup to one tab. Reject contradictions when the
+  // API supplies context, without depending on optional fields or preserving
+  // custom method tokens. Older pending rows have only the ID and hostname.
+  function matchesStep(event, details) {
+    if (event?.kind !== "request" || details.incognito || !details.requestId ||
+        event._request !== details.requestId || event.host !== Policy.host(details.url)) return false;
+    const pending = event._pending;
+    if (pending?.frameId !== undefined && Number.isInteger(details.frameId) && pending.frameId !== details.frameId) return false;
+    if (pending?.start !== undefined && Number.isFinite(details.timeStamp) && details.timeStamp < pending.start) return false;
+    if (details.type && details.type !== event.type) return false;
+    if (details.method && event.method !== "OTHER" && details.method !== event.method) return false;
+    return true;
+  }
+
+  // Informational browser events are independent of the eventual outcome.
+  function recordStage(event, details, phase) {
+    if (!event?._pending || !matchesStep(event, details)) return false;
+    if (phase === "send" && !event.sendStage && !event.responseStage) {
+      event.sendStage = true;
+      return true;
+    }
+    if (phase === "response" && !event.responseStage) {
+      event.responseStage = true;
+      if (typeof details.fromCache === "boolean") event.fromCache = details.fromCache;
+      return true;
+    }
+    return false;
+  }
+
   function finish(event, details, phase) {
+    delete event._pending;
     if (event.outcome !== "redirected") delete event._request;
     if (Number.isInteger(details.statusCode) && details.statusCode > 0) event.status = details.statusCode;
     if ((phase === "redirect" || phase === "complete") && typeof details.fromCache === "boolean") {
@@ -186,9 +408,18 @@
   }
 
   function identify(host) {
+    if (!Policy.canonicalHost(host)) return {
+      name: "Unresolved hostname", area: "Unresolved",
+      note: "The browser reported an unsupported hostname. This row has no company or endpoint match."
+    };
     const match = directory.get(host);
     if (match) return match;
     const service = Policy.classify(host);
+    const operator = company(host);
+    if (operator) return {
+      name: operator.name, area: service?.category || "Unresolved", source: operator.source, url: operator.url,
+      note: "The host matches a documented provider. The available evidence does not identify the operation."
+    };
     if (service) return {
       name: service.owner, area: service.category, source: "Project service directory",
       url: "https://github.com/DJW1080/Transparency-Engine/blob/main/docs/trackers.md",
@@ -263,7 +494,8 @@
       ]).get(event.type);
       if (reason) note = reason + " No reviewed provider match.";
     }
-    return { ...info, note, basis: unknown ? "Request type only" : "Known host", possible: possible(event, info.area) };
+    return { ...info, note, basis: unknown || info.name === "Unresolved hostname" ? "Request type only" : "Known host",
+      possible: possible(event, info.area) };
   }
 
   function context(event) {
@@ -295,25 +527,66 @@
     return path.join(" → ");
   }
 
-  // The URL contains only a random one-use key. The inspector removes the
-  // temporary copy immediately and verifies the signature before rendering.
-  async function open(record, live = false) {
-    const api = globalThis.browser ?? globalThis.chrome;
-    const id = (live ? "live-" : "") + crypto.randomUUID();
-    const key = "inspect:" + id;
-    await api.storage.session.set({ [key]: record });
-    try {
-      await api.tabs.create({ url: api.runtime.getURL("inspector.html#" + id) });
-    } catch (error) {
-      await api.storage.session.remove(key);
-      throw error;
+  // Send a receipt only to the background. The matching extension tab
+  // redeems a random one-use ticket. No preview enters browser storage.
+  function preview(name, message) {
+    const { runtime } = globalThis.browser ?? chrome;
+    return new Promise((resolve, reject) => {
+      const port = runtime.connect({name});
+      const timeout = setTimeout(() => finish(null), 15000);
+      function finish(result) {
+        clearTimeout(timeout);
+        port.disconnect();
+        if (result) resolve(result);
+        else reject(new Error("This preview is unavailable. Open it again from the shield."));
+      }
+      port.onMessage.addListener(finish);
+      port.onDisconnect.addListener(() => {
+        void runtime.lastError;
+        finish(null);
+      });
+      port.postMessage(message);
+    });
+  }
+
+  function open(record, live = false, view = "inspector") {
+    return preview("open-preview", {record, live, view});
+  }
+
+  function takePreview() {
+    return preview("take-preview", location.hash.slice(1));
+  }
+
+  // Missing legacy flags are unknown. Preserve explicit coverage gaps across
+  // every viewer, including when website access has since been restored.
+  function coverage(snapshot) {
+    const warnings = [];
+    if (snapshot.partial || snapshot.fullHostAccess === false || snapshot.access === false) {
+      warnings.push("Partial coverage.");
     }
+    if (snapshot.instrumented === false) warnings.push("Page signals unavailable.");
+    if (snapshot.dropped) warnings.push("Older entries omitted · " + snapshot.dropped + ".");
+    if ((snapshot.site && !Policy.canonicalHost(snapshot.site)) ||
+        snapshot.events?.some(e => e?.kind === "request" && !Policy.canonicalHost(e.host))) {
+      warnings.push("Some hostnames are unsupported. Their identities remain unresolved.");
+    }
+    return warnings;
+  }
+
+  // Keep unsupported, browser-observable hostnames as separate evidence.
+  // Reject URLs, credentials and paths masquerading as an imported hostname.
+  function observedHost(value) {
+    const name = Policy.canonicalHost(value);
+    if (name) return name;
+    if (typeof value !== "string" || !value || !/^[\x21-\x7e]+$/.test(value)) return "";
+    const raw = value.toLowerCase();
+    return Policy.host("https://" + raw) === raw ? raw : "";
   }
 
   // A valid signature does not guarantee that an imported file follows the schema.
   function summarise(snapshot) {
     if (!snapshot || !Array.isArray(snapshot.events) || snapshot.events.length > 200 ||
-        typeof snapshot.site !== "string" || !snapshot.site || snapshot.site.length > 255) {
+        !observedHost(snapshot.site)) {
       throw new Error("Unsupported snapshot.");
     }
     const hosts = new Map();
@@ -324,13 +597,11 @@
         signals++;
         continue;
       }
-      if (event?.kind !== "request" || !outcomes.has(event.outcome) ||
-          typeof event.host !== "string" || event.host.length > 255 ||
-          !/^(?:[a-z0-9_.-]+|\[[a-f0-9:]+\])$/i.test(event.host) ||
+      const host = observedHost(event?.host);
+      if (event?.kind !== "request" || !outcomes.has(event.outcome) || !host ||
           ![event.method, event.type, event.time].every(s => typeof s === "string" && s.length <= 64)) {
         throw new Error("Unsupported request entry.");
       }
-      const host = event.host.toLowerCase().replace(/\.$/, "");
       if (!hosts.has(host)) {
         hosts.set(host, { host, ...identify(host), events: [], listed: Boolean(Policy.classify(host)) });
       }
@@ -351,7 +622,7 @@
     };
   }
   globalThis.RequestInspector = Object.freeze({
-    version: 1, navigation, capture, finish, summarise, outcomes, count, explain,
-    describe, context, outcome, chain, open
+    version: 1, navigation, capture, matchesStep, recordStage, finish, summarise, coverage, outcomes, count, explain,
+    describe, company, context, outcome, chain, open, takePreview
   });
 })();

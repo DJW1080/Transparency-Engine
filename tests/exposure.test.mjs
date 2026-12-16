@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import "../extension/policy.js";
 import "../extension/identify.js";
+import "../extension/evidence.js";
 import "../extension/trace-log.js";
 
 const opts = {tabId:5, documentId:"example", browser:"Chrome", canvas:true};

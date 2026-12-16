@@ -38,10 +38,7 @@
     ].filter(Boolean).join(" · ");
     $("signals").hidden = !signals;
     $("scope").textContent = snap.scope;
-    const gaps = [];
-    if (snap.partial || !snap.fullHostAccess) gaps.push("Partial coverage.");
-    if (!snap.instrumented) gaps.push("Page signals unavailable.");
-    if (snap.dropped) gaps.push(snap.dropped + " older " + (snap.dropped === 1 ? "entry" : "entries") + " omitted.");
+    const gaps = RequestInspector.coverage(snap);
     $("gaps").textContent = gaps.join(" ");
     $("gaps").hidden = !gaps.length;
     return requests;
@@ -54,15 +51,16 @@
     const references = new Map();
     for (const event of requests) {
       const info = RequestInspector.describe(event);
-      const key = JSON.stringify([info.name, info.area, info.basis, info.note, info.source]);
-      if (!profiles.has(key)) profiles.set(key, { info, events: [], possibilities: new Map() });
+      const company = RequestInspector.company(event.host);
+      const key = JSON.stringify([info.name, info.area, info.basis, info.note, info.source, company?.name, company?.url]);
+      if (!profiles.has(key)) profiles.set(key, { info, company, events: [], possibilities: new Map() });
       const group = profiles.get(key);
       group.events.push(event);
       if (!group.possibilities.has(info.possible)) group.possibilities.set(info.possible, new Set());
       group.possibilities.get(info.possible).add(requestType(event));
     }
     const groups = [...profiles.values()].sort((a, b) => b.events.length - a.events.length);
-    for (const [index, { info, events, possibilities }] of groups.entries()) {
+    for (const [index, { info, company, events, possibilities }] of groups.entries()) {
       const ref = "S" + (index + 1);
       for (const event of events) references.set(event, ref);
       const card = make("article");
@@ -79,6 +77,13 @@
         card.append(list);
       }
       card.append(make("p", info.note));
+      if (company) {
+        const association = make("p", undefined, "basis");
+        association.append(make("strong", "Associated company · " + company.name),
+          " · " + company.organisation.text + " " + company.source + " · " +
+          company.organisation.source + " · Checked " + company.checked);
+        card.append(association);
+      }
       for (const [description, types] of possibilities) {
         const possible = make("p");
         const label = possibilities.size > 1 ? "Possible data (" + [...types].join(", ") + ")" : "Possible data";
@@ -135,15 +140,13 @@
       const [outcome, ...details] = RequestInspector.outcome(e).split(" · ");
       const cache = e.outcome === "redirected" && e.fromCache !== true &&
         (e.fromCache === false ? "Cache miss" : "Cache status unknown");
-      cell(outcome, details.join(" · "), cache, step);
+      cell(outcome, details.join(" · "), ...RequestEvidence.stages(e), cache, step);
     }
   }
 
-  async function show(storage, browserName, observation) {
+  async function show(browserName, observation) {
     try {
-      const key = "print:" + location.hash.slice(1);
-      const { [key]: record } = await storage.get(key);
-      await storage.remove(key);
+      const record = await RequestInspector.takePreview().catch(() => null);
       if (!record) {
         $("status").textContent = "This preview has expired. Open Export receipt in the extension to create another.";
         return;

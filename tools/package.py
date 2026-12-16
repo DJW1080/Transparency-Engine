@@ -20,19 +20,24 @@ def source(path):
     return path.read_bytes()
 
 
-def chromium_files(browser):
-    # Explicit inputs prevent test files or an old build entering the package.
-    shared = ("policy.js", "canvas.js", "receipts.js", "shield.svg", "identify.js",
+# Every packaged asset is named explicitly. Test data and scratch files must
+# never enter an archive simply because they have a recognised extension.
+SHARED = ("policy.js", "canvas.js", "receipts.js", "shield.svg", "identify.js", "evidence.js", "previews.js", "navigation.js", "signals.js",
               "inspector.html", "inspector.css", "inspector.js", "history.js", "receipt-insights.js",
               "popup-insights.js", "popup-insights.css",
               "trace.html", "trace.css", "trace.js", "trace-bridge.js", "trace-page.js", "trace-log.js",
               "aliases.html", "aliases.css", "aliases.js", "alias-store.js",
               "lab.html", "lab.css", "lab.js", "lab-engine.js")
-    files = {name: source(FIREFOX / name) for name in shared}
+FIREFOX_FILES = SHARED + ("manifest.json", "background.js", "engine.js",
+                          "popup.html", "popup.js", "popup.css", "receipt.html", "receipt.css", "receipt-view.js")
+
+
+def chromium_files(browser):
+    files = {name: source(FIREFOX / name) for name in SHARED}
     files["receipts.js"] = files["receipts.js"].replace(
         b"Check Firefox storage access.", b"Check browser storage access."
     )
-    for name in ("manifest.json", "background.js", "engine.js", "rules.js", "signals.js",
+    for name in ("manifest.json", "background.js", "engine.js", "rules.js",
                  "popup.html", "popup.js", "popup.css", "receipt-view.js",
                  "shield-16.png", "shield-32.png", "shield-48.png", "shield-128.png"):
         files[name] = source(CHROME / name)
@@ -84,8 +89,7 @@ def package(browser="firefox"):
     if browser in CHROMIUM:
         files = chromium_files(browser)
     else:
-        files = {p.name: source(p) for p in FIREFOX.iterdir()
-                 if p.suffix in {".html", ".js", ".css", ".svg", ".json"}}
+        files = {name: source(FIREFOX / name) for name in FIREFOX_FILES}
     manifest = json.loads(files["manifest.json"])
     required = {manifest["action"]["default_popup"], *manifest["icons"].values()}
     if browser in CHROMIUM:

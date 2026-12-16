@@ -133,7 +133,7 @@ def prepare(server, directory, name):
             "extension_pages": f"script-src 'self'; object-src 'none'; connect-src http://{server.receiver_host}"
         },
     }
-    modules = ["policy.js", "identify.js", "lab-engine.js"]
+    modules = ["policy.js", "identify.js", "engine.js", "lab-engine.js"]
     if name == "firefox":
         manifest["browser_specific_settings"] = {"gecko": {
             "id": "local-flow-test@lab.invalid", "data_collection_permissions": {"required": ["none"]}
@@ -146,7 +146,8 @@ def prepare(server, directory, name):
     addon = directory / "observer"
     addon.mkdir()
     for script in modules:
-        copyfile(ROOT / "extension" / script, addon / script)
+        folder = "chrome" if script == "engine.js" and name != "firefox" else "extension"
+        copyfile(ROOT / folder / script, addon / script)
     (addon / "manifest.json").write_text(json.dumps(manifest))
     (addon / "observer.js").write_text(observer)
     (addon / "popup.html").write_text('<!doctype html><pre id="report"></pre><script src="read.js"></script>')
@@ -222,7 +223,14 @@ def verify(name, passes, report, received):
         assert len(rows) == 3, case
         for row in rows:
             assert row["pageInitiator"] and row["source"] == source and not row["defaultBody"], case
-            assert row["keys"] == ["chain", "hop", "initiator", "initiatorSource"], case
+            assert row["keys"] == ["_pending", "chain", "hop", "initiator", "initiatorSource"], case
+            assert row["pendingKeys"] == ["frameId", "start"], case
+            browser_keys = ["action", "reason", "thirdParty"] if name == "firefox" else ["source"]
+            assert row["snapshotKeys"] == sorted(browser_keys + [
+                "id", "time", "kind", "host", "type", "method", "chain", "hop", "mode",
+                "initiator", "initiatorSource", "outcome"
+            ]), case
+            assert row["redacted"], case
         no_query_match = case in {"post", "otherEncoding", "unrelated"}
         expected = ["none"] * 3 if no_query_match else received[case]
         assert [row["query"] for row in rows] == expected, case

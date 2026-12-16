@@ -73,11 +73,7 @@
     return Promise.all(rows.reverse().map(async ({id, expires, receipt}) => {
       try {
         const {snapshot, issuedAt} = await verify(receipt);
-        const warnings = [];
-        if (snapshot.partial || snapshot.fullHostAccess === false) warnings.push("Limited coverage");
-        if (snapshot.instrumented === false) warnings.push("Page signals unavailable");
-        if (snapshot.dropped) warnings.push("Older entries omitted · " + snapshot.dropped);
-        return {id, expires, issuedAt, site:snapshot.site, gaps:warnings.join(" · ")};
+        return {id, expires, issuedAt, site:snapshot.site, gaps:RequestInspector.coverage(snapshot).join(" ")};
       } catch {
         return {id, expires};
       }

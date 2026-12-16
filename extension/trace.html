@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="trace.css">
   <script defer src="policy.js"></script>
   <script defer src="identify.js"></script>
+  <script defer src="evidence.js"></script>
   <script defer src="trace-log.js"></script>
   <script defer src="trace.js"></script>
 </head>
@@ -42,12 +43,27 @@
         <label class="queryOption"><input id="query" type="checkbox" autocomplete="off" aria-describedby="queryInfo">
           Check request URLs for possible email addresses</label>
         <p id="queryInfo">Checks query values locally and keeps only the result. It never compares them with a field or reads message bodies. You can use this check alone.</p>
+        <label class="queryOption"><input id="test" type="checkbox" autocomplete="off" aria-describedby="testInfo">
+          Follow a generated test address</label>
+        <p id="testInfo">Use only on a test page you control. After you start, you can copy a new fictional address into a test form. Trace looks for that exact address in URL query values. The extension never fills or sends it.</p>
         <p class="subtle">Only the main document of this tab is watched. These settings control what the extension observes. They cannot stop a site from sending information.</p>
         <div class="controls"><button id="start">Start 5-minute trace</button>
-          <span>Erased on stop, expiry, navigation or closing either tab.</span></div>
+          <span>Erased on stop, expiry, navigation or closing either tab. A URL change within a page can also end the watch.</span></div>
       </div>
     </section>
     <section id="live" hidden aria-labelledby="liveTitle">
+      <div id="experiment" hidden>
+        <div class="line">
+          <h2>Test address</h2>
+          <button id="showExact" disabled>Show matches</button>
+        </div>
+        <div class="addressLine">
+          <input id="testAddress" readonly autocomplete="off" aria-label="Generated test address">
+          <button id="selectAddress">Select address</button>
+        </div>
+        <p class="subtle">Copy this into your test page only. Choose <strong>Clear rows</strong> for a new address. Clearing the trace cannot erase copies on the test page, clipboard or server.</p>
+        <p id="testCount" role="status"></p>
+      </div>
       <div id="compareBox" role="region" aria-labelledby="compareTitle">
         <div class="line">
           <div>
@@ -93,6 +109,7 @@
               <option value="call">Script calls</option>
               <option value="request">Requests</option>
               <option value="possibleEmail">Possible emails in URLs</option>
+              <option id="exactOption" value="exact" hidden>Test address matches</option>
             </select>
           </div>
           <p id="none">No events yet. Return to the watched page and interact with it.</p>
@@ -110,7 +127,7 @@
           <span>Register a unique forwarding address for a site. Check it again if you receive unexpected mail. No inbox access.</span></a>
       </div>
     </section>
-    <footer>Live observations stay in this view. They are excluded from signed receipts. Normal page activity and protection continue independently.</footer>
+    <footer>Trace keeps page reports, query checks and test addresses out of receipts. The ordinary timeline separately records browser request stages and outcomes. Protection continues independently.</footer>
   </main>
 </body>
 </html>

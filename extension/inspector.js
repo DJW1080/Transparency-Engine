@@ -10,7 +10,62 @@
     return el;
   };
   const fmt = time => time.slice(0, 19).replace("T", " ");
-  let report, outcome = "";
+  let report, outcome = "", company = "";
+
+  // Only the installed directory can supply a company or a clickable source.
+  // A signed file can still contain arbitrary fields supplied by its author.
+  function reference(info) {
+    const link = make("a", info.source + "\u00a0↗");
+    link.href = info.url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    return link;
+  }
+
+  const companyLabel = name => name === "unknown" ? "No company match" : name;
+
+  function companies(groups) {
+    const list = $("companies");
+    list.replaceChildren();
+    $("companySection").hidden = !groups.length;
+    if (!groups.length) return;
+
+    // Each group is one normalised host. These totals cover the full snapshot,
+    // just like the outcome buttons, even while the user filters destinations.
+    const totals = new Map();
+    for (const group of groups) {
+      group.company = RequestInspector.company(group.host);
+      const key = group.company?.name ?? "unknown";
+      if (!totals.has(key)) totals.set(key, {hosts: 0, rows: 0});
+      const total = totals.get(key);
+      total.hosts++;
+      total.rows += group.events.length;
+    }
+    const unknown = totals.get("unknown");
+    totals.delete("unknown");
+    const linked = groups.length - (unknown?.hosts || 0);
+    const names = totals.size === 1 ? "1 company" : totals.size + " companies";
+    $("companySummary").textContent = (linked
+      ? "The local directory links " + linked + " of " + plural(groups.length, "host") + " to " + names + ". "
+      : "No host in this receipt has a reviewed company match. ") +
+      "Totals cover the full receipt, including failed attempts. A match cannot prove who received any data.";
+
+    function add(key, {hosts, rows}) {
+      const button = make("button");
+      button.value = key;
+      button.setAttribute("aria-controls", "groups");
+      button.append(make("strong", companyLabel(key)),
+        make("span", plural(hosts, "host") + " · " + plural(rows, "row")));
+      button.onclick = () => {
+        company = company === key ? "" : key;
+        filter();
+      };
+      list.append(button);
+    }
+    const ranked = [...totals].sort(([a, x], [b, y]) => y.rows - x.rows || a.localeCompare(b));
+    for (const [key, total] of ranked) add(key, total);
+    if (unknown) add("unknown", unknown);
+  }
 
   function evidence(events) {
     const table = make("table");
@@ -36,7 +91,8 @@
       cell(e.method + " " + e.type.replaceAll("_", " "), RequestInspector.context(e),
         info.basis === "Endpoint match" ? info.name : "");
       cell(e.mode || "—", decision, relationship);
-      cell(RequestInspector.outcome(e), linked && ("Chain " + e.chain + " · Step " + e.hop));
+      cell(RequestInspector.outcome(e), ...RequestEvidence.stages(e),
+        linked && ("Chain " + e.chain + " · Step " + e.hop));
     }
     const wrap = make("div", undefined, "table");
     wrap.tabIndex = 0;
@@ -71,9 +127,19 @@
     const hits = [...profiles.values()].filter(info => info.basis === "Endpoint match");
     if (profiles.size === 1) title.append(make("span", featured.basis, "hits"));
     else if (hits.length) title.append(make("span", hits.map(info => info.name + " × " + info.n).join(" · "), "hits"));
+    title.append(make("span", group.company ? "Company · " + group.company.name : "No company match", "association"));
     description.append(make("span", stats.join(" · "), "stat"), make("span", explanation, "note"));
     summary.append(title, description);
     const detail = make("div", undefined, "evidence");
+    if (group.company) {
+      const profile = make("div", undefined, "companyProfile");
+      const {organisation} = group.company;
+      profile.append(make("strong", "Associated company · " + group.company.name),
+        make("p", group.company.note + " " + organisation.text),
+        reference(group.company), " · ", reference(organisation),
+        make("span", " · Checked " + group.company.checked, "more"));
+      detail.append(profile);
+    }
     if (types.length > 1) detail.append(make("p", types.join(" · ")));
     detail.append(make("p", group.listed
       ? "Covered by the seven-domain list. Mode, third-party status and exceptions affect the decision."
@@ -83,13 +149,7 @@
       why.append(make("strong", [info.name, info.basis, plural(info.n, "row")].join(" · ")));
       if (profiles.size > 1) why.append(make("p", info.note));
       why.append(make("p", "Possible data · " + info.possible));
-      if (info.url) {
-        const link = make("a", info.source + " ↗");
-        link.href = info.url;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        why.append(link);
-      }
+      if (info.url) why.append(reference(info));
       detail.append(why);
     }
     const paths = new Map();
@@ -98,7 +158,7 @@
       if (line) paths.set(e.chain, line);
     }
     for (const [chain, line] of paths) detail.append(make("p", "Chain " + chain + " · " + line, "path"));
-    detail.append(evidence(events));
+    detail.append(make("p", "Scroll the table sideways for all four columns.", "scrollHint"), evidence(events));
     container.append(summary, detail);
     return container;
   }
@@ -109,16 +169,18 @@
     const choice = $("filter").value;
     const list = $("groups");
     list.replaceChildren();
-    let n = 0;
+    const visible = [];
     for (const g of report.groups) {
-
+      if (company && company !== (g.company?.name ?? "unknown")) continue;
       const rows = g.events.filter(e => {
         if (outcome && e.outcome !== outcome) return false;
         const description = RequestInspector.describe(e);
-        if (q && ![g.host, e.initiator, description.name, description.area, description.note, description.basis]
+        if (q && ![g.host, g.company?.name, g.company?.organisation.text, e.initiator, description.name, description.area, description.note, description.basis]
           .join(" ").toLowerCase().includes(q)) return false;
         switch (choice) {
           case "matches": return description.basis === "Endpoint match";
+          case "prepared": return e.sendStage === true;
+          case "response": return e.responseStage === true;
           case "chains": return Boolean(RequestInspector.chain(e, report.requests));
           case "posted": return e.outcome === "completed" && e.method === "POST";
           case "beacon": return e.type === "beacon" || e.type === "ping";
@@ -130,18 +192,28 @@
         }
       });
       if (!rows.length) continue;
-      n += rows.length;
+      visible.push(...rows);
       list.append(card(g, rows));
     }
-    $("matches").textContent = plural(list.childElementCount, "host") + " · " +
-      n + " of " + report.requests.length + " entries" +
+    $("matches").textContent = (company ? companyLabel(company) + " · " : "") +
+      plural(list.childElementCount, "host") + " · " +
+      visible.length + " of " + report.requests.length + (report.requests.length === 1 ? " entry" : " entries") +
       (list.childElementCount ? " · Expand a host for evidence and sources" : " · No matching entries");
-    $("reset").hidden = !outcome && !q && choice === "all";
+    const prepared = visible.filter(e => e.sendStage === true).length;
+    const responses = visible.filter(e => e.responseStage === true).length;
+    $("stageSummary").hidden = !visible.length;
+    $("stageSummary").textContent = prepared || responses
+      ? "Prepared to send · " + plural(prepared, "row") + ". Response started · " + plural(responses, "row") +
+        ". Rows can show both. Responses can come from cache. Missing signals cannot rule out a transfer."
+      : "These rows lack preparation and response signals. A transfer is still possible.";
+    $("reset").hidden = !outcome && !company && !q && choice === "all";
     for (const button of $("outcomes").children) button.setAttribute("aria-pressed", String(button.value === outcome));
+    for (const button of $("companies").children) button.setAttribute("aria-pressed", String(button.value === company));
   }
 
   function reset() {
     outcome = "";
+    company = "";
     $("search").value = "";
     $("filter").value = "all";
     filter();
@@ -155,6 +227,7 @@
     $("origin").textContent = "Signature matches the included key";
     $("trust").textContent = "The JSON passed an integrity check against its own key. Compare your separately saved fingerprint and checkpoint with the project verifier to detect a substituted file. Explanations are generated locally from the signed fields.";
     const { requests, groups, counts, posts, postHosts, noStatus, signals } = report;
+    companies(groups);
     const story = ["The browser recorded " + requests.length + (requests.length === 1 ? " request entry" : " request entries") +
       " across " + plural(groups.length, "host") + "."];
     const matches = requests.filter(e => RequestInspector.describe(e).basis === "Endpoint match");
@@ -165,11 +238,8 @@
     $("coverage").textContent = (counts.has("redirected")
       ? "Redirects without a recorded HTTP status code · " + noStatus + " of " + counts.get("redirected") + ". " : "") +
       "A dash means the field was unavailable. Page signals are counted separately (" + signals + " entries).";
-    const warnings = [];
+    const warnings = RequestInspector.coverage(snapshot);
     if (!snapshot.identificationVersion) warnings.push("Earlier receipt. Initiating hosts, endpoint matches and chain links were not recorded.");
-    if (snapshot.partial || snapshot.fullHostAccess === false) warnings.push("Coverage was limited.");
-    if (snapshot.instrumented === false) warnings.push("Page signals were unavailable.");
-    if (snapshot.dropped) warnings.push("Older entries omitted · " + snapshot.dropped + ".");
     if (signals) warnings.push("Canvas signals appear separately (" + signals + "). The receipt cannot tie them to a request.");
     $("gaps").textContent = warnings.join(" ");
     $("gaps").hidden = !warnings.length;
@@ -212,10 +282,12 @@
     $("keep").hidden = true;
     $("historyStatus").textContent = "";
     $("report").hidden = $("empty").hidden = $("notice").hidden = true;
+    let verified = false;
     try {
       const record = await read();
       if (!Array.isArray(record?.snapshot?.events) || record.snapshot.events.length > 200) throw new Error();
       await Receipts.verify(record);
+      verified = true;
       display(record.snapshot, record.issuedAt);
       if (live) {
         fresh = record;
@@ -229,7 +301,10 @@
     } catch {
       report = null;
       $("groups").replaceChildren();
-      $("notice").textContent = "This preview has expired or the receipt could not be verified. Reopen the inspector from the extension or select the original signed JSON (up to 2 MB).";
+      $("companies").replaceChildren();
+      $("notice").textContent = verified
+        ? "The signature matches, but this inspector cannot display the receipt’s data format."
+        : "This preview has expired or the receipt could not be verified. Reopen the inspector from the extension or select the original signed JSON (up to 2 MB).";
       $("notice").hidden = $("empty").hidden = false;
     } finally {
       setBusy(false);
@@ -315,6 +390,7 @@
         openedId = report = null;
         $("report").hidden = true;
         $("groups").replaceChildren();
+        $("companies").replaceChildren();
         $("empty").hidden = false;
       }
       $("clearHistory").hidden = !rows.length;
@@ -358,13 +434,5 @@
 
   const {protocol, hash} = location;
   if (hash === "#history") refresh();
-  else if (hash) {
-    load(async () => {
-      const session = (globalThis.browser ?? globalThis.chrome).storage.session;
-      const key = "inspect:" + hash.slice(1);
-      const { [key]: record } = await session.get(key);
-      await session.remove(key);
-      return record;
-    }, SnapshotHistory.live(protocol, hash));
-  }
+  else if (hash) load(RequestInspector.takePreview, SnapshotHistory.live(protocol, hash));
 })();

@@ -1,10 +1,12 @@
-# Chrome pilot 0.6.0
+# Chrome pilot 0.7.1
 
 This is a local development build for desktop Chrome 145 or later. It uses Chrome's [declarative network rules](https://developer.chrome.com/docs/extensions/reference/api/declarativeNetRequest) for blocking. The browser can keep enforcing rules while the background worker sleeps.
 
+[Stage 7](stage-7.md) adds company filters and dated sources, two optional browser observations in signed receipts and a separate opt-in test address in Trace. The same seven Standard rules apply.
+
 ## Load the extension
 
-1. Extract the [Chrome ZIP](../output/transparency-engine-0.6.0-chrome.zip) into an empty folder. If you built from source, use the generated `output/chrome` folder directly. The source folder named `chrome` needs the packaging step below.
+1. Extract the [Chrome ZIP](../output/transparency-engine-0.7.1-chrome.zip) into an empty folder. If you built from source, use the generated `output/chrome` folder directly. The source folder named `chrome` needs the packaging step below.
 2. In a separate desktop Chrome profile, go to `chrome://extensions` and enable **Developer mode**. Click **Load unpacked** and select the folder containing the extracted manifest.
 3. Pin the shield from the Extensions menu. Allow website access for the sites you want to test. Open or reload a normal HTTP or HTTPS page.
 4. Click the shield. Select an event for details. Use the gear to check a previously downloaded receipt. To uninstall, choose **Remove** on the extension card. Exported files stay on disk.
@@ -44,7 +46,7 @@ The extension makes no network requests of its own. It has no analytics, account
 | --- | --- |
 | `declarativeNetRequestWithHostAccess` | Enforce the bundled list, Strict mode and tab-specific exceptions on permitted sites. |
 | `webRequest` | Observe available browser events without modifying requests. |
-| `storage` | Keep the bounded timeline in session memory and pass a one-use snapshot to the inspector or print preview. |
+| `storage` | Keep the bounded timeline in session memory. The inspector and print preview receive their snapshots directly from the worker. |
 | `activeTab` | Request the selected tab's recent rule matches following a toolbar action. |
 
 Activity stays in memory for up to 200 entries per page across 48 tabs. Navigation can replace it, and closing a tab discards it. Older entries may be dropped. The signing key is generated locally in IndexedDB on first inspection or export. A receipt can include sensitive initiating and destination hostnames, endpoint labels and times, and its public key can link exports. Review it before sharing. Stored events exclude URL paths, queries, request bodies, cookies, headers, form values and canvas pixels.

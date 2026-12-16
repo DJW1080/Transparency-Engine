@@ -55,6 +55,19 @@ async function setup(t) {
 
 const sample = (site, changes) => Receipts.create({site, events:[], ...changes});
 
+test("history retains signed mixed-destination snapshots and their coverage warnings", async t => {
+  await setup(t);
+  const row = {kind:"request", method:"GET", type:"image", time:"2025-02-02T00:00:00.000Z", outcome:"failed"};
+  const receipt = await sample("shop.test", {fullHostAccess:false, partial:false, events:[
+    {...row,host:"one.test"}, {...row,host:"oops..test"}
+  ]});
+  const id = await SnapshotHistory.save(receipt, 1);
+  const [entry] = await SnapshotHistory.list();
+  assert.match(entry.gaps, /coverage/i);
+  assert.match(entry.gaps, /hostname/i);
+  assert.deepEqual(await SnapshotHistory.read(id), receipt);
+});
+
 test("only the live extension handoff offers a save, never a file or a saved JSON handoff", () => {
   for (const protocol of ["moz-extension:", "chrome-extension:"]) {
     assert(SnapshotHistory.live(protocol, "#live-3648149e-cb65-4d16-acb4-e13eed8bc4ba"));

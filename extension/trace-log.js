@@ -7,32 +7,32 @@
   const calls = new Set(["fetch", "XMLHttpRequest.send", "sendBeacon"]);
   const methods = new Set(["GET","HEAD","OPTIONS","POST","PUT","PATCH","DELETE","CONNECT","TRACE"]);
 
-  // Examine complete query values only during an explicit watch. Never
-  // retain parameters, compare with a field, or follow a nested URL.
-  function queryHint(url) {
-    if (url.length > 8192) return "skipped";
-    for (const value of new URL(url).searchParams.values()) {
-      if (value.length > 254) continue;
-      const [local, domain, extra] = value.split("@");
-      if (!domain || extra !== undefined || local.length > 64 ||
-          !/^[a-z0-9_+.-]+$/i.test(local) || local.includes("..") ||
-          local.startsWith(".") || local.endsWith(".")) continue;
-      const labels = domain.split(".");
-      if (labels.length >= 2 && /^[a-z]{2,63}$/i.test(labels.at(-1)) &&
-          labels.every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))) return "possibleEmail";
-    }
-    return "none";
+  // The two URL checks are independent opt-ins. A test address is generated
+  // in this view. It is never taken from a real field or sent to a page.
+  function possibleEmail(value) {
+    if (value.length > 254) return false;
+    const [local, domain, extra] = value.split("@");
+    if (!domain || extra !== undefined || local.length > 64 ||
+        !/^[a-z0-9_+.-]+$/i.test(local) || local.includes("..") ||
+        local.startsWith(".") || local.endsWith(".")) return false;
+    const labels = domain.split(".");
+    return labels.length >= 2 && /^[a-z]{2,63}$/i.test(labels.at(-1)) &&
+      labels.every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
   }
 
-  function delivery(event) {
-    if (event.fromCache || event.outcome === "cached") return "A cached response can avoid a new transfer.";
-    if (event.outcome === "failed") return "The request failed. Some data may already have left the browser.";
-    if (event.outcome === "redirected") return "The browser saw a redirect. Check each destination separately.";
-    if (event.outcome === "completed") {
-      if (event.status >= 400) return "The response reported an HTTP error. The request may still have reached a service.";
-      return "A server, intermediary or local service provided a response.";
+  function checkQuery(url, query, testAddress) {
+    if (!query && !testAddress) return {};
+    const skipped = url.length > 8192;
+    const result = {};
+    if (query) result.queryHint = skipped ? "skipped" : "none";
+    if (testAddress) result.testHint = skipped ? "skipped" : "none";
+    if (!skipped) {
+      for (const value of new URL(url).searchParams.values()) {
+        if (testAddress && value === testAddress) result.testHint = "exact";
+        if (query && possibleEmail(value)) result.queryHint = "possibleEmail";
+      }
     }
-    return event.sendStage ? "The browser prepared to send. No final outcome yet." : "The browser started a request. No final outcome yet.";
+    return result;
   }
 
   // Keep page reports and observations independent, including in the
@@ -51,19 +51,26 @@
     }
     const service = RequestInspector.describe(event);
     const flagged = event.queryHint === "possibleEmail";
-    const data = flagged ? "A query value looked like an email address. It could be unrelated to any field you filled in." :
+    const exact = event.testHint === "exact";
+    const data = exact ? "A complete URL query value matched this trace’s generated test address. This does not identify the source field or confirm delivery." :
+      flagged ? "A query value looked like an email address. It could be unrelated to any field you filled in." :
       event.queryHint === "skipped" ? "This address exceeded the check limit. Its query was skipped." :
       event.queryHint === "none" ? "No single query value looked like an email address. Other formats can be missed." :
-      "The optional query check was off.";
+      event.testHint === "skipped" ? "This URL was too long to check for the test address." :
+      event.testHint === "none" ? "No complete query value matched this trace’s test address. Changes to the address can hide it." :
+      "The optional query checks were off.";
     const sensitive = ["Advertising","Analytics","Identity matching","Measurement"].includes(service.area);
-    const advice = flagged ? "Review first. A possible contact detail appeared in a request address. Check whether you expected to share it here." :
+    const advice = exact ? "Check the receiving test server for this address. Compare each redirect separately. The address may disappear on the next step." :
+      flagged ? "Review first. A possible contact detail appeared in a request address. Check whether you expected to share it here." :
       sensitive ? "Check the purpose. This service can measure or link activity. Review the site's privacy choices." :
       "Risk unknown. Repeat the comparison without the action to check for background activity.";
-    return {frequency, service, delivery:delivery(event), data, advice,
+    return {frequency, service, delivery:RequestEvidence.delivery(event), data, advice,
       limit:"The trace skips message bodies and headers. What the service received, kept or used later remains unknown."};
   }
 
-  function create({ tabId, documentId, email, canvas, audio, query, browser }) {
+  function create({ tabId, documentId, email, canvas, audio, query, test, browser }) {
+    const newAddress = () => test ? "te-" + crypto.randomUUID().replaceAll("-", "") + "@example.invalid" : "";
+    let testAddress = newAddress();
     const events = [];
     let next = 1, dropped = 0;
     let since = performance.now(), boundary = null, comparison = null;
@@ -118,28 +125,33 @@
       if (phase === "start") {
         const fields = RequestInspector.capture({events, next}, d, host, browser);
         return add({kind: "request", host, type: d.type, ...fields,
-          ...(query ? {queryHint:queryHint(d.url)} : {}),
+          ...checkQuery(d.url, query, testAddress),
           method: methods.has(d.method) ? d.method : "OTHER",
           _request: d.requestId, outcome: "unconfirmed"});
       }
       const row = events.findLast(e => e._request === d.requestId && e.outcome === "unconfirmed");
-      if (!row || row.host !== host) return false;
-      if (phase === "send") {
-        row.sendStage = true;
-        return true;
+      if (phase === "send" || phase === "response") {
+        return RequestInspector.recordStage(row, d, phase);
       }
-      if (!["complete", "redirect", "error"].includes(phase)) return false;
+      if (!RequestInspector.matchesStep(row, d) || !["complete", "redirect", "error"].includes(phase)) return false;
       row.outcome = phase === "complete" ? (d.fromCache ? "cached" : "completed") :
         phase === "redirect" ? "redirected" : "failed";
       RequestInspector.finish(row, d, phase);
       return true;
     }
     function clear() {
+      if (testAddress) testAddress = newAddress();
       events.length = dropped = 0;
       since = performance.now();
       resetComparison();
     }
-    return {events, signal, network, clear, mark, finishComparison, resetComparison,
+    // Stop also erases the generated address. Clear starts a new experiment.
+    function erase() {
+      testAddress = "";
+      clear();
+    }
+    return {events, signal, network, clear, erase, mark, finishComparison, resetComparison,
+      get testAddress() { return testAddress; },
       get marked() { return Boolean(boundary); },
       get comparison() { return comparison; },
       get dropped() { return dropped; }};

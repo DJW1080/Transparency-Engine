@@ -98,20 +98,40 @@
     panel.append(label, make("h3",name(event)));
     if (request) {
       const {service} = info;
+      const company = RequestInspector.company(event.host);
       const outcome = make("div","");
       outcome.className = "observation";
-      outcome.append(make("strong", RequestInspector.outcome(event) + " · " + resource(event.type)),
-        make("p", (event.sendStage && event.outcome !== "unconfirmed" ? "The browser prepared to send. " : "") + info.delivery));
+      outcome.append(make("strong", RequestInspector.outcome(event) + " · " + resource(event.type)));
+      const steps = RequestEvidence.stages(event);
+      const stages = make("p", steps.length ? steps.join("  →  ") : "No send or response stage recorded");
+      stages.className = "stages";
+      outcome.append(stages, make("p", info.delivery));
       panel.append(outcome, make("p",RequestInspector.context(event)),
         make("p",info.frequency + " retained " + (info.frequency === 1 ? "request" : "requests") + " with this host, method and type."));
       const path = RequestInspector.chain(event, log.events);
       if (path) panel.append(make("p","Redirect chain · " + path));
+      const exact = event.testHint === "exact";
       const flagged = event.queryHint === "possibleEmail";
-      const heading = make("h4",flagged ? "Possible email in URL" : "Request contents unknown");
-      if (flagged) heading.className = "attention";
+      const heading = make("h4", exact ? "Test address matched" : flagged ? "Possible email in URL" : "Request contents unknown");
+      if (flagged || exact) heading.className = "attention";
       panel.append(heading, make("p",info.data), make("p",info.limit),
         make("h4", service.name + " · " + service.basis), make("p",service.note), make("p",service.possible));
       if (service.source) panel.append(make("small","Reference · " + service.source));
+      panel.append(make("h4", company ? "Associated company · " + company.name : "Company unknown"));
+      if (company) {
+        const source = make("small", "Checked " + company.checked);
+        for (const ref of [company, company.organisation]) {
+          const link = make("a", ref.source + " ↗");
+          link.href = ref.url;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          source.append(" · ",link);
+        }
+        panel.append(make("p", company.note + " " + company.organisation.text),
+          make("p", "These associations cannot establish who received data."), source);
+      } else {
+        panel.append(make("p", "The local directory has no verified company association for this host."));
+      }
       panel.append(make("h4","What you can do"), make("p",info.advice),
         make("p","To limit future requests, select the request in the shield and review its block options. Blocking may interrupt the site."));
     } else {
@@ -139,9 +159,22 @@
     render();
     $("events").querySelector('[aria-pressed="true"]')?.scrollIntoView({block:"nearest"});
   }
+  function showTest(log) {
+    const address = log?.testAddress || "";
+    $("experiment").hidden = $("exactOption").hidden = !address;
+    if ($("testAddress").value !== address) $("testAddress").value = address;
+    const matches = log?.events.filter(e => e.testHint === "exact") || [];
+    $("showExact").disabled = !matches.length;
+    const skipped = log?.events.filter(e => e.testHint === "skipped").length;
+    const count = address ? matches.length + (matches.length === 1 ? " matching request" : " matching requests") +
+      " in this view. " + (skipped ? skipped + " long URLs skipped. " : "") +
+      "Only complete query values are checked. Delivery needs separate evidence." : "";
+    if ($("testCount").textContent !== count) $("testCount").textContent = count;
+  }
   function render() {
     if (!watch) return;
     const { log, partial, limited } = watch;
+    showTest(log);
     const alerts = [];
     if (partial) alerts.push("Some page hooks or document identifiers were unavailable.");
     if (limited) alerts.push("The 1,000 page report limit was reached. Further page reports are omitted.");
@@ -154,7 +187,8 @@
       return n + " " + kind + (n === 1 ? "" : "s");
     }).join(" · ");
     const filter = $("filter").value;
-    const visible = log.events.filter(e => filter === "all" || e.kind === filter || e.queryHint === filter);
+    const visible = log.events.filter(e => filter === "all" || e.kind === filter ||
+      e.queryHint === filter || e.testHint === filter);
     $("none").hidden = visible.length > 0;
     $("none").textContent = log.events.length ? "No matching events yet." :
       "No events yet. Return to the watched page and interact with it.";
@@ -168,8 +202,8 @@
         row.className = e.kind;
         row.dataset.id = e.id;
         row.append(make("time",clock.format(e.time)),make("span",name(e)),make("small",""));
-        if (e.queryHint === "possibleEmail") {
-          const flag = make("strong","Possible email in URL");
+        if (e.testHint === "exact" || e.queryHint === "possibleEmail") {
+          const flag = make("strong", e.testHint === "exact" ? "Test address matched" : "Possible email in URL");
           flag.className = "attention";
           row.children[1].append(flag);
         }
@@ -192,7 +226,8 @@
     watch = null;
     for (const off of prior.cleanup) off();
     prior.port?.disconnect();
-    prior.log?.clear();
+    prior.log?.erase();
+    showTest(null);
     if (prior.log) showComparison(prior.log);
     clearTimeout(timer);
     timer = selected = null;
@@ -200,7 +235,7 @@
     $("events").replaceChildren();
     $("details").replaceChildren();
     $("filter").value = "all";
-    $("email").checked = $("audio").checked = $("query").checked = false;
+    $("email").checked = $("audio").checked = $("query").checked = $("test").checked = false;
     $("canvas").checked = true;
     $("counts").textContent = $("gaps").textContent = "";
     $("label").textContent = "Watch off";
@@ -213,8 +248,9 @@
     checkPage(message);
   }
   const ended = () => stop("The page disconnected or changed. This trace was erased.");
+  const options = ["canvas","audio","email","query","test"];
   function update() {
-    $("start").disabled = Boolean(watch) || !["canvas","audio","email","query"].some(id => $(id).checked);
+    $("start").disabled = Boolean(watch) || !options.some(id => $(id).checked);
   }
   async function info() {
     if (!target) return null;
@@ -238,7 +274,7 @@
   async function start() {
     if (watch || $("start").disabled) return;
     const email = $("email").checked, canvas = $("canvas").checked;
-    const audio = $("audio").checked, query = $("query").checked;
+    const audio = $("audio").checked, query = $("query").checked, test = $("test").checked;
     const reads = canvas && email ? "both" : canvas ? "canvas" : email ? "email" : "";
     const mode = [reads, audio && "audio"].filter(Boolean).join("+") || "network";
     const session = watch = {cleanup: [], until:Date.now()+300000};
@@ -264,7 +300,7 @@
           from.frameId !== 0 || !Policy.host(from.url)) return;
       session.port = port;
       const { documentId } = from;
-      const log = session.log = TraceLog.create({tabId, documentId, email, canvas, audio, query, browser:browserName});
+      const log = session.log = TraceLog.create({tabId, documentId, email, canvas, audio, query, test, browser:browserName});
       listen(port.onDisconnect, ended);
       listen(port.onMessage, msg => {
         if (watch !== session) return;
@@ -273,7 +309,7 @@
           clearTimeout(timeout);
           session.partial = msg.partial || !documentId;
           $("label").textContent = "Watching · " + [canvas && "Canvas", audio && "Audio",
-            email && "Email fields", query && "URL check"].filter(Boolean).join(" + ");
+            email && "Email fields", query && "URL check", test && "Test address"].filter(Boolean).join(" + ");
           $("options").hidden = $("more").hidden = true;
           $("live").hidden = $("running").hidden = false;
           $("message").hidden = true;
@@ -285,8 +321,10 @@
       });
       try {
         const filter = {urls:["http://*/*","https://*/*"], tabId};
-        for (const [event,phase] of [["onBeforeRequest","start"],["onSendHeaders","send"],["onCompleted","complete"],
+        for (const [event,phase] of [["onBeforeRequest","start"],["onSendHeaders","send"],
+          ["onResponseStarted","response"],["onCompleted","complete"],
           ["onBeforeRedirect","redirect"],["onErrorOccurred","error"]]) {
+          if (phase === "response" && !api.webRequest[event]) continue;
           listen(api.webRequest[event], d => {
             if (watch !== session || d.tabId !== tabId) return;
             if (Date.now() >= session.until) return tick();
@@ -308,13 +346,26 @@
     } catch { if (watch === session) fail(); }
   }
 
-  for (const id of ["canvas","audio","email","query"]) $(id).onchange = update;
+  for (const id of options) $(id).onchange = update;
+  $("selectAddress").onclick = () => {
+    $("testAddress").focus();
+    $("testAddress").select();
+  };
+  $("showExact").onclick = () => {
+    const latest = watch?.log?.events.findLast(e => e.testHint === "exact");
+    if (!latest) return;
+    selected = latest.id;
+    $("filter").value = "exact";
+    render();
+    $("details").focus();
+  };
   $("start").onclick = start;
   $("stop").onclick = () => stop("Stopped and erased this trace.");
   $("clear").onclick = () => {
     if (!watch?.log) return;
     watch.log.clear();
     selected = null;
+    $("filter").value = "all";
     showComparison(watch.log);
     render();
   };

@@ -117,20 +117,23 @@
   // Verify before using the local notes. A shared hostname says nothing about
   // whether a request contained the alias. Keep only dates, counts and row numbers.
   async function compareReceipt(match, file) {
-    let snapshot, groups;
+    let snapshot, groups, verified = false;
     try {
       if (file.size > 2_000_000) throw new Error();
       const record = JSON.parse(await file.text());
       snapshot = record.snapshot;
       if (!Array.isArray(snapshot?.events) || snapshot.events.length > 200) throw new Error();
       await Receipts.verify(record);
+      verified = true;
       const report = RequestInspector.summarise(snapshot);
       if (report.requests.some(e => new Date(e.time).toISOString() !== e.time)) throw new Error();
-      groups = new Map(report.groups.map(group => [group.host, group.events]));
+      groups = new Map(report.groups.filter(group => Policy.canonicalHost(group.host))
+        .map(group => [group.host, group.events]));
     } catch {
+      if (verified) throw new BookError("The signature matches, but the receipt contains unsupported data.");
       throw new BookError("Could not verify this receipt. Choose an original signed JSON file up to 2 MB.");
     }
-    if (snapshot.site.toLowerCase().replace(/\.$/, "") !== match.site) {
+    if (Policy.canonicalHost(snapshot.site) !== match.site) {
       throw new BookError("This receipt covers a different site. Choose the exact hostname saved for this alias.");
     }
     if ((await transact())?.version !== match.version) throw changed();
@@ -143,7 +146,7 @@
         rows:events.map(e => e.row), outcomes:Object.fromEntries(RequestInspector.count(events, "outcome"))
       });
     }
-    return { gaps:Boolean(snapshot.partial || snapshot.dropped), matches };
+    return { gaps:RequestInspector.coverage(snapshot).length > 0, matches };
   }
 
   async function update(site, version, change) {

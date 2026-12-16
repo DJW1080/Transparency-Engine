@@ -1,17 +1,42 @@
-// Isolated content script. A page can imitate a signal, never a policy command.
+// Isolated content script, shared by all three browsers. Only a name and a
+// bounded count can cross from the untrusted canvas event to the background.
 (() => {
-  const send = message => browser.runtime.sendMessage(message).catch(() => {});
-  if (window === window.top) send({ type: "page" });
+  const runtime = (globalThis.browser ?? chrome).runtime;
+  const send = data => {
+    if (runtime?.id) runtime.sendMessage(data).catch(() => {});
+  };
+  const topFrame = window === window.top;
   const counts = new Map();
-  let timer;
+  let timer, started, epoch;
+  function reset(next) {
+    clearTimeout(timer);
+    timer = undefined;
+    counts.clear();
+    epoch = next;
+  }
+  if (topFrame) send({type:"page"});
+  window.addEventListener("pagehide", () => reset(), true);
+  window.addEventListener("pageshow", e => {
+    if (e.isTrusted && e.persisted && topFrame) send({type:"page", restored:true});
+  });
+  runtime.onMessage.addListener((msg, sender, reply) => {
+    if (sender.id !== runtime.id || sender.tab) return;
+    if (msg?.type === "checkDocument" && topFrame) reply(true);
+    if (msg?.type === "resetCanvas") {
+      reset(msg.epoch);
+      reply(true);
+    }
+  });
   document.addEventListener("te:canvas", event => {
     const api = event.detail;
     if (!["toDataURL", "toBlob", "getImageData"].includes(api)) return;
     counts.set(api, Math.min(10000, (counts.get(api) || 0) + 1));
-    if (!timer) timer = setTimeout(() => {
-      for (const [method, count] of counts) send({ type: "canvas", api: method, count });
+    if (timer) return;
+    started = Date.now();
+    timer = setTimeout(() => {
+      for (const [method, count] of counts) send({type:"canvas", api:method, count, started, epoch});
       counts.clear();
-      timer = null;
+      timer = undefined;
     }, 180);
   });
 })();

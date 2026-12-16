@@ -56,7 +56,9 @@
   function finish(p, details, phase) {
     if (!p) return false;
     const event = p.events.findLast(e => e._request === details.requestId && e.outcome === "pending");
-    if (!event || event.host !== Policy.host(details.url)) return false;
+    if (phase === "send" || phase === "response") return RequestInspector.recordStage(event, details, phase);
+    if (!RequestInspector.matchesStep(event, details) ||
+        !["complete", "redirect", "error"].includes(phase)) return false;
     if (event.action === "block") {
       // A decision alone is not evidence of cancellation. Other extensions or
       // redirects can supersede a blocking listener.
@@ -74,7 +76,7 @@
     return {
       site: p.site, mode, partial: p.partial, instrumented: p.instrumented, dropped: p.dropped,
       identificationVersion: RequestInspector.version,
-      events: p.events.map(({ _request, ...entry }) => ({
+      events: p.events.map(({ _request, _pending, ...entry }) => ({
         ...entry, ...(entry.outcome === "pending" ? { outcome: "unconfirmed" } : {})
       }))
     };

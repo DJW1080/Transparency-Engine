@@ -37,6 +37,20 @@ p {margin:.5em 0; max-width:84ch}
 #limits {font-size:14px; margin-top:12px; color:var(--muted)}
 #limits summary,a,#reset {color:var(--blue); font-weight:550}
 #reset {border:none; padding:0; font-size:13px}
+#companySection {margin-top:24px}
+#companySummary,#stageSummary {max-width:none; color:var(--muted); font-size:14px}
+#companies {display:flex; flex-wrap:wrap; gap:8px; margin-top:12px}
+#companies button {text-align:left; border-color:var(--line); padding:9px 14px}
+#companies strong,#companies span,.association {display:block; overflow-wrap:anywhere}
+#companies span,.association {color:var(--muted); font-size:13px; margin-top:3px}
+#companies button:hover {background:var(--soft)}
+#companies button[aria-pressed=true] {color:var(--blue); border-color:var(--blue); background:var(--soft)}
+#companies strong::after {content:" ✓"; visibility:hidden}
+#companies button[aria-pressed=true] strong::after {visibility:visible}
+.companyProfile {background:var(--soft); border-radius:6px; padding:12px 14px; overflow-wrap:anywhere}
+.companyProfile p {margin:4px 0}
+#stageSummary {margin:0 0 14px}
+.scrollHint {display:none}
 #explorer {margin-top:28px; padding-top:26px; border-top:1px solid var(--line)}
 .results {margin:12px 0}
 .card {border:1px solid var(--line); border-radius:10px; margin:0 0 12px; overflow:hidden}
@@ -67,11 +81,13 @@ footer {padding:22px 0; margin-top:34px; border-top:1px solid var(--line)}
   .controls {width:100%}
   .controls>* {flex:1 1 155px; min-width:0}
   .host {margin-bottom:5px}
+  #companies button {flex:1 1 132px; padding:8px 10px}
+  .scrollHint {display:block; color:var(--muted); font-size:13px}
   #outcomes {gap:0}
   section {margin-top:24px}
 }
 @media print {
-  button#open,#reset,.controls,#bar {display:none}
+  button#open,#reset,.controls,#bar,.scrollHint {display:none}
   .card {break-inside:avoid}
   .card summary::after {display:none}
   .wrap {max-width:none; padding:0}

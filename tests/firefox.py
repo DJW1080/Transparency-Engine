@@ -200,6 +200,9 @@ def check_receipt(ff, directory, screenshots):
     check_identification(snapshot)
     requests = [e for e in snapshot["events"] if e["host"] == "127.0.0.1"]
     assert [e["outcome"] for e in requests] == ["cancelled", "completed", "cancelled"]
+    assert requests[1].get("sendStage") is True and requests[1].get("responseStage") is True
+    assert all("sendStage" not in e and "responseStage" not in e for e in requests[::2])
+    assert not re.search(r"_pending|queryHint|testHint|testAddress", text)
     assert snapshot["site"] == "localhost"
 
     popup = open_panel(ff, "#print", "receipt.html", "main:not([hidden])")
@@ -209,6 +212,7 @@ def check_receipt(ff, directory, screenshots):
     assert ff.js("return document.querySelector('#services').innerText.includes('127.0.0.1')")
     table = ff.js("return document.querySelector('tbody').innerText")
     assert "Canvas read" in table and "one-time exception" in table and table.count("Cancelled") == 2
+    assert "Prepared to send" in table and "Response started" in table
     assert MARKER not in table
     if screenshots:
         ff.screenshot(screenshots, "receipt")
@@ -237,6 +241,15 @@ def check_receipt(ff, directory, screenshots):
     assert not ff.js("return document.querySelector('#saveHistory')?.getClientRects().length")
     assert ff.js("return document.querySelectorAll('tbody tr').length") == sum(
         e["kind"] == "request" for e in snapshot["events"])
+    assert ff.js("return document.querySelector('#companies button').value") == "unknown"
+    for choice, key in (("prepared", "sendStage"), ("response", "responseStage")):
+        count = ff.js("""
+            const filter = document.querySelector('#filter')
+            filter.value = arguments[0]
+            filter.dispatchEvent(new Event('change'))
+            return document.querySelectorAll('tbody tr').length
+        """, choice)
+        assert count == sum(e.get(key) is True for e in snapshot["events"])
     assert not ff.js("""return browser.storage.session.get(null).then(
         data => Object.keys(data).some(k => k.startsWith("inspect:")))""")
     ff.call("WebDriver:CloseWindow")
@@ -353,6 +366,7 @@ def check_trace(ff, page, tab_id, command, screenshots):
     trace = ff.call("WebDriver:GetWindowHandle")["value"]
     assert ff.js("return !document.querySelector('#email').checked && document.querySelector('#canvas').checked")
     assert ff.js("return !document.querySelector('#query').checked && !document.querySelector('#audio').checked")
+    assert ff.js("return !document.querySelector('#test').checked")
     ff.click("#audio")
     ff.click("#query")
     ff.click("#email")
@@ -415,7 +429,8 @@ def check_trace(ff, page, tab_id, command, screenshots):
     ff.click("#events .request")
     wait_for(lambda: ff.js("return document.querySelector('#details').innerText.includes('HTTP 200')"), "response")
     details = ff.js("return document.querySelector('#details').innerText")
-    assert "prepared to send" in details and "query value looked like an email" in details and "2 retained" in details
+    assert "Prepared to send" in details and "Response started" in details
+    assert "query value looked like an email" in details and "2 retained" in details
     assert all(value not in details for value in (email, "test.invalid", "/delivery"))
     ff.screenshot(screenshots, "evidence")
 
@@ -428,7 +443,9 @@ def check_trace(ff, page, tab_id, command, screenshots):
         assert all(e["kind"] in ("request", "canvas") for e in snapshot["events"])
         assert all(value not in json.dumps(snapshot) for value in
                    (email, "/hits", "test-mask", "shop.test", "mailer.test", '"script":', '"comparison":',
-                    "queryHint", "sendStage", "test.invalid", "/delivery", "getChannelData"))
+                    "queryHint", "testHint", "test.invalid", "/delivery", "getChannelData"))
+        assert any(e.get("sendStage") and e.get("responseStage") and e["type"] == "xmlhttprequest"
+                   for e in snapshot["events"])
         ff.switch(previous)
 
     check_trace_tools(ff, screenshots, check_separation)
@@ -444,6 +461,42 @@ def check_trace(ff, page, tab_id, command, screenshots):
     wait_for(lambda: ff.js("""
         return document.querySelector('#live').hidden && !document.querySelector('#events').childElementCount
     """), "stopped trace with no retained rows")
+    ff.click("#canvas")
+    ff.click("#test")
+    ff.click("#start")
+    marker = wait_for(lambda: ff.js("return document.querySelector('#testAddress').value"), "test address")
+    assert re.fullmatch(r"te-[a-f0-9]{32}@example[.]invalid", marker)
+    ff.switch(page)
+    ff.js("document.querySelector('#marker').value = arguments[0]", marker)
+    ff.click("#readMarker")
+    wait_for(lambda: ff.js("return document.querySelector('#markerResult').textContent.includes('counter')"),
+             "unrelated request")
+    ff.switch(trace)
+    wait_for(lambda: ff.js("return document.querySelector('#events').textContent.includes('HTTP 200')"),
+             "unrelated counter in trace")
+    assert ff.js("return document.querySelector('#showExact').disabled")
+    ff.switch(page)
+    ff.click("#sendMarker")
+    wait_for(lambda: ff.js("return document.querySelector('#markerResult').textContent.includes('Receiver confirmed')"),
+             "digest from local receiver")
+    ff.switch(trace)
+    wait_for(lambda: ff.js("return !document.querySelector('#showExact').disabled"), "observed test address")
+    ff.click("#showExact")
+    assert ff.js("return document.querySelectorAll('#events .request').length") == 1
+    details = ff.js("return document.querySelector('#details').innerText")
+    assert "Test address matched" in details and marker not in details
+    ff.switch(popup)
+    snapshot = json.dumps(command("receipt")["snapshot"])
+    saved = ff.js("""return Promise.all([browser.storage.local.get(null), browser.storage.session.get(null)])
+                     .then(entries => JSON.stringify(entries))""")
+    for data in (snapshot, saved):
+        assert not re.search(r"te-[0-9a-f]{32}|example\.invalid|testHint|queryHint|testAddress|/marker", data)
+    ff.switch(trace)
+    ff.click("#clear")
+    assert ff.js("return document.querySelector('#testAddress').value") != marker
+    ff.click("#stop")
+    assert ff.js("return !document.querySelector('#testAddress').value")
+    print("Verified signed browser stages, inspector filters and isolated test-address tracing.")
     ff.call("WebDriver:CloseWindow")
     ff.switch(popup)
 
@@ -474,6 +527,145 @@ def check_trace(ff, page, tab_id, command, screenshots):
     print("Opt-in reads, request comparison, clear, stop, navigation and receipt separation passed")
 
 
+def check_stages_and_cleanup(ff, server, page, popup, tab_id, command):
+    ff.switch(page)
+    ff.navigate(server.url + "cacheable?stream")
+    ff.js("window.streamResult = fetch('/slow?hold=1').then(r => r.text())")
+    ff.switch(popup)
+    ff.navigate(f"{ff.popup_url}?tabId={tab_id}")
+
+    def stream():
+        return next((e for e in command()["events"] if e.get("type") == "xmlhttprequest"), None)
+
+    # Do not finish the response until the *open* details show both stages.
+    try:
+        entry = wait_for(stream, "streaming request")
+        ff.click('.event[data-id="' + str(entry["id"]) + '"]')
+        wait_for(lambda: ff.js("return document.querySelector('.insight-stages')?.textContent"
+                               " === 'Prepared to send'"), "preparation before headers")
+        server.begin.set()
+        wait_for(lambda: ff.js("return document.querySelector('.insight-stages')?.textContent"
+                               ".includes('Response started')"), "first byte in the open detail", 5)
+        current = stream()
+        assert current["id"] == entry["id"] and current["sendStage"] and current["responseStage"]
+        assert current["outcome"] == "unconfirmed"
+        assert ff.js("return document.querySelector('.insight-facts').innerText.includes('Unconfirmed')")
+    finally:
+        server.begin.set()
+        server.finish.set()
+    wait_for(lambda: ff.js("return document.querySelector('.insight-facts')?.innerText.includes('Completed')"),
+             "stream completion in open detail")
+    assert stream()["outcome"] == "completed"
+    ff.switch(page)
+    assert ff.js("return window.streamResult") == "12"
+    ff.switch(popup)
+    ff.click("#back")
+
+    # Close only newly created tabs in this isolated profile before the preview
+    # can start. A successful preview is already checked by check_receipt.
+    ff.js("""
+        window.closedPreviews = 0
+        window.closePreview = tab => browser.tabs.remove(tab.id).then(() => window.closedPreviews++)
+        browser.tabs.onCreated.addListener(window.closePreview)
+    """)
+    try:
+        for count, button in enumerate(("#inspect", "#print"), 1):
+            if button == "#print":
+                ff.click("#export")
+            ff.click(button)
+            wait_for(lambda: ff.js("return window.closedPreviews") == count, "early closure of " + button)
+    finally:
+        ff.js("browser.tabs.onCreated.removeListener(window.closePreview)")
+    ff.click("#back")
+
+    def previews_gone():
+        return ff.js("""return browser.storage.session.get(null).then(data =>
+            !Object.entries(data).some(([key, value]) => /^(inspect|print):/.test(key) || value?.snapshot))""")
+
+    assert previews_gone()
+
+    # Wait for the fixture's initial drawing. Queue one more before confirming
+    # Clear, then wait beyond the 180 ms canvas batch and 75 ms session flush.
+    wait_for(lambda: any(e["kind"] == "canvas" for e in command()["events"]), "initial batch")
+    ff.click("#clear")
+    ff.switch(page)
+    ff.js("readDrawing()")
+    ff.switch(popup)
+    ff.js("document.querySelector('#confirmClear').click()")
+    wait_for(lambda: ff.js("return !document.querySelector('#home').hidden"), "Clear acknowledgement")
+    assert not command()["events"]
+    time.sleep(0.5)
+    assert not command("receipt")["snapshot"]["events"], "Pre-clear activity returned"
+    assert previews_gone()
+    ff.switch(page)
+    ff.js("readDrawing()")
+    ff.switch(popup)
+    batch = wait_for(lambda: command()["events"], "post-clear drawing")
+    assert len(batch) == 1 and batch[0]["api"] == "toDataURL" and batch[0]["count"] == 1
+    print("Streaming detail refreshed before completion. Closed previews and queued drawing cleared.")
+
+
+def check_navigation(ff, server, page, popup, command):
+    # The usual popup tab automatically polls state on changes and could fix
+    # stale site attribution before the next request. Detach it from this tab.
+    ff.navigate(ff.popup_url)
+    other = server.url.replace("localhost", "127.0.0.1")
+    ff.switch(page)
+    ff.navigate(server.url + "cacheable?first")
+    listen = "window.addEventListener('pageshow', e => { if (e.persisted) window.restored = true })"
+    ff.js(listen)
+
+    def probe(visit, host, blocked, prior=0):
+        # Observe the receiver before consulting the popup or requesting state.
+        hits = server.hits
+        loaded = ff.js("return imageRequest('127.0.0.1', 'pixel.png?visit=' + arguments[0])", visit)
+        assert loaded == (not blocked) and server.hits - hits == int(not blocked), visit
+        ff.switch(popup)
+
+        def settled():
+            state = command()
+            rows = [e for e in state["events"] if e["id"] > prior and e.get("type") == "image"
+                    and e["host"] == "127.0.0.1" and (blocked or e.get("status") == 200)
+                    and e.get("initiator") == host and e.get("thirdParty") == (host == "localhost")]
+            if rows and rows[-1]["outcome"] != "unconfirmed":
+                return state, rows[-1]
+
+        state, row = wait_for(settled, visit + " attribution")
+        assert state["site"] == host and row["reason"] == ("tab" if blocked else "default"), visit
+        assert row["outcome"] == ("cancelled" if blocked else "completed")
+        snap = command("receipt", site=host, pageId=state["pageId"])["snapshot"]
+        assert snap["site"] == host
+        signed = next(e for e in snap["events"] if e["id"] == row["id"])
+        assert signed["initiator"] == host and signed["outcome"] == row["outcome"]
+        return state, row
+
+    original, row = probe("before", "localhost", False)
+    command("blockMatch", pageId=original["pageId"], eventId=row["id"])
+    ff.switch(page)
+    blocked, row = probe("blocked", "localhost", True, row["id"])
+    ff.switch(page)
+    ff.js("location.href = arguments[0]", other + "nothing")
+    assert server.nothing.wait(5), "HTTP 204 navigation did not reach receiver"
+    assert ff.js("return location.hostname") == "localhost"
+    kept, _ = probe("after204", "localhost", True, row["id"])
+    assert kept["pageId"] == blocked["pageId"] == original["pageId"], "204 discarded the active page"
+    ff.switch(page)
+    ff.navigate(other + "cacheable?second")
+    ff.js(listen)
+    second, _ = probe("second", "127.0.0.1", False)
+    seen = {original["pageId"], second["pageId"]}
+    for move, host in (("Back", "localhost"), ("Forward", "127.0.0.1")):
+        ff.switch(page)
+        ff.call("WebDriver:" + move)
+        wait_for(lambda: ff.js("return location.hostname === arguments[0] && window.restored", host),
+                 move + " from the back-forward cache")
+        restored, _ = probe(move, host, host == "localhost")
+        assert restored["pageId"] not in seen and restored["partial"]
+        seen.add(restored["pageId"])
+        assert all(e.get("initiator", host) == host for e in restored["events"])
+    print("Tab block and signed attribution verified after HTTP 204 and cached Back and Forward.")
+
+
 def exercise(ff, server, directory, rounds, screenshots):
     page = ff.call("WebDriver:GetWindowHandle")["value"]
     ff.navigate(server.url)
@@ -489,7 +681,7 @@ def exercise(ff, server, directory, rounds, screenshots):
 
     def command(name="state", **values):
         return ff.js("return browser.runtime.sendMessage(arguments[0])",
-                     dict(type=name, tabId=tab_id, site="localhost", **values))
+                     dict(type=name, tabId=tab_id, site="localhost") | values)
 
     def load_image(selector):
         ff.switch(page)
@@ -656,6 +848,8 @@ def exercise(ff, server, directory, rounds, screenshots):
     wait_for(lambda: not command()["blocks"], "remove tab block")
     attempt(1, "default")
     print("Verified opt-in URL and audio signals, history, alias review and tab block at the receiver.")
+    check_stages_and_cleanup(ff, server, page, popup, tab_id, command)
+    check_navigation(ff, server, page, popup, command)
 
 
 def main():

@@ -12,22 +12,36 @@
     ["px.ads.linkedin.com", "LinkedIn", "Advertising"],
   ];
 
+  // Hostnames in browser observations have already been converted to ASCII
+  // by URL. Only a supported bare name may be used for an association. A
+  // second pass on an unsupported name must never make it a valid match.
+  function canonicalHost(value) {
+    if (typeof value !== "string" || !value || value.length > 254) return "";
+    if (/^\[[a-f0-9:]+\]$/i.test(value)) {
+      try { return new URL("https://" + value).hostname; }
+      catch { return ""; }
+    }
+    const name = value.replace(/\.$/, "");
+    return name.length <= 253 && /^[a-z0-9_-]{1,63}(?:\.[a-z0-9_-]{1,63})*$/i.test(name) ? name.toLowerCase() : "";
+  }
+
   function host(url) {
     if (typeof url !== "string") return "";
     try {
       const parsed = new URL(url);
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
       // URL normalises IDNs, IPs and case. Discard credentials, port and all paths.
-      return parsed.hostname.replace(/\.$/, "");
+      // Keep malformed browser destinations intact for the timeline and
+      // Strict mode. In particular, do not strip dots from an empty label.
+      return canonicalHost(parsed.hostname) || parsed.hostname;
     } catch {
       return "";
     }
   }
 
   function classify(hostname) {
-    if (typeof hostname !== "string") return null;
-    const name = hostname.toLowerCase().replace(/\.$/, "");
-    if (!/^[a-z0-9_-]+(?:\.[a-z0-9_-]+)*$/.test(name)) return null;
+    const name = canonicalHost(hostname);
+    if (!name) return null;
     for (const [suffix, owner, category] of directory) {
       if (name === suffix || name.endsWith("." + suffix)) return { owner, category };
     }
@@ -60,5 +74,5 @@
     return { action: "allow", reason: "default" };
   }
 
-  globalThis.Policy = Object.freeze({ host, classify, decide, blockScope, matchesBlock });
+  globalThis.Policy = Object.freeze({ host, canonicalHost, classify, decide, blockScope, matchesBlock });
 })();

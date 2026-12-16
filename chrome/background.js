@@ -1,11 +1,12 @@
 /* Shared Manifest V3 worker. The browser enforces the rules while this
  * worker sleeps. Activity describes events the browser or a page reported. */
 "use strict";
-importScripts("target.js", "policy.js", "identify.js", "rules.js", "engine.js", "receipts.js");
+importScripts("target.js", "policy.js", "identify.js", "rules.js", "engine.js", "receipts.js", "previews.js", "navigation.js");
 
 const dnr = chrome.declarativeNetRequest;
 const origins = ["http://*/*", "https://*/*"];
 const pages = new Map();
+const navigation = TabNavigation.create(ChromeEngine);
 const dirty = new Set();
 let mode = "standard", sessionRules = [], ruleWarning = false, storageWarning = false;
 let access = false, flushTimer;
@@ -39,9 +40,10 @@ async function flush() {
     if (Object.keys(entries).length) await chrome.storage.session.set(entries);
   } catch {
     storageWarning = true;
-    // Do not restore a stale snapshot after a failed update.
-    await chrome.storage.session.remove(Object.keys(entries).concat(removed)).catch(() => {});
     for (const page of pages.values()) page.partial = true;
+    // Deleting a stale snapshot is a valid fallback. Let Clear know if
+    // that also fails, so it cannot acknowledge an unconfirmed deletion.
+    await chrome.storage.session.remove(Object.keys(entries).concat(removed));
   }
 }
 
@@ -49,10 +51,11 @@ function forget(tabId) {
   if (pages.delete(tabId)) changed(tabId);
 }
 
-function startPage(tabId, site, partial = false) {
+function startPage(tabId, site, partial = false, candidate = null) {
   forget(tabId);
   if (pages.size >= 48) forget(pages.keys().next().value);
-  const page = ChromeEngine.page(site, partial || !access || storageWarning);
+  const page = candidate || ChromeEngine.page(site, partial);
+  page.partial ||= !access || storageWarning;
   pages.set(tabId, page);
   changed(tabId);
   return page;
@@ -155,16 +158,18 @@ async function initialise() {
 
 chrome.runtime.onInstalled.addListener(() => run(readRules));
 chrome.tabs.onRemoved.addListener(tabId => run(async () => {
+  navigation.discard(tabId);
   forget(tabId);
   await editRules(sessionRules.filter(rule => inTab(rule, tabId)));
 }));
 chrome.tabs.onUpdated.addListener((tabId, change) => {
-  if (change.url && !Policy.host(change.url)) run(() => forget(tabId));
+  if (change.url && !Policy.host(change.url)) run(() => { navigation.discard(tabId); forget(tabId); });
 });
 
 function permissionsChanged() {
   run(async () => {
     access = await chrome.permissions.contains({ origins }).catch(() => false);
+    navigation.markGap();
     for (const [id, p] of pages) {
       p.partial = true;
       changed(id);
@@ -181,7 +186,7 @@ async function currentPage(tabId) {
   const site = !tab.incognito && Policy.host(tab.url);
   if (!site) return null;
   const p = pages.get(tabId);
-  return p?.site === site ? p : startPage(tabId, site, true);
+  return p?.site === site ? p : startPage(tabId, site, true, navigation.take(tabId,site));
 }
 
 async function observe(d, phase) {
@@ -190,11 +195,17 @@ async function observe(d, phase) {
   if (!host) return;
   let p = pages.get(tabId);
   if (phase === "start" && d.type === "main_frame") {
-    const previous = p;
-    p = startPage(tabId, host);
-    RequestInspector.navigation(p, previous, d);
+    navigation.start(d, host, mode, !access || storageWarning);
+    return;
   }
-  if (!p && phase === "start") p = await currentPage(tabId);
+  if (phase === "start") {
+    const early = navigation.resource(d,p);
+    if (early) {
+      ChromeEngine.begin(early, d, mode);
+      return;
+    }
+    if (!p || navigation.has(tabId)) p = await currentPage(tabId);
+  } else if (navigation.observe(d, phase)) return;
   if (!p) return;
   if (d.frameId === 0 && d.type !== "main_frame" && d.documentId && p.documentId &&
       d.documentId !== p.documentId) return;
@@ -204,9 +215,10 @@ async function observe(d, phase) {
   else if (!ChromeEngine.finish(p, d, phase)) return;
   changed(tabId);
 }
-for (const [event, phase] of [["onBeforeRequest", "start"], ["onCompleted", "complete"],
+for (const [event, phase] of [["onBeforeRequest", "start"], ["onSendHeaders", "send"],
+    ["onResponseStarted", "response"], ["onCompleted", "complete"],
     ["onBeforeRedirect", "redirect"], ["onErrorOccurred", "error"]]) {
-  chrome.webRequest[event].addListener(d => {
+  chrome.webRequest[event]?.addListener(d => {
     if (d.tabId >= 0 && !d.incognito) run(() => observe(d, phase));
   }, { urls: origins });
 }
@@ -218,16 +230,18 @@ async function signal(msg, sender) {
   if (!host) return;
   let p = pages.get(id);
   if (msg.type === "page" && sender.frameId === 0) {
-    if (msg.restored || !p || host !== p.site || (p.documentId && sender.documentId !== p.documentId)) {
-      const tab = await chrome.tabs.get(id);
-      if (Policy.host(tab.url) !== host) return;
-      p = startPage(id, host, true);
+    const tab = await chrome.tabs.get(id);
+    if (Policy.host(tab.url) !== host) return;
+    if (msg.restored) navigation.discard(id);
+    const candidate = navigation.take(id, host, sender.documentId);
+    if (candidate || msg.restored || !p || host !== p.site || (p.documentId && sender.documentId !== p.documentId)) {
+      p = startPage(id, host, true, candidate);
     }
     p.instrumented = true;
     p.documentId = sender.documentId;
   } else {
     if (!p || msg.type !== "canvas" || (sender.frameId === 0 && p.documentId !== sender.documentId)) return;
-    if (!ChromeEngine.canvas(p, host, msg.api, msg.count)) return;
+    if (!TabNavigation.currentBatch(p,msg) || !ChromeEngine.canvas(p, host, msg.api, msg.count)) return;
   }
   changed(id);
 }
@@ -318,11 +332,17 @@ async function command(msg) {
   if (type === "allow" || type === "blockMatch") return setTabRule(tabId, p, msg.eventId, type === "blockMatch");
   if (type === "clear") {
     await editRules(grantsFor(tabId));
+    TabNavigation.resetCanvas(chrome.tabs, tabId, p);
     p.events = [];
     p.partial = true;
     p.dropped = 0;
     changed(tabId);
-    return flush();
+    try {
+      await flush();
+    } catch {
+      throw new Error("Could not confirm that session activity was cleared. Retry or close this browser session.");
+    }
+    return;
   }
   if (type === "receipt") {
     return Receipts.create({

@@ -116,7 +116,10 @@
     row.querySelector("time").textContent = clock.format(new Date(event.time));
     row.querySelector(".mark use").setAttribute("href", "#" + (marks[outcome] || "wait"));
     PopupInsights.row(row, event, subtitle);
-    row.onclick = () => detail(event);
+    row.onclick = () => {
+      const current = state.events.find(item => item.id === event.id);
+      if (current) detail(current);
+    };
     return row;
   }
 
@@ -160,13 +163,14 @@
 
   async function checkOutcome() {
     const selected = pending;
-    const latest = await command("state");
-    if (!selected || pending !== selected || latest.pageId !== state.pageId) return;
-    const event = latest.events.find(entry => entry.id === selected.id);
-    if (event && event.outcome !== "unconfirmed") {
-      state = latest;
-      detail(event);
-    }
+    const current = ++sequence;
+    const update = await command("state");
+    if (!selected || current !== sequence || pending !== selected || update.pageId !== state.pageId) return;
+    const latest = update.events.find(e => e.id === selected.id);
+    if (!latest) return;
+    state = update;
+    pending = latest;
+    PopupInsights.refreshDetail(selected, latest, detail);
   }
 
   function switchView(matches) {
@@ -305,18 +309,6 @@
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
 
-  async function print(record) {
-    const id = crypto.randomUUID();
-    const key = "print:" + id;
-    await chrome.storage.session.set({ [key]: record });
-    try {
-      await chrome.tabs.create({ url: chrome.runtime.getURL("receipt.html#" + id) });
-    } catch (error) {
-      await chrome.storage.session.remove(key);
-      throw error;
-    }
-  }
-
   async function review() {
     show("Export receipt");
     const waiting = paragraph(content, "", "Signing this page’s activity on your device…");
@@ -326,17 +318,14 @@
     const snap = record.snapshot;
     paragraph(content, snap.site + " · " + snap.events.length + (snap.events.length === 1 ? " entry" : " entries"),
       PopupInsights.privacy + " Anyone with this file can read it and link receipts signed by this key.");
-    const gaps = [];
-    if (snap.partial || !snap.fullHostAccess) gaps.push("Partial coverage.");
-    if (!snap.instrumented) gaps.push("Page signals unavailable.");
-    if (snap.dropped) gaps.push(snap.dropped + " older entries omitted.");
+    const gaps = RequestInspector.coverage(snap);
     if (gaps.length) paragraph(content, "Coverage", gaps.join(" "));
     const details = el("details");
     details.append(el("summary", "Preview the signed data"), el("pre", JSON.stringify(snap, null, 2)));
     content.append(details);
     paragraph(content, "Keep these values separately", "The signature covers the snapshot at export. It cannot establish complete capture or what a server retained.");
     references(record);
-    actions(button("save", "Save JSON", () => download(record), true), button("print", "Print / PDF", () => print(record)),
+    actions(button("save", "Save JSON", () => download(record), true), button("print", "Print / PDF", () => RequestInspector.open(record, false, "receipt")),
       button("inspectExport", "Inspect", () => RequestInspector.open(record)));
   }
 

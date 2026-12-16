@@ -1,6 +1,6 @@
 # Trace my data
 
-In **0.6.0**, try the [two local email cases](stage-6.md#try-the-two-email-cases). Trace can check request URLs for email-shaped query values in memory without saving the values. This is separate from email field monitoring. It also supports optional audio buffer reports and shows when the browser prepared to send. All three additions stay out of signed snapshots and local history.
+In **0.7.1**, [follow a generated test address](stage-7.md#follow-a-test-address) on your own test page, or try the [two local email cases](stage-6.md#try-the-two-email-cases). Trace can check request URLs for email-shaped query values in memory without saving the values. This is separate from email field monitoring. It also supports optional audio buffer reports and shows when the browser prepared to send. From 0.7.0, the ordinary timeline independently records preparation to send and the start of a response when available. These flags can appear in signed snapshots and local history. The URL results and audio reports remain live only.
 
 Version 0.4.0 introduced three local tools to the [Firefox and Chrome pilots](../README.md). Click the shield on a regular website, then choose **Trace ↗**. Check the site shown before starting. You can use **Flow lab** and **Check an alias** without starting a watch.
 
@@ -22,6 +22,7 @@ In version 0.5.0, all three tools are also available in [Microsoft Edge](edge.md
 | Canvas read | A page reported a call to `toDataURL`, `toBlob` or `getImageData`. Many legitimate graphics operations use these methods. No pixels are collected. |
 | Audio read | A page reported a call to `getChannelData` or `copyFromChannel`. Ordinary audio processing can trigger these calls. No sample values or microphone access are requested. |
 | Possible email in URL | An optional in-memory check found a whole query value resembling an email address. It never compares it with a form, saves the address or confirms receipt. [Read the limits](stage-6.md#2-choose-what-to-monitor-and-allow). |
+| Test address matched | One complete decoded query value exactly matched the temporary address generated for this watch. An independent receiver can check delivery in the [local exercise](stage-7.md#follow-a-test-address). |
 | Script call | A page reported a call to `fetch`, `XMLHttpRequest.send` or `sendBeacon`. The hook leaves arguments and return values alone. A call need not result in a network transfer. |
 | Possible script host | The first recognised web hostname on a reported JavaScript stack. Bundles, wrappers and inline code can all point to the same host. Page reports can be forged, missed or suppressed. A hostname identifies neither an individual nor the actual owner of remote code. |
 | Browser request | The existing permissions allow a separate listener to observe request metadata in the selected tab. It checks the main frame and the document ID when available. Redirects use browser request IDs held only in memory. Cached, failed, redirected and completed outcomes have the [same limits as the inspector](receipts.md). |

@@ -157,6 +157,25 @@ const request = {
   time:"2025-02-02T00:00:00.000Z", outcome:"completed"
 };
 
+test("alias comparison preserves permission gaps and never attributes an unsupported sender host", async t => {
+  storage(t);
+  await AliasBook.save(site, address);
+  const match = await AliasBook.addNote(await AliasBook.check(address), "mailer.example", "2025-04-30");
+  for (const flags of [{partial:false, fullHostAccess:false}, {partial:true, fullHostAccess:true},
+    {dropped:1}, {instrumented:false}]) {
+    const record = await Receipts.create({site, events:[request], ...flags});
+    assert((await AliasBook.compareReceipt(match, asFile(record))).gaps);
+  }
+  const record = await Receipts.create({site, events:[
+    {...request, host:"mailer.example.."}, request, {...request, host:"bad..example"}
+  ]});
+  const report = await AliasBook.compareReceipt(match, asFile(record));
+  assert(report.gaps);
+  assert.deepEqual(report.matches.map(m => m.rows), [[2]]);
+  const other = await Receipts.create({site:site+"..", events:[request]});
+  await assert.rejects(AliasBook.compareReceipt(match, asFile(other)), /different site/);
+});
+
 test("receipt review counts only exact sender destinations and omits unrelated data", async t => {
   const vault = storage(t);
   await AliasBook.save(site, address);
@@ -194,6 +213,7 @@ test("wrong site, invalid JSON, changed signatures and malformed signed records 
   const wrong = await Receipts.create({site:"shop.example.invalid", events:[request]});
   await assert.rejects(AliasBook.compareReceipt(match, asFile(wrong)), /site/);
   const badDate = await Receipts.create({site, events:[{...request,time:"private"}]});
+  await assert.rejects(AliasBook.compareReceipt(match, asFile(badDate)), /signature.*unsupported/i);
   const changed = await Receipts.create({site, events:[request]});
   changed.snapshot.events[0].host = "other.example";
   for (const file of [asFile(changed), asFile(badDate), new Blob([address]), new Blob(["a".repeat(2_000_001)])]) {

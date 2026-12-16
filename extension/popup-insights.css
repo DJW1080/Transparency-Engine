@@ -19,6 +19,7 @@
 .insight-header { display: grid; gap: 3px; margin-top: -6px; grid-template-columns: minmax(0,1fr); overflow-wrap: anywhere }
 .insight-host { color: #435875; font: 13px/1.4 "Cascadia Mono", ui-monospace, "Liberation Mono", monospace }
 .insight-basis { font-size: 13px; font-weight: 650; color: var(--blue) }
+.insight-stages {flex-basis:100%;font-weight:500;color:#145b56}
 .insight-facts { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; padding: 8px 10px; border-radius: 6px; background: var(--ice); font-size: 13px; color: #193f68; font-weight: 600; overflow-wrap: anywhere }
 #content p.insight-note { font-size: 13.5px; color: var(--ink); margin: 0 }
 #content p.insight-limit { color: var(--muted); font-size: 13px; margin-top: 0 }

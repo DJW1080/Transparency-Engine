@@ -15,6 +15,7 @@ import { parseArgs } from "node:util";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const { values } = parseArgs({ options: {
   edge: { type: "boolean", default: false },
+  restore: { type: "boolean", default: false },
   addon: { type: "string" },
   rounds: { type: "string", default: "1" },
   screenshots: { type: "string" }
@@ -54,6 +55,7 @@ async function launch() {
     channel: values.edge ? "msedge" : "chromium",
     executablePath: values.edge ? process.env.MSEDGE : process.env.CHROMIUM,
     headless: true, acceptDownloads: true,
+    ignoreDefaultArgs: values.restore ? ["--disable-back-forward-cache"] : [],
     args: ["--disable-extensions-except=" + addon, "--load-extension=" + addon,
       "--host-resolver-rules=MAP *.test 127.0.0.1", "--no-proxy-server"]
   });
@@ -166,6 +168,8 @@ async function checkReceipt(popup) {
   assert(snapshot.events.some(e => e.kind === "canvas"));
   const images = snapshot.events.filter(e => e.host === "127.0.0.1" && e.type === "image");
   assert.equal(images.filter(e => e.outcome === "completed").length, 3);
+  assert(images.filter(e => e.outcome === "completed").every(e => e.sendStage === true && e.responseStage === true));
+  assert.doesNotMatch(text, /_pending|testHint|queryHint|testAddress/);
   assert(!images.some(e => e.outcome === "cancelled" || e.action === "block"),
     "A failed request cannot be attributed to this extension");
   const print = await openTool(popup, "#print", "receipt.html");
@@ -175,6 +179,8 @@ async function checkReceipt(popup) {
   assert.equal(await print.textContent("#fingerprint"), fingerprint);
   assert.equal(await print.locator("tbody tr").count(), snapshot.events.length);
   assert.match(await print.innerText("#services"), /127\.0\.0\.1/);
+  assert.match(await print.innerText("tbody"), /Prepared to send/);
+  assert.match(await print.innerText("tbody"), /Response started/);
   assert.doesNotMatch(await print.innerText("body"), /fixture-private|pixel\.png|data:image/);
   assert.doesNotMatch(await print.innerText("tbody"), /\b(Block|Allow)(ed)?\b/i);
   const failed = snapshot.events.filter(e => e.outcome === "failed").length;
@@ -199,6 +205,11 @@ async function checkReceipt(popup) {
   assert(await review.isHidden("#saveHistory"), "An imported JSON cannot become a local history entry");
   assert((await review.innerText("#meta")).includes(browserName));
   assert.equal(await review.locator("tbody tr").count(), snapshot.events.filter(e => e.kind === "request").length);
+  for (const [choice, key] of [["prepared","sendStage"],["response","responseStage"]]) {
+    await review.selectOption("#filter",choice);
+    assert.equal(await review.locator("tbody tr").count(), snapshot.events.filter(e => e[key] === true).length);
+  }
+  await review.click("#reset");
   assert(!await review.evaluate(async () =>
     Object.keys(await chrome.storage.session.get(null)).some(k => k.startsWith("inspect:"))));
   // A v1 record without Stage 3 observations must never gain a path match or an initiating host.
@@ -209,11 +220,41 @@ async function checkReceipt(popup) {
   }));
   const upload = receipt => review.setInputFiles("#file", { name: "receipt.json",
     mimeType: "application/json", buffer: Buffer.from(JSON.stringify(receipt)) });
+  // Sign synthetic hostnames locally. No request is made to these real services.
+  const sample = await popup.evaluate(({event,browser,version}) => Receipts.create({
+    site:"shop.test", browser, version, mode:"standard", identificationVersion:1,
+    events:[
+      {...event,endpoint:"ga4-collect",sendStage:true,responseStage:true},
+      {...event,host:"www.googletagmanager.com",endpoint:"gtm-loader",type:"script",status:200},
+      {...event,host:"analytics.google.com.other.test",outcome:"failed",company:"Google",url:"https://wrong.test/"}
+    ]
+  }), {event:legacy.snapshot.events[0],browser:browserName,version:manifest.version});
+  await upload(sample);
+  const google = review.locator('#companies button[value="Google"]');
+  await google.waitFor();
+  assert.match(await google.innerText(),/2 hosts · 2 rows/);
+  await google.click();
+  assert.equal(await review.locator("#groups .card").count(),2);
+  await review.fill("#search","Alphabet Inc.");
+  assert.equal(await review.locator("#groups .card").count(),2);
+  await review.selectOption("#filter","prepared");
+  assert.equal(await review.locator("tbody tr").count(),1);
+  await review.locator(".card summary").click();
+  assert.match(await review.innerText(".companyProfile"),/Associated company · Google/);
+  assert.match(await review.innerText(".companyProfile"),/Alphabet Inc[.]/);
+  assert.equal(await review.locator('.companyProfile a[href^="https://"]').count(),2);
+  assert.match(await review.innerText("tbody"),/Response started/);
+  await screenshot(review,"companies");
+  await review.click("#reset");
+  await review.click('#companies button[value="unknown"]');
+  assert.equal(await review.locator("#groups .card").count(),1);
+  assert.equal(await review.locator(".companyProfile").count(),0);
   await upload(legacy);
   await review.locator("#site").filter({ hasText: "legacy.test" }).waitFor();
   assert.match(await review.innerText("#gaps"), /Earlier receipt/);
   await review.locator(".card summary").click();
   assert.match(await review.innerText("tbody"), /Initiator unavailable/);
+  assert.doesNotMatch(await review.innerText("tbody"), /Prepared to send|Response started/);
   await review.selectOption("#filter", "matches");
   assert.equal(await review.locator("tbody tr").count(), 0);
   legacy.snapshot.events[0].endpoint = "ga4-collect";
@@ -373,6 +414,7 @@ async function checkTrace(page, popup, change) {
   await restored();
   await screenshot(trace, "trace-start");
   assert(!await trace.isChecked("#query"));
+  assert(!await trace.isChecked("#test"));
   assert(!await trace.isChecked("#audio"));
   await trace.check("#query");
   await trace.check("#audio");
@@ -435,10 +477,11 @@ async function checkTrace(page, popup, change) {
   assert.equal(await request.count(), 1);
   assert.match(await request.innerText(), /Possible email in URL/);
   const stored = await trace.evaluate(async () => [await chrome.storage.session.get(null), await chrome.storage.local.get(null)]);
-  assert.doesNotMatch(JSON.stringify(stored), /queryHint|sendStage|trace-example|test\.invalid|\/delivery|getChannelData/);
+  assert.doesNotMatch(JSON.stringify(stored), /queryHint|testHint|trace-example|test\.invalid|\/delivery|getChannelData/);
   const { snapshot } = await change("receipt");
   assert(snapshot.events.every(e => e.kind === "request" || e.kind === "canvas"));
-  assert.doesNotMatch(JSON.stringify(snapshot), /trace-example|fixture-private|\/hits|"comparison":|queryHint|sendStage|\/delivery|test.invalid|getChannelData/);
+  assert.doesNotMatch(JSON.stringify(snapshot), /trace-example|fixture-private|\/hits|"comparison":|queryHint|testHint|\/delivery|test.invalid|getChannelData/);
+  assert(snapshot.events.some(e => e.type === "xmlhttprequest" && e.sendStage && e.responseStage));
 
   await trace.click("#stop");
   await trace.locator("#start").waitFor();
@@ -450,6 +493,40 @@ async function checkTrace(page, popup, change) {
   assert(!await trace.isChecked("#email"));
   assert(!await trace.isChecked("#query"));
   assert(!await trace.isChecked("#audio"));
+
+  // Exact matching works on its own, without hooks or general email checks.
+  await trace.uncheck("#canvas");
+  await trace.check("#test");
+  await trace.click("#start");
+  await trace.locator("#selectAddress").waitFor();
+  await trace.click("#selectAddress");
+  const marker = await trace.inputValue("#testAddress");
+  assert.match(marker,/^te-[0-9a-f]{32}@example\.invalid$/);
+  await page.fill("#marker", marker);
+  await page.click("#readMarker");
+  await request.filter({hasText:"HTTP 200"}).waitFor();
+  assert(await trace.isDisabled("#showExact"));
+  await page.click("#sendMarker");
+  await page.locator("#markerResult").filter({hasText:"Receiver confirmed"}).waitFor();
+  await trace.click("#showExact");
+  await details.filter({hasText:"Response started"}).waitFor();
+  assert.equal(await trace.inputValue("#filter"),"exact");
+  assert.equal(await request.count(),1);
+  assert.match(await details.innerText(), /Test address matched/);
+  assert.doesNotMatch(await details.innerText(), /example\.invalid|\/marker|probe=/);
+  await screenshot(trace,"test-address");
+  await trace.selectOption("#filter","all");
+  assert.equal(await trace.locator("#events .read, #events .call").count(),0);
+  const saved = await trace.evaluate(async () => [await chrome.storage.session.get(null), await chrome.storage.local.get(null)]);
+  assert.doesNotMatch(JSON.stringify([saved, await change("receipt")]),/testAddress|queryHint|testHint|te-[a-f0-9]{32}|example\.invalid|\/marker/);
+  await trace.click("#clear");
+  assert.notEqual(await trace.inputValue("#testAddress"),marker);
+  assert(await trace.isDisabled("#showExact"));
+  await trace.click("#stop");
+  await trace.locator("#start").waitFor();
+  assert.equal(await trace.inputValue("#testAddress"),"");
+  assert(!await trace.isChecked("#test"));
+  console.log("Verified company grouping, signed browser stages and isolated test-address tracing.");
 
   // URL review can run alone without any instrumented reads or script calls.
   await trace.uncheck("#canvas");
@@ -530,6 +607,145 @@ async function checkTrace(page, popup, change) {
   await checkTraceTools(trace);
   await trace.close();
   console.log("Verified opt-in trace, request comparison, stop, navigation cleanup, synthetic flow cases and alias lifecycle.");
+}
+
+async function checkAuditRegressions(page, popup, state, change, url) {
+  const loopback = url.replace("localhost", "127.0.0.1");
+  await page.goto(url + "cacheable");
+  await popup.reload();
+  await until(async () => (await state()).events.some(e => e.kind === "canvas"), "new fixture");
+
+  // Keep the request detail open across two independently gated stages.
+  await page.evaluate(() => { window.stream = fetch("/slow?hold=1").then(r => r.text()); });
+  const pending = await until(async () => (await state()).events.find(e =>
+    e.type === "xmlhttprequest" && e.sendStage && e.outcome === "unconfirmed"), "send stage");
+  await popup.click('#activity .event[data-id="' + pending.id + '"]');
+  const stages = popup.locator("#content .insight-stages");
+  assert.equal(await stages.innerText(), "Prepared to send");
+  assert((await fetch(loopback + "begin")).ok);
+  await stages.filter({hasText:"Response started"}).waitFor();
+  assert.match(await popup.innerText("#content .insight-facts"), /Unconfirmed/);
+  assert((await fetch(loopback + "finish")).ok);
+  assert.equal(await page.evaluate(() => window.stream), "12");
+  await popup.locator("#content .insight-facts").filter({hasText:"Completed"}).waitFor();
+  await popup.click("#back");
+
+  await page.evaluate(() => window.imageRequest("oops..test"));
+  await until(async () => (await state()).events.some(e => e.host === "oops..test"), "unsupported hostname");
+  const report = await openTool(popup, "#inspect", "inspector.html");
+  await report.locator("#report").waitFor();
+  assert.match(await report.innerText("#origin"), /Signature matches/);
+  assert.match(await report.innerText("#gaps"), /hostnames are unsupported/);
+  const entry = report.locator("#groups summary").filter({hasText:"oops..test"});
+  assert.match(await entry.innerText(), /No company match/);
+  assert.match(await entry.innerText(), /Unresolved hostname/);
+  await report.close();
+
+  // Close viewers at tab creation, before they can collect their receipts.
+  await popup.evaluate(() => {
+    window.closedViewers = 0;
+    window.closeViewer = tab => chrome.tabs.remove(tab.id).then(() => window.closedViewers++);
+    chrome.tabs.onCreated.addListener(window.closeViewer);
+  });
+  try {
+    await popup.click("#inspect");
+    await popup.waitForFunction(() => window.closedViewers === 1);
+    await popup.click("#export");
+    await popup.click("#print");
+    await popup.waitForFunction(() => window.closedViewers === 2);
+    await popup.click("#back");
+  } finally {
+    await popup.evaluate(() => chrome.tabs.onCreated.removeListener(window.closeViewer));
+  }
+  const previewKeys = () => popup.evaluate(async () =>
+    Object.keys(await chrome.storage.session.get(null)).filter(k => /^(inspect|print):/.test(k)));
+  assert.deepEqual(await previewKeys(), []);
+
+  // Trigger the drawing read inside the batching window just before Clear.
+  await popup.click("#clear");
+  await popup.locator("#confirmClear").waitFor();
+  await page.evaluate(() => { document.createElement("canvas").toDataURL(); });
+  await popup.evaluate(() => document.getElementById("confirmClear").click());
+  await popup.locator("#home").waitFor();
+  assert.equal((await state()).events.length, 0);
+  await delay(600);
+  assert.equal((await change("receipt")).snapshot.events.length, 0);
+  assert.deepEqual(await previewKeys(), []);
+  await page.click("#read");
+  const drawing = await until(async () => (await state()).events.find(e => e.kind === "canvas"), "new drawing");
+  assert.equal(drawing.count, 1);
+
+  // Do not allow the popup to correct a stale site before the next request.
+  const before = await state();
+  const popupURL = popup.url();
+  await popup.goto("about:blank");
+  const response = page.waitForResponse(r => r.url() === loopback + "nothing");
+  await page.evaluate(href => {
+    const link = document.createElement("a");
+    link.href = href;
+    document.body.append(link);
+    link.click();
+  }, loopback + "nothing");
+  assert.equal((await response).status(), 204);
+  await page.evaluate(() => fetch("/hits").then(r => r.text()));
+  assert.equal(page.url(), url + "cacheable");
+  await popup.goto(popupURL);
+  const after = await state();
+  assert.equal(after.pageId, before.pageId);
+  assert.equal(after.site, "localhost");
+  assert(after.events.some(e => e.kind === "canvas" && e.id === drawing.id));
+  assert(after.events.some(e => e.type === "xmlhttprequest" && e.initiator === "localhost" && e.host === after.site));
+  console.log("Verified streaming details, unresolved hosts, early viewer closure, queued reads on Clear and HTTP 204.");
+}
+
+// Playwright disables the back-forward cache by default. Exercise real restores
+// separately and fail if the browser reloaded either document instead.
+async function checkRestores(ctx, url) {
+  const page = ctx.pages()[0];
+  const first = url + "cacheable";
+  const second = first.replace("localhost", "127.0.0.1");
+  await page.addInitScript(() => {
+    addEventListener("pageshow", event => { window.restored = event.persisted; });
+  });
+  await page.goto(first);
+  const { popup, tabId, change } = await openPopup(ctx, page);
+  const popupUrl = popup.url();
+  await popup.goto("about:blank");
+  const worker = ctx.serviceWorkers()[0];
+  const ids = new Set();
+  async function probe(expected, restored) {
+    await page.waitForFunction(expected => window.restored === expected, restored);
+    assert.equal(page.url(), expected);
+    const host = new URL(expected).hostname;
+    await page.evaluate(() => fetch("/hits", {cache:"no-store"}).then(r => r.text()));
+    // Inspect the stored entry before opening a shield that could reconcile
+    // the tab URL and erase the evidence of a stale attribution.
+    const saved = await until(async () => {
+      const current = await worker.evaluate(async key => (await chrome.storage.session.get(key))[key],
+        "page:" + tabId);
+      if (current?.site === host && !ids.has(current.pageId) && current.events.some(e =>
+        e.type === "xmlhttprequest" && e.initiator === host && e.host === host && e.outcome === "completed")) {
+        return current;
+      }
+    }, "fresh activity for " + host);
+    ids.add(saved.pageId);
+    if (restored) {
+      assert(saved.partial);
+      await popup.goto(popupUrl);
+      const { snapshot } = await change("receipt");
+      assert.equal(snapshot.site,host);
+      assert(snapshot.partial && snapshot.events.some(e => e.type === "xmlhttprequest" && e.initiator === host));
+      await popup.goto("about:blank");
+    }
+  }
+  await probe(first, false);
+  await page.goto(second);
+  await probe(second, false);
+  await page.goBack({waitUntil:"commit"});
+  await probe(first, true);
+  await page.goForward({waitUntil:"commit"});
+  await probe(second, true);
+  console.log("Cached Back and Forward produced fresh, partial timelines with correct signed attribution.");
 }
 
 async function exercise(ctx, url) {
@@ -707,6 +923,7 @@ async function exercise(ctx, url) {
   await images(1, 1);
   await popup.reload();
   console.log("Verified opt-in URL and audio signals, history, alias review and tab block at the receiver.");
+  await checkAuditRegressions(page, popup, state, change, url);
 
   // A separate site and a DNS-style destination allow testing both exact
   // hostname matching and the documented subdomain scope on the top frame.
@@ -759,16 +976,20 @@ try {
   await cp(source, addon, { recursive: true, filter: path => basename(path) !== "_metadata" });
   browser = await launch();
   console.log(values.edge ? browserName : "Chromium", browser.browser().version(), "extension", manifest.version);
-  await exercise(browser, url);
-  await browser.close();
-  browser = await launch();
-  const page = browser.pages()[0];
-  await page.goto(url);
-  const { state, installed } = await openPopup(browser, page);
-  assert.equal((await state()).mode, "strict");
-  assert.equal((await installed()).length, 0);
-  assert.equal(await page.evaluate(() => window.imageRequest()), false);
-  console.log("Strict persisted after a browser restart.");
+  if (values.restore) {
+    await checkRestores(browser, url);
+  } else {
+    await exercise(browser, url);
+    await browser.close();
+    browser = await launch();
+    const page = browser.pages()[0];
+    await page.goto(url);
+    const { state, installed } = await openPopup(browser, page);
+    assert.equal((await state()).mode, "strict");
+    assert.equal((await installed()).length, 0);
+    assert.equal(await page.evaluate(() => window.imageRequest()), false);
+    console.log("Strict persisted after a browser restart.");
+  }
   assert.deepEqual(failures, []);
 } finally {
   fixture.kill();

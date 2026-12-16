@@ -15,7 +15,18 @@ api.webRequest.onBeforeRequest.addListener(d => {
   const url = new URL(d.url);
   const name = url.pathname.split("/").pop();
   const evidence = RequestInspector.capture({ events: [], next: 1 }, d, url.hostname, config.browser);
+  // Exercise the actual export boundary while the browser correlation is live.
+  // Only field names and a pass/fail result leave this test-only observer.
+  const engine = config.browser === "Firefox" ? Engine : ChromeEngine;
+  const page = engine.page("localhost");
+  engine.begin(page, d, "standard");
+  const snapshot = engine.snapshot(page, "standard");
+  const raw = JSON.stringify(snapshot);
   (events[name] ??= []).push({
+    pendingKeys: Object.keys(evidence._pending || {}).sort(),
+    snapshotKeys: Object.keys(snapshot.events[0]).sort(),
+    redacted: !/(_request|_pending|requestId|documentId|frameId|https?:|@test|%40test)/i.test(raw) &&
+      !raw.includes(url.pathname) && ![...labels.keys()].some(value => raw.includes(value)),
     method: d.method,
     query: labels.get(url.searchParams.get("v")) ?? "none",
     defaultBody: Boolean(d.requestBody),

@@ -43,7 +43,7 @@
     <section id="empty">
       <span class="label">Receipt analysis</span>
       <h1>Which destinations did the browser record?</h1>
-      <p>Open a signed JSON receipt from Firefox, Chrome or Microsoft Edge to group requests by destination, check the signature and explore likely uses.</p>
+      <p>Open a signed JSON receipt from Firefox, Chrome or Microsoft Edge to check the signature, explore companies associated with each destination and review what the browser observed.</p>
       <p>Analysis runs on your device. Only opening a reference link visits an external site.</p>
     </section>
     <div id="report" hidden>
@@ -71,21 +71,29 @@
         <details id="limits">
           <summary>How to interpret these entries</summary>
           <p id="coverage"></p>
-          <p>A redirect can be another step in the same request. Linked steps share a page-local number. Only observed hosts appear. Older receipts lack these links, initiating hosts and redirect cache flags. A cached response can avoid a new transfer. “Completed” can include HTTP errors. “Allow” records a policy choice. A cancellation cannot establish contact. A failure alone cannot identify the cause.</p>
+          <p>“Prepared to send” records a step before transmission. “Response started” can include a cached reply. Either signal can be missing, especially in older receipts. A missing signal cannot rule out a transfer. A completed request can include an HTTP error.</p>
+          <p>A redirect can be another step in the same request. Linked steps share a page-local number. Only observed hosts appear. Older receipts lack these links, initiating hosts and redirect cache flags. “Allow” records a policy choice. A cancellation cannot establish contact. A failure alone cannot identify the cause.</p>
           <p>An image request can act as a measurement pixel. “Image” describes what the browser asked for. It says nothing about uploading a photo. HTTP 204 means there was no response body. A beacon sends a background POST. A “ping” in Chrome or Edge can also describe a link click notification. Fetch and XMLHttpRequest both appear as “xmlhttprequest”.</p>
           <p>These entries cannot identify the calling script, data sent, consent or server use. Two rows with the same time are insufficient to establish a connection between them. An endpoint match means the host, request type and path matched a reviewed pattern. A known host can have other uses. A document host gives context when the initiating origin is unavailable. Select a host to check its evidence.</p>
           <p id="trust"></p>
           <p><a href="https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest" target="_blank" rel="noopener noreferrer">Firefox request events ↗</a> · <a href="https://developer.chrome.com/docs/extensions/reference/api/webRequest" target="_blank" rel="noopener noreferrer">Chrome request events ↗</a> · <a href="https://developer.mozilla.org/en-US/docs/Web/API/Navigator/sendBeacon" target="_blank" rel="noopener noreferrer">Beacon API ↗</a></p>
         </details>
       </section>
+      <section id="companySection" aria-labelledby="companyHeading" hidden>
+        <h2 id="companyHeading">Company matches</h2>
+        <p id="companySummary"></p>
+        <div id="companies" role="group" aria-label="Filter destinations by associated company" aria-describedby="companySummary"></div>
+      </section>
       <section id="explorer" aria-labelledby="heading">
         <div class="line">
           <h2 id="heading">Destinations</h2>
           <div class="controls">
-            <input type="search" id="search" aria-label="Find a host or service" placeholder="Host or service">
+            <input type="search" id="search" aria-label="Find a host, service or company" placeholder="Host, service or company">
             <select id="filter" aria-label="Filter entries">
               <option value="all">All entries</option>
               <option value="matches">Endpoint matches</option>
+              <option value="prepared">Prepared to send</option>
+              <option value="response">Response started</option>
               <option value="chains">Redirect chains</option>
               <option value="posted">Completed POSTs</option>
               <option value="beacon">Beacons / pings</option>
@@ -100,6 +108,7 @@
           <span id="matches" role="status"></span>
           <button type="button" id="reset" hidden>Clear filters</button>
         </div>
+        <p id="stageSummary" hidden></p>
         <div id="groups"></div>
       </section>
     </div>
@@ -116,6 +125,7 @@
   <script src="receipts.js"></script>
   <script src="policy.js"></script>
   <script src="identify.js"></script>
+  <script src="evidence.js"></script>
   <script src="history.js"></script>
   <script src="inspector.js"></script>
 </body>

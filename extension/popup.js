@@ -103,7 +103,10 @@
       row.classList.add("blocked");
       row.querySelector(".mark svg").removeAttribute("hidden");
     }
-    row.onclick = () => detail(e);
+    row.onclick = () => {
+      const current = state.events.find(item => item.id === e.id);
+      if (current) detail(current);
+    };
     return row;
   }
 
@@ -147,13 +150,14 @@
 
   async function checkOutcome() {
     const selected = pendingDetail;
-    const current = await command("state");
-    if (!selected || pendingDetail !== selected || current.pageId !== state.pageId) return;
-    const latest = current.events.find(e => e.id === selected.id);
-    if (latest && latest.outcome !== "unconfirmed") {
-      state = current;
-      detail(latest);
-    }
+    const current = ++sequence;
+    const update = await command("state");
+    if (!selected || current !== sequence || pendingDetail !== selected || update.pageId !== state.pageId) return;
+    const latest = update.events.find(e => e.id === selected.id);
+    if (!latest) return;
+    state = update;
+    pendingDetail = latest;
+    PopupInsights.refreshDetail(selected, latest, detail, true);
   }
 
   function rulesView() {
@@ -192,6 +196,8 @@
     if (site && !instrumented) warnings.push("Page signals unavailable. Reload the website if permitted.");
     else if (site && partial) warnings.push("Showing activity since observation began or was cleared.");
     if (dropped) warnings.push(dropped + " older entries omitted.");
+    if (state.settingsWarning) warnings.push("Saved settings unavailable. Temporary Strict protection applies without saved site rules.");
+    if (state.blocksWarning) warnings.push("Saved tab blocks unavailable. Protection may be incomplete.");
     if (state.storageWarning) warnings.push("Session storage unavailable. Some history may be missing.");
     $("notice").textContent = warnings.join(" ");
     $("notice").hidden = !warnings.length;
@@ -232,6 +238,7 @@
     const current = ++sequence;
     const result = await command("state");
     if (current !== sequence || $("home").hidden) return;
+    if (!state) $("mode").disabled = false;
     state = result;
     render();
   }
@@ -295,6 +302,8 @@
     const snap = receipt.snapshot;
     paragraph(content, snap.site + " · " + snap.events.length + (snap.events.length === 1 ? " entry" : " entries"),
       PopupInsights.privacy + " Anyone with this file can read it and link receipts signed by this key.");
+    const gaps = RequestInspector.coverage(snap);
+    if (gaps.length) paragraph(content, "Coverage", gaps.join(" "));
     const details = el("details");
     details.append(el("summary", "Preview the signed data"));
     const pre = el("pre", JSON.stringify(snap, null, 2));
@@ -309,17 +318,8 @@
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 30000);
-    }, true), button("print", "Print / PDF", async () => {
-      const id = crypto.randomUUID();
-      const key = "print:" + id;
-      await browser.storage.session.set({ [key]: receipt });
-      try {
-        await browser.tabs.create({ url: browser.runtime.getURL("receipt.html#" + id) });
-      } catch (error) {
-        await browser.storage.session.remove(key);
-        throw error;
-      }
-    }), button("inspectExport", "Inspect", () => RequestInspector.open(receipt)), button("cancel", "Cancel", back));
+    }, true), button("print", "Print / PDF", () => RequestInspector.open(receipt, false, "receipt")),
+      button("inspectExport", "Inspect", () => RequestInspector.open(receipt)), button("cancel", "Cancel", back));
     paragraph(content, "Keep a separate copy of these values", "Check the file later in Settings. The signature covers this snapshot at export time. It cannot prove that capture was complete.");
     hashes(receipt);
   }
@@ -328,11 +328,16 @@
   $("activityTab").onclick = () => switchTab(false);
   $("rulesTab").onclick = () => switchTab(true);
   $("settings").onclick = () => state && settings();
+  $("mode").disabled = true;
   $("mode").onchange = async event => {
+    const mode = event.target.value;
+    event.target.value = state.mode;
+    event.target.disabled = true;
     try {
-      await command("mode", { mode: event.target.value });
+      await command("mode", { mode });
       await refresh();
     } catch (err) { fail(err); }
+    finally { event.target.disabled = false; }
   };
   $("access").onclick = () => browser.permissions.request({ origins: ["http://*/*", "https://*/*"] }).then(refresh).catch(fail);
   $("revoke").onclick = () => command("revoke").then(refresh).catch(fail);

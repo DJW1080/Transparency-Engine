@@ -2,9 +2,15 @@
 
 ## Local history
 
-In 0.6.0 select **Inspect** on the current page, choose a retention period and **Save to history**. Saved snapshots stay in this profile and are readable by anyone using it. Use **Settings → Open local history** to review or delete them. The list holds 30 signed snapshots. Expiry runs while history is open or on the next access. Imported and previously saved files are view-only. See [history limits](stage-6.md#3-keep-only-the-evidence-you-choose).
+Since 0.6.0, select **Inspect** on the current page, choose a retention period and **Save to history**. Saved snapshots stay in this profile and are readable by anyone using it. Use **Settings → Open local history** to review or delete them. The list holds 30 signed snapshots. Expiry runs while history is open or on the next access. Imported and previously saved files are view-only. See [history limits](stage-6.md#3-keep-only-the-evidence-you-choose).
 
-Each signature covers an individual snapshot. A local sequence number, retention setting or gap between saves has no independent signature. The new trace-only send flag, URL classifications and audio reads stay out of the receipt. A Firefox decision marked **tab block** records a tab-specific policy choice. Chrome and Edge still cannot assign a particular failure to a rule.
+Each signature covers an individual snapshot. A local sequence number, retention setting or gap between saves has no independent signature. Trace-only URL results, generated addresses, field reads and audio reads stay out of the receipt. From 0.7.0, the ordinary timeline records the browser stages described below, even with Trace off. A Firefox decision marked **tab block** records a tab-specific policy choice. Chrome and Edge still cannot assign a particular failure to a rule.
+
+## Browser stages and company references since 0.7.0
+
+Use **Company matches** in the inspector to group destinations by their association with a provider. Expand a destination to see its sources and any documented parent or operator. The [Stage 7 directory](stage-7-directory.md) adds ten patterns to the ten listed below. The installed directory supplies the descriptions at viewing time. The signature covers the recorded fields. Company names and corporate relationships come from the installed directory and remain outside the signature.
+
+On a request row, `sendStage: true` means the browser reached its pre-send event. `responseStage: true` means a response started. Either can be missing. These optional fields are part of the existing signed v1 snapshot and can be present even if a later failure interrupts the operation. A cached response may involve no new network transfer. A missing field, especially in an older file, gives no assurance that nothing was sent. See [the Stage 7 evidence guide](stage-7.md#read-one-request) for details.
 
 ## Investigate the destinations
 
@@ -44,7 +50,9 @@ Firefox and Chrome 0.3.0 keep the existing signed v1 format. A new snapshot has 
 | `fromCache` | The browser’s cache flag on a completion or redirect when available. The inspector reports a cached redirect as part of the redirect count. It counts a cached completion separately. |
 | `endpoint` | A fixed local code for a recognised request pattern. The browser gives the extension a URL. It checks the hostname, HTTPS port, path, method and request type in memory and omits the URL from storage. This can establish a match to a documented pattern without revealing identifiers from the path or query. |
 
-The extensions use browser request IDs temporarily in session memory for pending requests and redirects. Snapshots omit them. The inspector uses a one-use session copy and verifies the signed JSON before rendering. Inspection creates a local signing key on first use. Previously opened tabs and downloaded receipts can outlive a cleared timeline.
+The extensions use browser request IDs temporarily in session memory for pending requests and redirects. Snapshots omit them. A pending inspector or print preview stays in background memory for up to 15 seconds. Only the designated tab can receive it, once. Closing that tab or a failure to open it discards the pending copy. The inspector verifies the signed JSON before rendering. Inspection creates a local signing key on first use. Previously opened tabs and downloaded receipts can outlive a cleared timeline.
+
+The inspector keeps a browser-reported hostname with an empty label or other unsupported format visible as unresolved. It shows a coverage warning and skips company and endpoint matches for that hostname. Other valid rows remain available. These display choices leave the signed JSON intact.
 
 ### Endpoint rules in version 1
 

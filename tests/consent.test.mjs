@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import "../extension/policy.js";
+import "../extension/navigation.js";
 import "../extension/identify.js";
 import "../extension/engine.js";
 
@@ -12,8 +13,15 @@ const popup = {id:"pilot", url:"moz-extension://pilot/popup.html"};
 const page = {tabId:11, url:"https://shop.test/", method:"GET", type:"main_frame", requestId:"1"};
 const image = {...page, requestId:"2", url:"https://media.test/a?secret", type:"image", thirdParty:true};
 
-function firefox(session = {}, local = {}) {
-  const event = () => ({addListener(fn) { this.fire = fn; }});
+async function commit(browser, url = page.url, documentId = crypto.randomUUID()) {
+  browser.tabs.get = async () => ({url});
+  await browser.runtime.onMessage.fire({type:"page"}, {
+    id:"pilot", tab:{id:page.tabId, url}, url, frameId:0, documentId
+  });
+}
+
+function firefox(session = {}, local = {}, setup) {
+  const event = () => ({addListener(fn, filter, extras) { this.fire = fn; this.extras = extras; }});
   const store = data => ({
     get: async () => structuredClone(data),
     set: async values => Object.assign(data, structuredClone(values)),
@@ -24,10 +32,13 @@ function firefox(session = {}, local = {}) {
     tabs:{onUpdated:event(), onRemoved:event(), get: async () => ({url:page.url})},
     permissions:{contains: async () => true},
     storage:{local:store(local), session:store(session)},
-    webRequest:{onBeforeRequest:event(), onCompleted:event(), onBeforeRedirect:event(), onErrorOccurred:event()},
+    webRequest:{onBeforeRequest:event(), onCompleted:event(), onBeforeRedirect:event(), onErrorOccurred:event(),
+      onSendHeaders:event(), onResponseStarted:event()},
     action:{setBadgeText: async () => {}}
   };
-  vm.runInNewContext(source, { browser, Engine, RequestInspector, Policy, crypto, setTimeout });
+  setup?.(browser);
+  vm.runInNewContext(source, { browser, TabNavigation, Engine, RequestInspector, Policy, crypto, setTimeout,
+    Receipts:{create:snapshot => snapshot} });
   const before = browser.webRequest.onBeforeRequest.fire;
   const command = (type, data) => browser.runtime.onMessage.fire({type, tabId:page.tabId, ...data}, popup);
   const state = () => command("state");
@@ -37,6 +48,31 @@ function firefox(session = {}, local = {}) {
   };
   return {browser,before,state,change};
 }
+
+test("Firefox observes browser stages without requesting headers or restoring cleared activity", async () => {
+  const {browser,before,state,change} = firefox();
+  const {onSendHeaders, onResponseStarted} = browser.webRequest;
+  assert.equal(onSendHeaders.extras, undefined);
+  assert.equal(onResponseStarted.extras, undefined);
+  await before(page);
+  await before(image);
+  onSendHeaders.fire({...image, tabId:12});
+  onResponseStarted.fire({...image, incognito:true});
+  const initial = (await state()).events.at(-1);
+  assert.equal(initial.sendStage, undefined);
+  assert.equal(initial.responseStage, undefined);
+  onSendHeaders.fire(image);
+  onResponseStarted.fire(image);
+  const live = (await state()).events.at(-1);
+  assert.equal(live.sendStage, true);
+  assert.equal(live.responseStage, true);
+  assert.equal(live.outcome, "unconfirmed");
+  assert(!("_pending" in live));
+  await change("clear");
+  onSendHeaders.fire(image);
+  onResponseStarted.fire(image);
+  assert.equal((await state()).events.length, 0);
+});
 
 test("Firefox blocks only the selected pattern in this tab, including over site and one-time allowances", async () => {
   const {browser,before,state,change} = firefox({}, {mode:"strict"});
@@ -58,8 +94,10 @@ test("Firefox blocks only the selected pattern in this tab, including over site 
     assert(!(await before({...image, ...patch})).cancel);
   }
   await before({...page,url:"https://other.test"});
+  await commit(browser, "https://other.test");
   assert(!(await before(image)).cancel);
   await before(page);
+  await commit(browser);
   await change("clear");
   assert((await before(image)).cancel);
   const [block] = (await state()).blocks;
@@ -118,4 +156,305 @@ test("a pending Firefox revoke keeps blocking until session storage confirms the
   pending.resolve();
   await revoking;
   assert(!(await before(image)).cancel);
+});
+
+const failStorage = async () => { throw new Error("Storage unavailable"); };
+const settle = () => new Promise(resolve => setTimeout(resolve, 120));
+
+test("Firefox never restores a consumed or legacy grant, even if the session write fails", async () => {
+  const session = {}, local = {mode:"strict"};
+  const {browser, before, state, change} = firefox(session, local);
+  await before(page);
+  await before(image);
+  browser.webRequest.onErrorOccurred.fire({...image, error:"NS_ERROR_ABORT"});
+  await change("once");
+  await settle();
+  assert.ok((await state()).grant);
+  assert(!("grant" in session["page:11"]));
+  const legacy = structuredClone(session);
+  legacy["page:11"].grant = (await state()).grant;
+  assert((await firefox(legacy, local).before(image)).cancel);
+  browser.storage.session.set = failStorage;
+  assert(!(await before(image)).cancel);
+  await settle();
+  assert((await state()).storageWarning);
+  assert(!session["page:11"]);
+  assert((await firefox(session, local).before(image)).cancel);
+});
+
+test("Firefox Clear waits for earlier writes and session removal and refuses to claim failed cleanup", async () => {
+  const session = {};
+  const {browser, before, state, change} = firefox(session);
+  const started = Promise.withResolvers(), writing = Promise.withResolvers();
+  browser.storage.session.set = async values => {
+    const copy = structuredClone(values);
+    started.resolve();
+    await writing.promise;
+    Object.assign(session, copy);
+  };
+  await before(page);
+  await before(image);
+  await started.promise;
+  const removing = Promise.withResolvers(), removed = Promise.withResolvers();
+  browser.storage.session.remove = async key => {
+    removing.resolve();
+    await removed.promise;
+    delete session[key];
+  };
+  let done = false;
+  const clearing = change("clear").then(() => { done = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert(!done);
+  writing.resolve();
+  await removing.promise;
+  assert(!done);
+  removed.resolve();
+  await clearing;
+  assert.equal((await firefox(session).state()).events.length, 0);
+  await before(image);
+  await settle();
+  browser.storage.session.remove = failStorage;
+  browser.storage.session.set = failStorage;
+  await assert.rejects(change("clear"), /clear|remove|erase/i);
+  assert((await state()).storageWarning);
+});
+
+test("Firefox failed settings writes leave active decisions, saved settings and grants unchanged", async () => {
+  const local = {mode:"strict",rules:[{site:"shop.test",host:"other.test",rule:"block"}]};
+  const {browser, before, state, change} = firefox({}, local);
+  await before(page);
+  await before(image);
+  browser.webRequest.onErrorOccurred.fire({...image, error:"NS_ERROR_ABORT"});
+  await change("once");
+  browser.storage.local.set = failStorage;
+  for (const [type,values] of [["mode",{mode:"standard"}],["resetAll",{}],
+    ["rule",{host:"media.test",rule:"allow"}],["rule",{host:"other.test",rule:null}]]) {
+    await assert.rejects(change(type, values));
+    const current = await state();
+    assert.equal(current.mode, "strict");
+    assert.deepEqual(structuredClone(current.rules), local.rules);
+    assert(current.grant);
+  }
+  assert(!(await before(image)).cancel);
+  assert((await before(image)).cancel);
+  assert((await firefox({},local).before(image)).cancel);
+});
+
+test("Firefox serialises overlapping site changes and publishes each only after a successful save", async () => {
+  const local = {mode:"strict"};
+  const {browser, before, state, change} = firefox({}, local);
+  await before(page);
+  await before(image);
+  await before({...image,url:"https://other.test/a",requestId:"3"});
+  const started = Promise.withResolvers(), writing = Promise.withResolvers();
+  let calls = 0;
+  browser.storage.local.set = async values => {
+    calls++;
+    started.resolve();
+    await writing.promise;
+    Object.assign(local, structuredClone(values));
+  };
+  const first = change("rule",{host:"media.test",rule:"allow"});
+  await started.promise;
+  const second = change("rule",{host:"other.test",rule:"allow"});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls,1);
+  assert((await before(image)).cancel);
+  writing.resolve();
+  await Promise.all([first,second]);
+  assert.equal(calls,2);
+  assert(!(await before(image)).cancel);
+  assert.equal(local.rules.length,2);
+  assert.deepEqual(structuredClone((await state()).rules),local.rules);
+});
+
+for (const area of ["local","session"]) {
+  test("Firefox continues decisions and recovers after a failed " + area + " startup read", async () => {
+    let offline = true;
+    const session = {"blocks:11":[{site:"shop.test",host:"media.test",method:"GET",type:"image"}]};
+    const local = {mode:"strict",rules:[{site:"shop.test",host:"other.test",rule:"allow"}]};
+    const {before, state, change} = firefox(session, local, browser => {
+      const get = browser.storage[area].get;
+      browser.storage[area].get = (...args) => offline ? failStorage() : get(...args);
+    });
+    await before(page);
+    assert((await before(image)).cancel);
+    const warning = area === "local" ? "settingsWarning" : "blocksWarning";
+    assert((await state())[warning]);
+    assert.equal((await state()).mode, "strict");
+    if (area === "local") await assert.rejects(change("resetAll"));
+    else await assert.rejects(change("blockMatch"));
+    offline = false;
+    const restored = await state();
+    assert(!restored[warning]);
+    assert(restored.partial);
+    assert.equal(restored.blocks.length,1);
+    assert.equal(restored.events.length,2);
+    assert(!(await before({...image,url:"https://other.test/a",requestId:"3"})).cancel);
+    assert((await before(image)).cancel);
+    assert.equal((await state()).events.at(-1).reason,"tab");
+  });
+}
+
+test("Firefox records permission gaps through re-grant and revokes temporary allowances", async () => {
+  let access = true;
+  const {browser,before,state,change} = firefox({}, {mode:"strict"}, browser => {
+    browser.permissions.contains = async () => access;
+    browser.permissions.onRemoved = {addListener(fn) { this.fire = fn; }};
+    browser.permissions.onAdded = {addListener(fn) { this.fire = fn; }};
+    browser.runtime.getManifest = () => ({version:"0.7.0"});
+  });
+  await before(page);
+  await before(image);
+  browser.webRequest.onErrorOccurred.fire({...image, error:"NS_ERROR_ABORT"});
+  await change("once");
+  assert(!(await state()).partial);
+  access = false;
+  await browser.permissions.onRemoved.fire();
+  const missing = await change("receipt");
+  assert(missing.partial && !missing.fullHostAccess);
+  assert.equal((await state()).grant,null);
+  await assert.rejects(change("once"));
+  access = true;
+  await browser.permissions.onAdded.fire();
+  const restored = await change("receipt");
+  assert(restored.partial && restored.fullHostAccess);
+  assert((await before(image)).cancel);
+  await before(page);
+  await commit(browser);
+  assert(!(await state()).partial);
+});
+
+test("Firefox startup waits for access without marking a complete restored page partial", async () => {
+  const session = {"page:11":Engine.page("shop.test")};
+  const lookup = Promise.withResolvers();
+  const {state} = firefox(session, {}, browser => {
+    browser.permissions.contains = () => lookup.promise;
+  });
+  const pending = state();
+  await new Promise(resolve => setImmediate(resolve));
+  lookup.resolve(true);
+  const restored = await pending;
+  assert.equal(restored.pageId, session["page:11"].pageId);
+  assert.equal(restored.partial, false);
+});
+
+test("Firefox keeps the active page's tab block through uncommitted, 204 and failed navigations", async () => {
+  const {before, browser, state, change} = firefox();
+  await before(page);
+  await before(image);
+  await change("blockMatch");
+  const start = await state();
+  const target = {...page,url:"https://other.test/",requestId:"uncommitted"};
+  await before(target);
+  assert((await before({...image,requestId:"pending"})).cancel);
+  browser.webRequest.onCompleted.fire({...target,statusCode:204});
+  assert((await before({...image,requestId:"after"})).cancel);
+  assert.equal((await state()).pageId,start.pageId);
+  const cancelled = {...target,requestId:"abandoned"};
+  await before(cancelled);
+  browser.webRequest.onErrorOccurred.fire({...cancelled,error:"NS_ERROR_ABORT"});
+  assert((await before({...image,requestId:"afterCancel"})).cancel);
+  assert.equal((await state()).pageId,start.pageId);
+  assert(!(await state()).events.some(e=>e.host==="other.test"));
+});
+
+test("Firefox starts a fresh, partial timeline and drops grants on same-host restore", async () => {
+  const {before, browser, state, change} = firefox({}, {mode:"strict"});
+  await before(page);
+  await before(image);
+  browser.webRequest.onErrorOccurred.fire({...image,error:"NS_ERROR_ABORT"});
+  await change("once");
+  const old = await state();
+  await browser.runtime.onMessage.fire({type:"page",restored:true},
+    {id:"pilot",tab:{id:page.tabId,url:page.url},url:page.url,documentId:"restored",frameId:0});
+  const next = await state();
+  assert.notEqual(next.pageId,old.pageId);
+  assert.equal(next.grant,null);
+  assert.equal(next.events.length,0);
+  assert(next.partial && next.instrumented);
+  assert((await before(image)).cancel);
+});
+
+test("Firefox rejects delayed canvas batches from each frame after Clear", async () => {
+  const {before, browser, state, change} = firefox();
+  await before(page);
+  const send = (frameId,started) => browser.runtime.onMessage.fire({type:"canvas",api:"toBlob",count:2,started},
+    {id:"pilot",url:page.url,tab:{id:page.tabId,url:page.url},frameId});
+  const old = Date.now()-500;
+  await send(1,old);
+  assert.equal((await state()).events.at(-1).kind,"canvas");
+  await change("clear");
+  await send(0,old);
+  await send(1,old);
+  assert.equal((await state()).events.length,0);
+  await send(1,Date.now()+1);
+  assert.equal((await state()).events.at(-1).count,2);
+});
+
+test("Firefox evaluates early top-frame resources against the new document even if the tab URL lags", async () => {
+  const {before,browser,change,state} = firefox();
+  await before(page);
+  await commit(browser);
+  await before(image);
+  await change("blockMatch");
+  const previous = "https://previous.test/";
+  await before({...page,url:previous,requestId:"leaving"});
+  await commit(browser,previous);
+  const previousPage = await state();
+  await before({...page,requestId:"return"});
+  const early = {...image,requestId:"early",frameId:0,documentUrl:page.url};
+  assert((await before(early)).cancel);
+  browser.webRequest.onErrorOccurred.fire({...early,error:"NS_ERROR_ABORT"});
+  assert.equal((await state()).events.length, previousPage.events.length);
+  await commit(browser);
+  const current = await state();
+  assert.equal(current.events.at(-1).reason, "tab");
+  assert.equal(current.events.at(-1).outcome, "cancelled");
+});
+
+test("Firefox keeps a new document's first resource through a same-host reload", async () => {
+  const {before,browser,state} = firefox();
+  await before(page);
+  await commit(browser);
+  const first = await state();
+  await before({...page,requestId:"reload"});
+  const early = {...image,requestId:"early",frameId:0,documentUrl:page.url,documentId:"next"};
+  await before(early);
+  browser.webRequest.onResponseStarted.fire({...early,statusCode:200});
+  browser.webRequest.onCompleted.fire({...early,statusCode:200});
+  assert.equal((await state()).events.length,first.events.length);
+  await commit(browser, page.url,"next");
+  const current = await state();
+  assert.notEqual(current.pageId,first.pageId);
+  assert.equal(current.events.at(-1).host,"media.test");
+  assert.equal(current.events.at(-1).outcome,"completed");
+  assert(current.events.at(-1).responseStage);
+});
+
+test("Firefox Clear persists the drawing reset before immediate suspension", async () => {
+  const session = {};
+  let reset;
+  const first = firefox(session);
+  first.browser.tabs.sendMessage = async (id, msg) => { reset = {id, ...msg}; };
+  await first.before(page);
+  await first.before(image);
+  const sender = {id:"pilot", tab:{id:page.tabId}, url:page.url, frameId:0};
+  const queued = {type:"canvas", api:"toBlob", count:3, started:Date.now()-500};
+  await first.change("clear");
+  assert.equal(reset.id, page.tabId);
+  assert.equal(reset.type, "resetCanvas");
+  assert.ok(reset.epoch);
+  // Restart from exactly what was durable at acknowledgement, before the
+  // ordinary 75 ms flush can run. No original event page shares this store.
+  const durable = structuredClone(session);
+  const restarted = firefox(durable);
+  await restarted.browser.runtime.onMessage.fire(queued, sender);
+  assert.equal((await restarted.state()).events.length, 0);
+  assert.equal(durable["page:11"].canvasEpoch, reset.epoch);
+  assert(!("grant" in durable["page:11"]));
+  await restarted.browser.runtime.onMessage.fire({...queued, count:1, started:Date.now(), epoch:reset.epoch}, sender);
+  const {events} = await restarted.state();
+  assert.equal(events.length, 1);
+  assert.equal(events[0].count, 1);
 });

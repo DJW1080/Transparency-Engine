@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import "../extension/policy.js";
 import "../extension/identify.js";
+import "../extension/evidence.js";
 import "../extension/trace-log.js";
 
 const options = { tabId: 4, documentId: "first", email: true, canvas: true, browser: "Chrome" };

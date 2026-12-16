@@ -11,7 +11,13 @@ label {cursor:pointer;display:flex;align-items:center;gap:7px}
 input {margin:0;width:17px;height:17px;accent-color:var(--blue)}
 #options p {margin:15px 0 18px;color:#364d67}
 .queryOption {border-top:1px solid #ccdef2;padding-top:16px;font-weight:650}
-#options #queryInfo {margin-top:6px}
+#options #queryInfo,#options #testInfo {margin-top:6px}
+#experiment {padding:16px 20px;margin-bottom:16px;border:1px solid #a4cac5;border-radius:10px;background:#f1faf8}
+#experiment h2 {font-size:18px;color:#064f49}
+.addressLine {display:flex;flex-wrap:wrap;gap:9px;margin-top:10px}
+#testAddress {flex:1 1 420px;width:100%;min-width:0;height:auto;font:14px/1.5 ui-monospace,monospace}
+#testCount {font-size:14px;font-weight:550;color:#075e54;margin-bottom:0}
+#details .stages {font-weight:600;color:#075e54}
 #options input {flex:none}
 .controls span,.subtle,#none,#details p,.tools span {font-size:14px;color:var(--muted)}
 button {font-weight:600}

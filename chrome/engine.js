@@ -35,9 +35,12 @@
     });
   }
   function finish(p, details, result) {
+    if (!p) return false;
     const event = p.events.findLast(item => item.kind === "request" && item.outcome === "unconfirmed" &&
       item._request === details.requestId);
-    if (!event || event.host !== Policy.host(details.url)) return false;
+    if (result === "send" || result === "response") return RequestInspector.recordStage(event, details, result);
+    if (!RequestInspector.matchesStep(event, details) ||
+        !["complete", "redirect", "error"].includes(result)) return false;
     event.outcome = result === "complete" ? (details.fromCache ? "cached" : "completed") :
       result === "redirect" ? "redirected" : "failed";
     RequestInspector.finish(event, details, result);
@@ -47,7 +50,7 @@
     return {
       site: p.site, mode, partial: p.partial, instrumented: p.instrumented, dropped: p.dropped,
       identificationVersion: RequestInspector.version,
-      events: p.events.map(({ _request, ...event }) => event)
+      events: p.events.map(({ _request, _pending, ...event }) => event)
     };
   }
   globalThis.ChromeEngine = Object.freeze({ page, begin, finish, canvas, snapshot, LIMIT });

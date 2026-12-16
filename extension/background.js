@@ -4,21 +4,85 @@
   "use strict";
   const urls = ["http://*/*", "https://*/*"];
   const pages = new Map();
+  const navigation = TabNavigation.create(Engine);
   // Separate from the bounded timeline so clearing or evicting a page can
   // never silently remove protection. Only session storage survives suspension.
   const tabBlocks = new Map();
   const editing = new Set();
-  let mode = "standard", rules = [], storageWarning = false;
-  const ready = Promise.all([browser.storage.local.get(["mode", "rules"]), browser.storage.session.get(null)])
-    .then(([local, session]) => {
-      if (local.mode === "strict") mode = "strict";
-      if (Array.isArray(local.rules)) rules = local.rules;
-      for (const [key, value] of Object.entries(session)) {
-        if (key.startsWith("page:")) pages.set(Number(key.slice(5)), value);
-        if (key.startsWith("blocks:")) tabBlocks.set(Number(key.slice(7)), value);
-      }
-    });
+  // Withhold exceptions and use Strict until saved protection can be read.
+  // A broken timeline store must not take down the blocking listener.
+  let mode = "strict", rules = [], storageWarning = false;
+  let settingsLoaded = false, sessionLoaded = false, loading;
+  let access, accessRevision = 0;
 
+  async function loadSettings() {
+    const local = await browser.storage.local.get(["mode", "rules"]);
+    mode = local.mode === "strict" ? "strict" : "standard";
+    rules = Array.isArray(local.rules) ? local.rules : [];
+    settingsLoaded = true;
+  }
+  async function loadSession() {
+    const session = await browser.storage.session.get(null);
+    for (const [key, value] of Object.entries(session)) {
+      if (key.startsWith("page:")) {
+        const id = Number(key.slice(5));
+        // A retry cannot replace activity captured during the outage. Discard
+        // one-use grants from older builds even if they have not yet expired.
+        if (!pages.has(id)) pages.set(id, { ...value, grant: null });
+      }
+      if (key.startsWith("blocks:")) tabBlocks.set(Number(key.slice(7)), value);
+    }
+    sessionLoaded = true;
+  }
+  function restore() {
+    if (settingsLoaded && sessionLoaded) return Promise.resolve();
+    // Retry missing areas on the next request or command, sharing a single
+    // read across simultaneous callbacks. The flags expose individual errors.
+    loading ??= Promise.allSettled([
+      !settingsLoaded && loadSettings(), !sessionLoaded && loadSession()
+    ]).then(() => {
+      loading = null;
+      // The permissions lookup can still be pending. It marks any pages
+      // already loaded when it resolves with limited access.
+      if (!sessionLoaded || !settingsLoaded || access === false) markGap();
+    });
+    return loading;
+  }
+  function markGap() {
+    navigation.markGap();
+    for (const [id, page] of pages) {
+      if (page.partial && !page.grant) continue;
+      page.partial = true;
+      page.grant = null;
+      changed(id);
+    }
+  }
+  async function checkAccess() {
+    const revision = accessRevision;
+    const allowed = await browser.permissions.contains({ origins: urls }).catch(() => false);
+    if (revision === accessRevision) {
+      access = allowed;
+      if (!access) markGap();
+    }
+    return access;
+  }
+  function permissionsChanged() {
+    accessRevision++;
+    access = false;
+    markGap();
+    return ready.then(checkAccess);
+  }
+  const ready = Promise.all([checkAccess(), restore()]);
+  browser.permissions.onRemoved?.addListener(permissionsChanged);
+  browser.permissions.onAdded?.addListener(permissionsChanged);
+
+  // Keep the ordering of flush, clear and close independent of storage latency.
+  let writes = Promise.resolve();
+  function queueWrite(task) {
+    const pending = writes.then(task);
+    writes = pending.catch(() => { storageWarning = true; });
+    return pending;
+  }
   const dirty = new Set();
   let timer;
   function changed(tabId) {
@@ -26,25 +90,40 @@
     if (timer) return;
     timer = setTimeout(() => {
       timer = null;
-      const update = {};
-      for (const id of dirty) {
-        const page = pages.get(id);
-        if (!page) continue;
-        update["page:" + id] = page;
-        const n = page.events.filter(e => e.outcome === "cancelled").length;
-        browser.action.setBadgeText({ tabId: id, text: n ? String(n) : "" }).catch(() => {});
-      }
+      const ids = [...dirty];
       dirty.clear();
-      if (Object.keys(update).length) {
-        browser.storage.session.set(update).catch(() => { storageWarning = true; });
-      }
+      queueWrite(async () => {
+        const update = {};
+        for (const id of ids) {
+          const page = pages.get(id);
+          if (!page) continue;
+          // A suspended background may forget an unused allowance. It must
+          // never restore a spent allowance, including after a failed flush.
+          const { grant, ...activity } = page;
+          update["page:" + id] = activity;
+          const n = page.events.filter(e => e.outcome === "cancelled").length;
+          browser.action.setBadgeText({ tabId: id, text: n ? String(n) : "" }).catch(() => {});
+        }
+        if (!Object.keys(update).length) return;
+        try {
+          await browser.storage.session.set(update);
+        } catch {
+          storageWarning = true;
+          for (const id of ids) {
+            const page = pages.get(id);
+            if (page) page.partial = true;
+          }
+          // Discard the stale copy rather than restoring old activity later.
+          await Promise.allSettled(Object.keys(update).map(key => browser.storage.session.remove(key)));
+        }
+      });
     }, 75);
   }
 
   function forget(tabId) {
     dirty.delete(tabId);
     pages.delete(tabId);
-    browser.storage.session.remove("page:" + tabId).catch(() => { storageWarning = true; });
+    queueWrite(() => browser.storage.session.remove("page:" + tabId));
   }
 
   function replace(tabId, page) {
@@ -54,6 +133,7 @@
       forget(oldest);
       browser.action.setBadgeText({ tabId: oldest, text: "" }).catch(() => {});
     }
+    page.partial ||= !access || !settingsLoaded || !sessionLoaded;
     pages.set(tabId, page);
     changed(tabId);
     return page;
@@ -64,43 +144,58 @@
     const site = !tab.incognito && Policy.host(tab.url);
     if (!site) return null;
     const p = pages.get(tabId);
-    return p?.site === site ? p : replace(tabId, Engine.page(site, true));
+    return p?.site === site ? p : replace(tabId, navigation.take(tabId,site) || Engine.page(site, true));
   }
 
   async function before(details) {
     if (details.tabId < 0 || details.incognito) return {};
     await ready;
+    if (!settingsLoaded || !sessionLoaded) await restore();
     const { tabId } = details;
     const host = Policy.host(details.url);
     if (!host) return {};
     let p = pages.get(tabId);
     if (details.type === "main_frame") {
-      const next = Engine.page(host);
-      RequestInspector.navigation(next, p, details);
-      p = replace(tabId, next);
-    } else if (!p) {
-      try { p = await forTab(tabId); } catch { return {}; }
+      // An attempted navigation expires a grant, even when no replacement
+      // document is committed. Keep the current site's tab blocks and rules.
+      if (p) p.grant = null;
+      navigation.start(details, host, mode, !access || !settingsLoaded || !sessionLoaded);
+      return {cancel:false};
+    }
+    const top = details.frameId === 0 && Policy.host(details.documentUrl);
+    const early = navigation.resource(details,p,top);
+    if (early) p = early;
+    else if (!p || (top ? top !== p.site : navigation.has(tabId))) {
+      try { p = await forTab(tabId); } catch { p = null; }
+      // A tab lookup may lag a cached restoration. The top frame's document
+      // still identifies the applicable block and saved rules. Don't apply a
+      // grant from the previous site or attach this row to its timeline.
+      if (top && top !== p?.site) p = Engine.page(top,true);
       if (!p) return {};
     }
     const rule = rules.find(r => r.site === p.site && r.host === host)?.rule;
     const event = Engine.begin(p, details, mode, rule, tabBlocks.get(tabId));
-    changed(tabId);
+    if (p === pages.get(tabId)) changed(tabId);
     return { cancel: event.action === "block" };
   }
   browser.webRequest.onBeforeRequest.addListener(before, { urls }, ["blocking"]);
   for (const [observer, phase] of [
+    [browser.webRequest.onSendHeaders, "send"],
+    [browser.webRequest.onResponseStarted, "response"],
     [browser.webRequest.onCompleted, "complete"],
     [browser.webRequest.onErrorOccurred, "error"],
     [browser.webRequest.onBeforeRedirect, "redirect"]
   ]) {
-    observer.addListener(details => {
+    observer?.addListener(details => {
       if (details.tabId < 0 || details.incognito) return;
       ready.then(() => {
+        if (navigation.observe(details, phase)) return;
         if (Engine.finish(pages.get(details.tabId), details, phase)) changed(details.tabId);
       });
     }, { urls });
   }
   browser.tabs.onRemoved.addListener(id => ready.then(() => {
+    navigation.discard(id);
     forget(id);
     tabBlocks.delete(id);
     editing.delete(id);
@@ -108,6 +203,7 @@
   }));
   browser.tabs.onUpdated.addListener((id, change) => {
     if (change.url && !Policy.host(change.url)) ready.then(() => {
+      navigation.discard(id);
       forget(id);
       browser.action.setBadgeText({ tabId: id, text: "" }).catch(() => {});
     });
@@ -120,16 +216,43 @@
     const host = Policy.host(sender.url);
     if (!host) return;
     let p = pages.get(id);
-    if (!p) p = await forTab(id);
-    if (!p || (sender.frameId === 0 && p.site !== host)) return;
-    if (msg.type === "page" && sender.frameId === 0) p.instrumented = true;
-    else if (msg.type !== "canvas" || !Engine.canvas(p, host, msg.api, msg.count)) return;
+    if (msg.type === "page" && sender.frameId === 0) {
+      const tab = await browser.tabs.get(id);
+      if (Policy.host(tab.url) !== host) return;
+      p = pages.get(id);
+      if (msg.restored) navigation.discard(id);
+      const candidate = navigation.take(id, host, sender.documentId);
+      if (candidate || msg.restored || !p || p.site !== host || (p.documentId && sender.documentId !== p.documentId)) {
+        p = replace(id, candidate || Engine.page(host, true));
+      }
+      p.instrumented = true;
+      p.documentId = sender.documentId;
+    } else {
+      if (!p) p = await forTab(id);
+      if (!p || msg.type !== "canvas" || !TabNavigation.currentBatch(p,msg)) return;
+      if (sender.frameId === 0 && (p.site !== host || (p.documentId && p.documentId !== sender.documentId))) return;
+      if (!Engine.canvas(p,host,msg.api,msg.count)) return;
+    }
     changed(id);
   }
 
-  function saveSettings() {
-    for (const id of pages.keys()) changed(id);
-    return browser.storage.local.set({ mode, rules });
+  let edits = Promise.resolve();
+  function editSettings(msg) {
+    // Calculate each proposal against the previous committed settings, even
+    // when two popup windows submit edits while the first write is pending.
+    const task = edits.then(() => command(msg));
+    edits = task.catch(() => {});
+    return task;
+  }
+  async function saveSettings(nextMode, nextRules, site, host) {
+    if (!settingsLoaded) throw new Error("Saved protection is unavailable. Retry after storage recovers.");
+    await browser.storage.local.set({ mode: nextMode, rules: nextRules });
+    mode = nextMode;
+    rules = nextRules;
+    for (const [id, page] of pages) {
+      if (!site || (page.site === site && page.grant?.host === host)) page.grant = null;
+      changed(id);
+    }
   }
 
   async function saveBlocks(tabId, blocks) {
@@ -155,8 +278,13 @@
   async function command(msg) {
     await ready;
     const { tabId, type } = msg;
-    if (type === "blockMatch" && !await browser.permissions.contains({ origins: urls })) {
-      throw new Error("Tab blocking needs website access. Check permissions and reload.");
+    if (!settingsLoaded || !sessionLoaded) await restore();
+    if (["blockMatch", "removeBlock", "once"].includes(type) && !sessionLoaded) {
+      throw new Error("Stored tab blocks are unavailable. Retry after storage recovers.");
+    }
+    if (type === "once" && !settingsLoaded) throw new Error("Saved protection is unavailable.");
+    if (["blockMatch", "once"].includes(type) && !await checkAccess()) {
+      throw new Error("This action needs website access. Check permissions and reload.");
     }
     const p = await forTab(tabId);
     const blocks = tabBlocks.get(tabId) || [];
@@ -166,34 +294,33 @@
       return saveBlocks(tabId, remaining);
     }
     if (type === "state") {
-      const access = await browser.permissions.contains({ origins: urls });
+      await checkAccess();
       const current = p ? Engine.snapshot(p, mode) : { mode, site: "", events: [] };
       for (const e of current.events) e.canBlock = access && Boolean(Policy.blockScope(current.site, e));
       return {
         ...current, access, storageWarning, pageId: p?.pageId, blocks,
+        settingsWarning: !settingsLoaded, blocksWarning: !sessionLoaded,
         grant: p?.grant?.expires > Date.now() ? p.grant : null,
         rules: rules.filter(r => r.site === current.site), ruleCount: rules.length
       };
     }
     if (type === "mode" && ["standard", "strict"].includes(msg.mode)) {
-      mode = msg.mode;
-      for (const item of pages.values()) item.grant = null;
-      return saveSettings();
+      return saveSettings(msg.mode, rules);
     }
     if (type === "resetAll") {
-      rules = [];
-      for (const item of pages.values()) item.grant = null;
-      return saveSettings();
+      return saveSettings(mode, []);
     }
     if (!p || p.site !== msg.site || (msg.pageId && p.pageId !== msg.pageId)) {
       throw new Error("The page changed. Reopen the extension.");
     }
     if (type === "receipt") {
+      await checkAccess();
+      if (pages.get(tabId) !== p) throw new Error("The page changed. Reopen the extension.");
       const snapshot = Engine.snapshot(p, mode);
       snapshot.browser = "Firefox";
-      snapshot.partial ||= storageWarning;
+      snapshot.partial ||= storageWarning || !access || !settingsLoaded || !sessionLoaded;
       snapshot.version = browser.runtime.getManifest().version;
-      snapshot.fullHostAccess = await browser.permissions.contains({ origins: urls });
+      snapshot.fullHostAccess = access;
       snapshot.scope = "Current tab, visible HTTP(S) requests and untrusted page signals only";
       return Receipts.create(snapshot);
     }
@@ -202,12 +329,9 @@
       const known = p.events.some(e => e.kind === "request" && e.host === host && e.type !== "main_frame")
         || rules.some(r => r.site === p.site && r.host === host);
       if (!known || !["allow", "block", null].includes(rule)) throw new Error("Invalid site rule.");
-      rules = rules.filter(r => r.site !== p.site || r.host !== host);
-      if (rule) rules.push({ site: p.site, host, rule });
-      for (const page of pages.values()) {
-        if (page.site === p.site && page.grant?.host === host) page.grant = null;
-      }
-      return saveSettings();
+      const next = rules.filter(r => r.site !== p.site || r.host !== host);
+      if (rule) next.push({ site: p.site, host, rule });
+      return saveSettings(mode, next, p.site, host);
     }
     if (type === "blockMatch" || type === "once") {
       const event = p.events.find(e => e.id === msg.eventId);
@@ -224,10 +348,26 @@
       Engine.permit(p, msg.eventId);
     } else if (type === "revoke") p.grant = null;
     else if (type === "clear") {
+      TabNavigation.resetCanvas(browser.tabs, tabId, p);
       p.events = [];
       p.partial = true;
       p.dropped = 0;
       p.grant = null;
+      changed(tabId);
+      // A restart can happen before the next scheduled flush. Persist the
+      // reset for this document without retaining grants or later activity.
+      const key = "page:" + tabId;
+      const { grant, ...boundary } = p;
+      boundary.events = [];
+      try {
+        await queueWrite(async () => {
+          await browser.storage.session.remove(key);
+          await browser.storage.session.set({ [key]: boundary });
+        });
+      } catch {
+        throw new Error("Could not confirm that session activity was cleared. Retry or close this browser session.");
+      }
+      return;
     } else throw new Error("Unknown command.");
     changed(tabId);
   }
@@ -236,6 +376,8 @@
   browser.runtime.onMessage.addListener((msg, sender) => {
     if (sender.id !== browser.runtime.id) return;
     if (msg.type === "page" || msg.type === "canvas") return signal(msg, sender);
-    if (sender.url?.split("?")[0] === popup) return command(msg);
+    if (sender.url?.split("?")[0] === popup) {
+      return ["mode", "resetAll", "rule"].includes(msg.type) ? editSettings(msg) : command(msg);
+    }
   });
 })();

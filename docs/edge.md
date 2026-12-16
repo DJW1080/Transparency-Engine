@@ -1,10 +1,12 @@
-# Microsoft Edge pilot 0.6.0
+# Microsoft Edge pilot 0.7.1
 
 The Stage 5 desktop pilot adds Microsoft Edge to the [comparison workflow](stage-5.md). It shares the Chrome extension’s Manifest V3 code, permission set, seven Standard destinations and Strict rules. The build has its own description and receipt label. See Microsoft’s [porting guide](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/port-chrome-extension) and [extension API list](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/api-support).
 
+[Stage 7](stage-7.md) adds company filters and dated sources, two optional browser observations in signed receipts and a separate opt-in test address in Trace. The same seven Standard rules apply.
+
 ## Load the pilot
 
-1. Extract the [Edge ZIP](../output/transparency-engine-0.6.0-edge.zip) to a folder you can leave in place. If you built the project locally, use `output/edge`.
+1. Extract the [Edge ZIP](../output/transparency-engine-0.7.1-edge.zip) to a folder you can leave in place. If you built the project locally, use `output/edge`.
 2. In a separate Edge desktop profile, open `edge://extensions`. Enable **Developer mode**, choose **Load unpacked** and select the folder that contains `manifest.json`. Microsoft documents the [local installation and reload steps](https://learn.microsoft.com/en-us/microsoft-edge/extensions/getting-started/extension-sideloading).
 3. Open or reload an ordinary website and select the shield in **Extensions**. Choose **Trace ↗** to compare requests, **Inspect** to review a signed snapshot or **Export receipt** to save one.
 4. To check the installation, follow the [local comparison example](stage-5.md#try-it-in-under-a-minute). Use the [image test](chrome.md#try-the-controls-on-your-computer) to check blocking, allowing two requests and revocation.

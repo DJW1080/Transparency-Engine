@@ -64,8 +64,44 @@
     while (list.childElementCount > state.events.length) list.lastElementChild.remove();
   }
 
+  function observation(event, decision, observed, limit) {
+    observed.replaceChildren();
+    observed.append(node("strong", event.method + " " + resource(event.type)),
+      node("span", RequestInspector.outcome(event)));
+    const stages = RequestEvidence.stages(event);
+    if (stages.length) observed.append(node("span", stages.join(" → "), "insight-stages"));
+
+    let caution;
+    if (decision && event.action === "block") {
+      caution = event.outcome === "cancelled" ? "Firefox reported cancellation after the block decision." :
+        "Firefox could not confirm the requested block.";
+    } else if (event.outcome === "failed" && !event.responseStage) {
+      caution = "A failure could come from a rule, another extension or the network. The cause is unknown.";
+    } else caution = RequestEvidence.delivery(event);
+    limit.textContent = caution || "";
+    limit.hidden = !caution;
+  }
+
+  // Streaming responses can stay unconfirmed indefinitely. Update just the
+  // facts and delivery explanation, leaving focused buttons connected.
+  function refreshDetail(selected, latest, render, decision = false) {
+    if (latest.outcome !== "unconfirmed") {
+      const focus = document.activeElement?.id;
+      const panel = document.getElementById("sub");
+      const top = panel.scrollTop;
+      render(latest);
+      if (focus) document.getElementById(focus)?.focus({preventScroll:true});
+      panel.scrollTop = top;
+    } else if (selected.sendStage !== latest.sendStage || selected.responseStage !== latest.responseStage ||
+        selected.fromCache !== latest.fromCache || selected.status !== latest.status) {
+      observation(latest, decision, document.querySelector("#content .insight-facts"),
+        document.querySelector("#content .insight-limit"));
+    }
+  }
+
   function detail(event, state, show, decision) {
     const service = RequestInspector.describe(event);
+    const company = RequestInspector.company(event.host);
     const content = document.getElementById("content");
     const frequency = state.events.filter(e => e.kind === "request" && e.host === event.host).length;
     const chain = RequestInspector.chain(event, state.events);
@@ -74,31 +110,24 @@
     heading.append(node("strong", event.host, "insight-host"),
       node("span", service.area + " · " + service.basis, "insight-basis"));
     const observed = node("div", "", "insight-facts");
-    observed.append(node("strong", event.method + " " + resource(event.type)),
-      node("span", RequestInspector.outcome(event)));
-    content.append(heading, observed, node("p", service.note, "insight-note"));
-
-    let caution;
-    if (decision && event.action === "block") {
-      caution = event.outcome === "cancelled" ? "Firefox reported cancellation after the block decision." :
-        "Firefox could not confirm the requested block.";
-    } else if (event.outcome === "failed") {
-      caution = "A failure could come from a rule, another extension or the network. The cause is unknown.";
-    } else if (event.outcome === "unconfirmed") {
-      caution = "The outcome is still unknown. This request may be in progress.";
-    } else if (event.outcome === "cached") {
-      caution = "A cached response can use saved data without a new transfer.";
-    }
-    if (caution) content.append(node("p", caution, "insight-limit"));
+    observed.setAttribute("aria-live", "polite");
+    const limit = node("p", "", "insight-limit");
+    content.append(heading, observed, node("p", service.note, "insight-note"), limit);
+    observation(event, decision, observed, limit);
 
     const possible = node("div", "", "insight-possible");
     possible.append(node("h3", "What it could reveal"), node("p", service.possible),
-      node("p", "No request contents were recorded. What the server received or kept is unknown.", "insight-limit"));
+      node("p", "Missing stages are inconclusive. Request contents and what a service received or kept are unknown.", "insight-limit"));
     content.append(possible);
 
     const facts = node("dl", "", "insight-details");
     const field = (label, value) => facts.append(node("dt", label), node("dd", value));
     field("Page", state.site);
+    field("Company", company ? company.name + " · Host association only" : "No reviewed match");
+    if (company) {
+      field("Organisation", company.organisation.text);
+      field("Sources", company.source + " · " + company.organisation.source + " · Checked " + company.checked);
+    }
     field("Context", RequestInspector.context(event));
     field("This host", frequency + (frequency === 1 ? " retained entry" : " retained entries"));
     if (chain) field("Redirects", chain);
@@ -184,7 +213,7 @@
     paragraph(content, "Local history", "Only snapshots you choose to save in Inspect go into local history. Anyone using this browser profile can read them. Open history to review or delete them.");
     content.append(button("openHistory", "Open local history ↗", () =>
       extension.tabs.create({ url: extension.runtime.getURL("inspector.html#history") })));
-    paragraph(content, "Trace tools", "Optional traces stay in memory and clear when stopped. You can check query values locally for possible email addresses. Alias checks save sites, keyed matches and optional notes in this profile. These tools stay out of receipts.");
+    paragraph(content, "Trace tools", "Optional traces stay in memory and clear when stopped. Check query values locally for possible email addresses or a generated test address. Alias checks save sites, keyed matches and optional notes in this profile. These tools stay out of receipts.");
   }
 
   function traceMessage(tabId, type) {
@@ -219,8 +248,8 @@
     };
   }
 
-  const privacy = "Receipts can include initiating and destination hosts, times, outcomes and fixed labels for recognised endpoints. They exclude raw paths, queries, cookies, request bodies and browser request IDs.";
+  const privacy = "Receipts can include initiating and destination hosts, times, preparation to send, response starts, outcomes and fixed endpoint labels. They exclude paths, queries, cookies, request bodies and browser request IDs.";
   globalThis.PopupInsights = Object.freeze({
-    row, timeline, detail, bindInspect, bindTrace, stopTrace, resource, privacy, privacyTools, tabControls
+    row, timeline, detail, refreshDetail, bindInspect, bindTrace, stopTrace, resource, privacy, privacyTools, tabControls
   });
 })();

@@ -2,6 +2,8 @@
 
 import argparse
 import base64
+import hashlib
+import re
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Event, Lock, Thread
@@ -50,7 +52,43 @@ address to the local server. The server checks the address without logging it.</
 <output id="deliveryResult" aria-live="polite"></output>
 <button id="readAudio">Read a silent audio buffer</button>
 <output id="audioResult" aria-live="polite"></output>
+<h2>Follow a generated test address</h2>
+<p>In Trace, choose <strong>Follow a generated test address</strong> and start a watch.
+Paste only that fictional address below. The first button reads it and fetches an unrelated counter.
+The second sends it to this local receiver and checks the receiver’s digest.</p>
+<input type="email" autocomplete="off" id="marker" placeholder="Generated test address" aria-label="Generated test address">
+<button id="readMarker">Read only and fetch counter</button>
+<button id="sendMarker">Send test address locally</button>
+<output id="markerResult" aria-live="polite"></output>
 <script>
+async function checkMarker(send) {
+  const output = document.getElementById("markerResult");
+  const field = document.getElementById("marker");
+  const value = field.value;
+  if (location.hostname !== "localhost" || !/^te-[a-f0-9]{32}@example[.]invalid$/.test(value)) {
+    output.textContent = "Use localhost and paste only a generated test address.";
+    return;
+  }
+  output.textContent = "Checking…";
+  const options = {cache:"no-store", credentials:"omit", redirect:"error", referrerPolicy:"no-referrer"};
+  try {
+    if (!send) {
+      await fetch("/hits", options);
+      output.textContent = "Requested the counter without the address.";
+      return;
+    }
+    field.value = "";
+    const reply = await fetch("/marker?probe=" + encodeURIComponent(value), options);
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+    const expected = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+    output.textContent = reply.ok && await reply.text() === expected ?
+      "Receiver confirmed this test address." : "Receiver check failed.";
+  } catch {
+    output.textContent = "Could not check the local receiver.";
+  }
+}
+document.getElementById("readMarker").onclick = () => checkMarker(false);
+document.getElementById("sendMarker").onclick = () => checkMarker(true);
 document.getElementById("readAudio").onclick = () => {
   const samples = new AudioBuffer({numberOfChannels:1, length:16, sampleRate:44100}).getChannelData(0);
   document.getElementById("audioResult").textContent = "Read " + samples.length + " silent samples locally.";
@@ -120,12 +158,46 @@ class Handler(BaseHTTPRequestHandler):
         # The Chrome runner maps only these reserved .test names to loopback.
         pages = ("localhost", "shop.test", "child.shop.test", "other.test")
         destinations = ("127.0.0.1", "media.test", "sub.media.test")
-        if host in {f"{name}:{port}" for name in pages} and path == "/":
+        loopback = host in {f"localhost:{port}", f"127.0.0.1:{port}"}
+        if loopback and path == "/nothing":
+            self.send_response(204)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.server.nothing.set()
+            return
+        if loopback and path == "/slow":
+            if parse_qs(urlsplit(self.path).query).get("hold") == ["1"]:
+                self.server.begin.wait(15)
+            self.send_response(200)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"1")
+            self.wfile.flush()
+            self.server.finish.wait(15)
+            self.wfile.write(b"2")
+            return
+        if loopback and path in ("/begin", "/finish"):
+            (self.server.begin if path == "/begin" else self.server.finish).set()
+            mime, data = "text/plain", b"ok"
+        elif loopback and path == "/cacheable":
+            mime, data = "text/html; charset=utf-8", PAGE
+            cache_control = "public, max-age=600"
+        elif host in {f"{name}:{port}" for name in pages} and path == "/":
             mime, data = "text/html; charset=utf-8", PAGE
         elif host == f"localhost:{port}" and path == "/delivery":
             if parse_qs(urlsplit(self.path).query) != {"probe":["trace-example@test.invalid"]}:
                 return self.send_error(400)
             mime, data = "text/plain", b"Receiver confirmed the exact synthetic address."
+        elif host == f"localhost:{port}" and path == "/marker":
+            query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+            if (set(query) != {"probe"} or len(query["probe"]) != 1
+                    or not re.fullmatch(r"te-[a-f0-9]{32}@example[.]invalid", query["probe"][0])):
+                return self.send_error(400)
+            # The fixture returns a digest only. The extension never sees the body.
+            mime = "text/plain"
+            data = hashlib.sha256(query["probe"][0].encode("ascii")).hexdigest().encode("ascii")
         elif host in {f"127.0.0.1:{port}", f"localhost:{port}"} and path == "/hits":
             with self.server.lock:
                 mime, data = "text/plain", str(self.server.hits).encode()
@@ -155,6 +227,7 @@ class Handler(BaseHTTPRequestHandler):
 @contextmanager
 def serve(port=0, verbose=False):
     with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
+        server.nothing, server.begin, server.finish = Event(), Event(), Event()
         server.hits = 0
         server.lock = Lock()
         server.verbose = verbose
@@ -164,6 +237,8 @@ def serve(port=0, verbose=False):
         try:
             yield server
         finally:
+            server.begin.set()
+            server.finish.set()
             server.shutdown()
             worker.join()
 

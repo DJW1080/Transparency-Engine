@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import "../extension/policy.js";
+import "../extension/navigation.js";
 import "../extension/identify.js";
 import "../chrome/rules.js";
 import "../chrome/engine.js";
@@ -15,7 +16,7 @@ const popup = { id: "pilot", url: "chrome-extension://pilot/popup.html" };
 const script = { id: "pilot", tab, frameId: 0, documentId: "page1", url: tab.url };
 
 function createWorker(options = {}) {
-  const event = () => ({ addListener(fn) { this.fire = fn; } });
+  const event = () => ({ addListener(fn, filter, extras) { this.fire = fn; this.extras = extras; } });
   const stored = {};
   let session = [], dynamic = [ChromeRules.strict()];
   const dnr = {
@@ -40,7 +41,8 @@ function createWorker(options = {}) {
       sendMessage: async (id, _, target) => id === tab.id && target.documentId === script.documentId &&
         target.frameId === 0 && !options.stale
     },
-    webRequest: { onBeforeRequest: event(), onBeforeRedirect: event(), onCompleted: event(), onErrorOccurred: event() },
+    webRequest: { onBeforeRequest: event(), onBeforeRedirect: event(), onCompleted: event(), onErrorOccurred: event(),
+      onSendHeaders: event(), onResponseStarted: event() },
     storage: { session: {
       async get() {
         if (options.readFailure) throw new Error("Storage unavailable");
@@ -60,7 +62,7 @@ function createWorker(options = {}) {
   };
   const context = vm.createContext({
     BuildTarget: options.target || {browser:"Chrome", policyVersion:"chrome-1"},
-    chrome, setTimeout, clearTimeout, crypto, importScripts() {}, Policy, RequestInspector, ChromeRules, ChromeEngine,
+    chrome, TabNavigation, setTimeout, clearTimeout, crypto, importScripts() {}, Policy, RequestInspector, ChromeRules, ChromeEngine,
     Receipts: { create: snapshot => ({ snapshot }) }
   });
   vm.runInContext(source, context);
@@ -92,6 +94,36 @@ test("the Chromium worker identifies the selected build and policy on a receipt"
     const { snapshot } = (await change("receipt")).value;
     assert.equal(snapshot.browser, browser);
     assert.equal(snapshot.policyVersion, policyVersion);
+  }
+});
+
+test("Chrome and Edge keep browser stages scoped to the observed tab and document without header access", async () => {
+  for (const [browser, policyVersion] of [["Chrome", "chrome-1"], ["Microsoft Edge", "edge-1"]]) {
+    const {chrome, state, change} = createWorker({target:{browser, policyVersion}});
+    const {onSendHeaders, onResponseStarted, onBeforeRequest} = chrome.webRequest;
+    assert.equal(onSendHeaders.extras, undefined);
+    assert.equal(onResponseStarted.extras, undefined);
+    const request = {tabId:tab.id, frameId:0, documentId:script.documentId,
+      requestId:"stage", url:"https://media.test/a?secret", type:"image", method:"GET"};
+    onBeforeRequest.fire(request);
+    onSendHeaders.fire({...request, documentId:"other"});
+    onSendHeaders.fire({...request, tabId:8});
+    onResponseStarted.fire({...request, incognito:true});
+    const initial = (await state()).events.at(-1);
+    assert.equal(initial.sendStage, undefined);
+    assert.equal(initial.responseStage, undefined);
+    onSendHeaders.fire(request);
+    onResponseStarted.fire(request);
+    const {snapshot} = (await change("receipt")).value;
+    const event = snapshot.events.at(-1);
+    assert.equal(event.sendStage, true);
+    assert.equal(event.responseStage, true);
+    assert.equal(event.outcome, "unconfirmed");
+    assert.doesNotMatch(JSON.stringify(snapshot), /_request|_pending|secret|documentId/);
+    assert((await change("clear")).ok);
+    onSendHeaders.fire(request);
+    onResponseStarted.fire(request);
+    assert.equal((await state()).events.length, 0);
   }
 });
 
@@ -224,4 +256,94 @@ test("Chrome isolates session blocks from unrelated exceptions and rejected edit
   assert((await change("removeBlock", {block})).ok);
   assert.equal((await state()).blocks.length, 0);
   assert.equal((await state()).grant.host, "media.test");
+});
+
+test("204 and abandoned navigations leave Chromium activity attached to the active document", async () => {
+  for (const result of ["noContent", "aborted", "pending"]) {
+    const {chrome,state,change}=createWorker();
+    const initial = await state();
+    const nav = {tabId:tab.id, requestId:"nav",type:"main_frame",method:"GET",frameId:0,url:"https://other.test/"};
+    chrome.webRequest.onBeforeRequest.fire(nav);
+    if (result==="noContent") chrome.webRequest.onCompleted.fire({...nav,statusCode:204});
+    if (result==="aborted") chrome.webRequest.onErrorOccurred.fire(nav);
+    const request = {...nav,type:"image",requestId:"continued",url:"https://media.test/b",documentId:script.documentId};
+    chrome.webRequest.onBeforeRequest.fire(request);
+    chrome.webRequest.onCompleted.fire({...request,statusCode:200});
+    const current = await state();
+    assert.equal(current.pageId,initial.pageId);
+    const {snapshot}= (await change("receipt")).value;
+    assert.equal(snapshot.site, "shop.test");
+    assert.deepEqual(Array.from(snapshot.events, e=>e.host), ["shop.test","media.test","media.test"]);
+  }
+});
+
+test("canvas reports queued before Clear cannot re-enter Chromium snapshots", async () => {
+  const {chrome,state,change}=createWorker();
+  const report = {type:"canvas",api:"toDataURL",count:1,started:Date.now()-1000};
+  chrome.runtime.onMessage.fire(report,script,()=>{});
+  assert.equal((await state()).events.at(-1).kind,"canvas");
+  assert((await change("clear")).ok);
+  chrome.runtime.onMessage.fire(report,script,()=>{});
+  assert.equal((await state()).events.length,0);
+  chrome.runtime.onMessage.fire({...report,started:Date.now()+1},script,()=>{});
+  assert.equal((await state()).events.length,1);
+});
+
+test("Chromium records early subresources on the pending document, keeping only its own redirect chain", async () => {
+  const {chrome,state,change} = createWorker();
+  const original = await state();
+  const nav = {tabId:tab.id,method:"GET",type:"main_frame",frameId:0,url:"https://other.test/",requestId:"redirect"};
+  const {onBeforeRequest,onBeforeRedirect,onCompleted,onSendHeaders} = chrome.webRequest;
+  onBeforeRequest.fire(nav);
+  onBeforeRedirect.fire({...nav,statusCode:307,redirectUrl:tab.url});
+  const destination = {...nav,url:tab.url};
+  onBeforeRequest.fire(destination);
+  onCompleted.fire({...destination,statusCode:200});
+  const early = {...nav,url:"https://early.test/",requestId:"early",type:"image",documentId:"next"};
+  onBeforeRequest.fire(early);
+  onSendHeaders.fire(early);
+  onCompleted.fire({...early,statusCode:200});
+  assert.equal((await state()).events.length,original.events.length);
+  chrome.runtime.onMessage.fire({type:"page"},{...script,documentId:"next"},()=>{});
+  const {snapshot} = (await change("receipt")).value;
+  assert.deepEqual(Array.from(snapshot.events,e=>[e.host,e.outcome]), [
+    ["other.test","redirected"],["shop.test","completed"],["early.test","completed"]
+  ]);
+  assert(snapshot.events[2].sendStage);
+});
+
+test("Chromium Clear reports a double storage failure and accepts a confirmed fallback deletion", async () => {
+  const {chrome, state, change, stored} = createWorker({writeFailure:true});
+  const key = "page:" + tab.id;
+  stored[key] = {events:structuredClone((await state()).events)};
+  const remove = chrome.storage.session.remove;
+  chrome.storage.session.remove = async () => { throw new Error("Storage unavailable"); };
+  const failed = await change("clear");
+  assert.equal(failed.ok, false);
+  assert.match(failed.error, /clear/i);
+  assert.ok(stored[key].events.length);
+  assert((await state()).storageWarning);
+  chrome.storage.session.remove = remove;
+  assert((await change("clear")).ok);
+  assert(!(key in stored));
+  assert.equal((await state()).events.length, 0);
+});
+
+test("Chromium Clear stores the reset sent to frames and accepts only the latest drawing epoch", async () => {
+  const {chrome, state, change, stored} = createWorker();
+  const resets = [];
+  chrome.tabs.sendMessage = async (id, msg) => { resets.push({id, ...msg}); };
+  assert((await change("clear")).ok);
+  assert((await change("clear")).ok);
+  const [previous, current] = resets;
+  assert.equal(current.type, "resetCanvas");
+  assert.equal(current.id, tab.id);
+  assert.ok(current.epoch);
+  assert.notEqual(previous.epoch, current.epoch);
+  assert.equal(stored["page:" + tab.id].canvasEpoch, current.epoch);
+  const report = {type:"canvas", api:"toDataURL", count:1, started:Date.now()};
+  chrome.runtime.onMessage.fire({...report, epoch:previous.epoch}, script, () => {});
+  assert.equal((await state()).events.length, 0);
+  chrome.runtime.onMessage.fire({...report, epoch:current.epoch}, script, () => {});
+  assert.equal((await state()).events.length, 1);
 });

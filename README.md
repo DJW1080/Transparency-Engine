@@ -2,6 +2,17 @@
 
 Open the shield to see a page's network activity and canvas signals, change protection and save a signed receipt. The Firefox, Chrome and Microsoft Edge desktop pilots run locally without an account. Each browser profile has its own settings and signing key.
 
+## Stage 7 · Which company and what evidence?
+
+**[Download 0.7.1 on GitHub](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.7.1)** for [Firefox](#firefox-071), [Chrome](#chrome-071) or [Microsoft Edge](#microsoft-edge-071). Choose the ZIP named for your browser under **Assets**. These unsigned desktop test builds share an on-device directory and keep the permissions from 0.6.0.
+
+- **Inspect → Company matches** groups destinations by reviewed provider. Select a company or **No company match**, filter the results by browser stage, then expand a host to check the sources. Search also covers documented parent companies. A host association cannot identify who received the data.
+- **Prepared to send** and **Response started** are separate browser observations. When available, these now appear in ordinary signed snapshots, independently of Trace. Older JSON files still verify. Neither signal confirms the contents or server use.
+- **Trace ↗ → Follow a generated test address** looks for an exact match in a URL query on a page you control. This separate opt-in keeps the generated address and match results out of signed snapshots. [Try the two local cases](docs/stage-7.md#follow-a-test-address).
+- The [directory](docs/stage-7-directory.md) covers 20 endpoint patterns and 12 providers. The [seven Standard blocking rules](docs/trackers.md) are unchanged.
+
+See the [Stage 7 guide](docs/stage-7.md) for privacy limits and an explanation of the evidence. The [0.7.1 retest](docs/stage-7-retest.md) covers the twelve [0.7.0 audit findings](docs/code-audit-0.7.0.md). Use the 0.7.1 packages below for testing.
+
 ## Stage 6 · What left the page?
 
 The **0.6.0** development builds add [a guided investigation](docs/stage-6.md) for Firefox, Chrome and Microsoft Edge. Use [the local example](docs/stage-6.md#try-the-two-email-cases) to compare an unrelated counter with a synthetic address that a test server confirms it received.
@@ -37,15 +48,15 @@ Select **Inspect** to sign a snapshot on this device and open it in a new tab. E
 
 To try a redirect safely, run `python3 tests/fixture.py`, open [the local test page](http://localhost:8765/) in Standard mode and click **Load a cacheable image through a redirect**. Choose **Inspect → Redirect chains**. The image should show HTTP 307 followed by HTTP 200 with a shared chain number. Browser caching can change what appears on a repeat visit.
 
-## Microsoft Edge 0.6.0
+## Microsoft Edge 0.7.1
 
-Extract the [Edge test ZIP](output/transparency-engine-0.6.0-edge.zip) or use the generated `output/edge` folder. In a separate desktop Edge profile, open `edge://extensions`, enable **Developer mode** and choose **Load unpacked**. Select the folder containing `manifest.json`. Reload an ordinary website and open the shield.
+Extract the [Edge test ZIP](output/transparency-engine-0.7.1-edge.zip) or use the generated `output/edge` folder. In a separate desktop Edge profile, open `edge://extensions`, enable **Developer mode** and choose **Load unpacked**. Select the folder containing `manifest.json`. Reload an ordinary website and open the shield.
 
 Edge shares Chrome’s **Allow in this tab** behaviour. Matching GET requests may repeat until you revoke the exception. Use the Edge package for receipts labelled **Microsoft Edge**. See the [Edge testing guide](docs/edge.md).
 
-## Chrome 0.6.0
+## Chrome 0.7.1
 
-Use the [Chrome test ZIP](output/transparency-engine-0.6.0-chrome.zip) for desktop Chrome 145 or later in a separate test profile. This local pilot requires Developer mode.
+Use the [Chrome test ZIP](output/transparency-engine-0.7.1-chrome.zip) for desktop Chrome 145 or later in a separate test profile. This local pilot requires Developer mode.
 
 1. Extract the Chrome ZIP into a folder you can leave in place. If you built the project locally, the ready-to-load folder is `output/chrome`.
 2. Go to `chrome://extensions`, turn on **Developer mode** and click **Load unpacked**. Select the folder containing the extracted `manifest.json`.
@@ -53,16 +64,16 @@ Use the [Chrome test ZIP](output/transparency-engine-0.6.0-chrome.zip) for deskt
 
 Standard blocks listed third-party destinations. Strict expands protection across all sites. **Allow in this tab** can let multiple matching requests through until you revoke it. See the [Chrome guide](docs/chrome.md) for the exact scope, the local test, build steps, and how to interpret failures.
 
-## Firefox 0.6.0
+## Firefox 0.7.1
 
-Version 0.6.0 is a local pilot for Firefox desktop 140 or later. Open the toolbar shield to see the current page’s network requests, inspect possible canvas fingerprinting signals, set blocking rules and save a signed activity receipt. No build, account or external service is required.
+Version 0.7.1 is a local pilot for Firefox desktop 140 or later. Open the toolbar shield to see the current page’s network requests, inspect possible canvas fingerprinting signals, set blocking rules and save a signed activity receipt. No build, account or external service is required.
 
 ### Load the Firefox pilot
 
-Use the [Firefox test ZIP](output/transparency-engine-0.6.0-firefox.zip) and leave it compressed. Use a separate test profile to keep the pilot apart from an installed release.
+Use the [Firefox test ZIP](output/transparency-engine-0.7.1-firefox.zip) and leave it compressed. Use a separate test profile to keep the pilot apart from an installed release.
 
 1. Open Firefox and enter `about:debugging#/runtime/this-firefox` in the address bar.
-2. Choose **Load Temporary Add-on**. Select `transparency-engine-0.6.0-firefox.zip`. For development, select [extension/manifest.json](extension/manifest.json) instead.
+2. Choose **Load Temporary Add-on**. Select `transparency-engine-0.7.1-firefox.zip`. For development, select [extension/manifest.json](extension/manifest.json) instead.
 3. Open a regular website in a normal window, or reload a tab that was already open. Use Firefox’s Extensions menu to open **Transparency Engine**. Pin it to the toolbar for easier access.
 4. If the panel reports limited coverage, use **Grant website access** to restore the requested permissions. Reload the website. A test profile is a good way to try the pilot away from everyday browsing.
 
@@ -94,7 +105,7 @@ On Windows, `py -3 tests/fixture.py` also works if the Python launcher is instal
 | Standard, the default | Blocks third-party requests matching the seven [listed service domains](docs/trackers.md) and their subdomains. Allows other covered requests by default. |
 | Strict | Blocks covered third-party resources by default. This can stop sign-in, payments and video playback. The selector changes the mode for **all** sites. |
 | Block here / Always allow here | Saves a rule for this exact top-level hostname and destination hostname. Rules apply across paths, ports and HTTP/HTTPS. A saved rule overrides the mode. Use **Site rules** to remove it. |
-| Allow once | Overrides the saved site rule or mode for the next matching GET in this tab, to this hostname and of this resource type. A different path or port may match. One pending grant per tab. It expires on use, after 60 seconds, on a new observed top-level request, or if revoked. The extension never resubmits a form. |
+| Allow once | Overrides the saved site rule or mode for the next matching GET in this tab, to this hostname and of this resource type. A different path or port may match. One pending grant per tab. It expires on use, after 60 seconds, on a top-level navigation attempt or when revoked. Losing website access, restoring a cached page or suspending the background can also end it early. The extension never resubmits a form. |
 | Block in this tab | Takes priority over exceptions. Blocks future matching requests for this exact top site and destination, method and resource type until removal, tab close or session end. All HTTP(S) paths and ports are included. |
 | Clear | Stops a live trace for this page and discards its timeline and temporary grant. Tab blocks, saved rules, local history, the signing key and exported files remain. |
 
@@ -106,8 +117,9 @@ A **Canvas read** is a page-reported call to `toDataURL`, `toBlob` or `getImageD
 
 - Firefox supplies [request events](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest) and destination metadata for permitted sites. Broad HTTP and HTTPS access is necessary to see requests from the page to other hosts. The extension uses blocking permission to cancel covered requests before they proceed. It never substitutes fabricated device values.
 - The extension makes no network calls of its own. It has no analytics, server, membership check, public reporting or automatic bypass. It discards full URLs, query strings and paths from records. It does not request headers, cookies, form contents, message bodies or image pixels. Optional email access signals record the category of a script read without collecting the field value.
-- Up to 200 entries per current page in up to 48 tabs are kept in memory using [Firefox session storage](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/session). A new top-level navigation or reload starts a fresh timeline. A linked top-level redirect keeps the earlier steps of that same navigation. Closing the tab discards its timeline. Earlier entries can be evicted. The panel indicates known gaps. Capture can also miss events.
-- Mode and saved hostname rules persist in extension local storage. If you register an alias, the separate local IndexedDB [alias book](docs/tracing.md#check-an-alias) persists until you delete its records. A non-extractable signing key is created in local IndexedDB on first inspection or export. The inspector and print preview use temporary session copies that they remove on opening. Preview tabs and downloaded files may outlive the timeline. Treat hostnames, times and signed exports as sensitive. The public key can link receipts.
+- Up to 200 entries per current page in up to 48 tabs are kept in memory using [Firefox session storage](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/session). A new document starts a fresh timeline. A failed navigation or HTTP 204 response leaves the current page in place. Returning to a cached page starts a fresh timeline marked partial. A linked top-level redirect keeps the earlier steps of that same navigation. Closing the tab discards its timeline. Earlier entries can be evicted. The panel indicates known gaps. Capture can also miss events.
+- If saved settings cannot be read, Firefox temporarily applies Strict without saved site rules. If session storage cannot be read, saved tab blocks may be unavailable. The shield warns about missing protection. The background retries on later requests and commands.
+- Mode and saved hostname rules persist in extension local storage. If you register an alias, the separate local IndexedDB [alias book](docs/tracing.md#check-an-alias) persists until you delete its records. A non-extractable signing key is created in local IndexedDB on first inspection or export. The background keeps each pending preview in memory for up to 15 seconds. Only the designated inspector or print tab can receive it, once. Preview tabs and downloaded files may outlive the timeline. Treat hostnames, times and signed exports as sensitive. The public key can link receipts.
 - The signature protects a snapshot at export. The PDF is a readable summary. Use the original JSON and separately saved references to verify integrity. See [offline verification and its limits](docs/receipts.md).
 - Scope excludes top-level blocking, private windows, Firefox restricted pages, unsupported protocols, traffic without a tab, other apps and server-side transfers. Standard mode uses a deliberately short list. The opt-in audio signal covers two buffer APIs. Hardware probing and page geometry remain outside this pilot.
 
@@ -120,7 +132,7 @@ Use Node.js 22 or later, Python 3.9 or later and desktop Firefox on PATH. Set th
 ```sh
 node --test tests/*.test.mjs
 python3 tools/package.py
-python3 -B tests/firefox.py --addon output/transparency-engine-0.6.0-firefox.zip --rounds 100
+python3 -B tests/firefox.py --addon output/transparency-engine-0.7.1-firefox.zip --rounds 100
 ```
 
 The packaging script checks the manifest and ZIP contents. The integration runner uses a temporary profile, loopback server and Firefox’s built-in Marionette driver. It sets `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1` only for its temporary Firefox subprocess. Run it on a trusted development computer. It loads the popup document as a tab targeting the fixture, exercises the controls, checks the server counts, and verifies both original and altered receipts. Add `--screenshots /tmp/te-check` on Linux to capture images and an A4 sample PDF. Omit `--addon` to test the source directory.

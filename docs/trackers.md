@@ -7,6 +7,8 @@ grants an exception. Strict mode also blocks unlisted third-party destinations. 
 rule takes priority over either mode, and a matching one-time allowance takes priority over the saved rule.
 From 0.6.0 a [tab block](stage-6.md#2-choose-what-to-monitor-and-allow) has the highest priority.
 
+Stage 7 also has a separate [company directory](stage-7-directory.md) for interpreting evidence. Adding a company there never adds a blocking rule.
+
 ## Sources
 
 Reviewed on 15 December 2026. Each entry matches the named host and subdomains at a whole

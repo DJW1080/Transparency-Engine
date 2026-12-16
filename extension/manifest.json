@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Transparency Engine",
-  "version": "0.6.0",
+  "version": "0.7.1",
   "description": "Inspect requests, trace page access, check email aliases and export signed receipts locally in Firefox.",
   "browser_specific_settings": {
     "gecko": {
@@ -15,7 +15,7 @@
   "permissions": ["storage", "webRequest", "webRequestBlocking"],
   "host_permissions": ["http://*/*", "https://*/*"],
   "background": {
-    "scripts": ["policy.js", "identify.js", "receipts.js", "engine.js", "background.js"]
+    "scripts": ["policy.js", "identify.js", "receipts.js", "engine.js", "previews.js", "navigation.js", "background.js"]
   },
   "content_scripts": [
     {
