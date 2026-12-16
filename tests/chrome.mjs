@@ -18,11 +18,15 @@ const { values } = parseArgs({ options: {
   edge: { type: "boolean", default: false },
   repeat: { type: "boolean", default: false },
   baseline: { type: "boolean", default: false },
+  "digest-recovery": { type: "boolean", default: false },
   restore: { type: "boolean", default: false },
   addon: { type: "string" },
   rounds: { type: "string", default: "1" },
   screenshots: { type: "string" }
 } });
+const digestRecovery = values["digest-recovery"];
+assert(!digestRecovery || !(values.repeat || values.baseline || values.restore || values.rounds !== "1"),
+  "Run the timing regression in its own profile");
 const rounds = Number(values.rounds);
 assert(Number.isSafeInteger(rounds) && rounds > 0, "Supply a positive --rounds value");
 const target = values.edge ? "edge" : "chrome";
@@ -726,7 +730,8 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
     await trace.locator("#startPass:enabled").waitFor();
     assert.equal(await trace.locator("#repeatResults h3,#events .request").count(),0);
   }
-  const pending = baseline ? ["query", "digest", "independent", "variable", "post"] : Object.keys(cases);
+  const pending = digestRecovery ? ["digest"] :
+    baseline ? ["query", "digest", "independent", "variable", "post"] : Object.keys(cases);
   const uncertain = new Set();
   while (pending.length) {
     const scenario = pending.shift();
@@ -769,6 +774,14 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
       await page.fill("#sample",current);
       const fromReceiver = scenario === "readOnly" ? null :
         page.waitForResponse(r => new URL(r.url()).pathname === "/probe");
+      // Only the separate regression profile simulates a clock discrepancy.
+      // The normal comparison runs and the fresh trial use real timestamps.
+      const simulate = digestRecovery && pass === 3 && !uncertain.has(scenario);
+      const restoreClock = simulate && await trace.evaluateHandle(() => {
+        const now = Date.now;
+        Date.now = () => now() - 5000;
+        return () => { Date.now = now; };
+      });
       await page.click("#perform");
       await page.locator('#feedback[data-pass="' + actions + '"][data-ok="true"]').waitFor();
       if (fromReceiver) {
@@ -784,6 +797,14 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
           .filter(el => el.textContent.includes("HTTP 200")).length === n, actions);
       }
       await trace.bringToFront();
+      if (simulate) {
+        await restoreClock.evaluate(restore => restore());
+        await restoreClock.dispose();
+      }
+      // End must be on a later clock tick than the recorded response, just
+      // as Start must precede the action. Keep ambiguous verdicts intact.
+      const observed = await trace.evaluate(() => Date.now());
+      await trace.waitForFunction(t => Date.now() > t, observed);
       await trace.click("#endPass");
     }
     const verdicts = trace.locator("#repeatResults h3");
@@ -796,6 +817,10 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
       assert.deepEqual(await verdicts.allTextContents(),["Inconclusive"]);
       assert.equal(await trace.locator("#events .request").count(),actions);
       assert.match(await trace.innerText("#repeatResults"),/Clear rows and repeat the test/);
+      if (digestRecovery) {
+        assert.equal(await trace.locator("#repeatResults li").nth(2).locator("button").count(), 0,
+          "The ambiguous third request must not be assigned to a pass");
+      }
       checkClean(await trace.innerText("#repeatResults"));
       checkClean(await change("receipt"),true);
       console.log("Verified inconclusive timing warning for",scenario);
@@ -806,6 +831,7 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
       pending.unshift(scenario);
       continue;
     }
+    if (digestRecovery) assert(uncertain.has("digest"), "The simulated timing gap went unreported");
     assert.deepEqual(await verdicts.allTextContents(),[expected],scenario);
     if (scenario === "variable") await storeShot(trace, "baseline-varied");
     if (scenario === "query") {
@@ -910,6 +936,10 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
   await trace.locator("#repeatBox").waitFor({state:"hidden"});
   assert.equal(await address.inputValue(),"");
   await trace.close();
+  if (digestRecovery) {
+    console.log("Verified digest timing gap and five fresh SHA-256 passes.");
+    return;
+  }
   console.log(baseline ?
     "Baseline passed 25 live passes, 24 receiver checks, signed evidence separation and erasure." :
     "Repeat a test passed 24 live observations, 21 receiver checks, signed evidence separation and erasure.");
@@ -1316,14 +1346,25 @@ async function exercise(ctx, url) {
     await run();
     assert.equal(await hits() - before, expected, label);
   };
-  const images = (count, expected, tab = page) => expectHits(expected, async () => {
+  const images = async (count, expected, tab = page) => {
+    const before = await hits();
     // Use the actual fixture buttons and wait for all image handlers.
     const result = await tab.evaluate(n => {
       const button = document.querySelector(n === 1 ? "#request" : "#pair");
       return button.onclick();
     }, count);
-    assert.equal(result.filter(Boolean).length, expected);
-  }, "image arrivals");
+    // A load can fail even after the server received the request. Collect
+    // both counts before asserting either, without logging any URLs.
+    const arrived = await hits() - before;
+    const loaded = result.filter(Boolean).length;
+    if (result.length !== count || loaded !== expected || arrived !== expected) {
+      console.log("Testing image mismatch. Requested", count, "expected", expected,
+        "callbacks", result.length, "server arrivals", arrived, "browser loads", loaded);
+    }
+    assert.equal(result.length, count, "image callbacks");
+    assert.equal(loaded, expected, "browser image loads");
+    assert.equal(arrived, expected, "image arrivals");
+  };
   await page.goto(url);
   const { popup, tabId, state, change, installed } = await openPopup(ctx, page);
   await until(async () => (await state()).events.some(e => e.kind === "canvas"), "canvas signal");
@@ -1344,6 +1385,19 @@ async function exercise(ctx, url) {
     await until(async () => Boolean((await state()).grant) === active, "allowance update");
     const scoped = (await installed()).filter(r => r.condition.tabIds?.includes(tabId));
     assert.equal(scoped.length, Number(active));
+    return scoped[0];
+  };
+  // Confirm the browser's effective rule for this exact tab and image before
+  // issuing the real requests. A failed request must never be retried.
+  const checkImageGrant = async active => {
+    const rule = await waitGrant(active);
+    if (active) assert.equal(rule.action.type, "allow");
+    const matches = await popup.evaluate(async request => {
+      const { matchedRules } = await chrome.declarativeNetRequest.testMatchOutcome(request);
+      return matchedRules;
+    }, { url: host("127.0.0.1") + "pixel.png", initiator: url, tabId, method: "get", type: "image" });
+    assert.deepEqual(matches, [active ? { rulesetId: "_session", ruleId: rule.id } :
+      { rulesetId: "_dynamic", ruleId: 1 }], "effective image rule");
   };
 
   await images(1, 1);
@@ -1355,7 +1409,7 @@ async function exercise(ctx, url) {
   await popup.click("#allow");
   await screenshot(popup, "confirm");
   await popup.click("#confirmAllow");
-  await waitGrant(true);
+  await checkImageGrant(true);
   await screenshot(popup, "allowed");
   await images(2, 2);
   const other = await ctx.newPage();
@@ -1372,7 +1426,7 @@ async function exercise(ctx, url) {
     }, method), "different resource type or method");
   }
   await popup.click("#revoke");
-  await waitGrant(false);
+  await checkImageGrant(false);
   await images(1, 0);
   assert.equal(await hits(), 3);
   await until(async () => (await imageEvents()).filter(e => e.outcome === "completed").length === 3,
@@ -1396,13 +1450,16 @@ async function exercise(ctx, url) {
   for (let round = 1; round < rounds; round++) {
     await images(1, 0);
     await allow();
+    await checkImageGrant(true);
     await images(2, 2);
     await change("revoke");
+    await checkImageGrant(false);
     await images(1, 0);
   }
   assert.equal(await hits(), 1 + rounds * 2);
   console.log("Verified 0 / 2 / 0 at the server across", rounds, "cycle(s).");
   await allow();
+  await checkImageGrant(true);
   await stopWorker(ctx, popup);
   await images(1, 1);
   await waitGrant(true);
@@ -1550,13 +1607,14 @@ try {
   // Let Chromium create and cache its compiled rules in a scratch copy.
   await cp(source, addon, { recursive: true, filter: path => basename(path) !== "_metadata" });
   browser = await launch();
-  console.log(values.edge ? browserName : "Chromium", browser.browser().version(), "extension", manifest.version);
-  if (values.repeat || values.baseline) {
+  const version = browser.browser().version();
+  console.log(values.edge ? browserName : "Chromium", version, "extension", manifest.version);
+  if (values.repeat || values.baseline || digestRecovery) {
     const page = browser.pages()[0];
     await page.goto(url);
     const {popup, change} = await openPopup(browser, page);
     if (values.repeat) await checkRepeatedAddress(page, popup, change, url);
-    if (values.baseline) await checkRepeatedAddress(page, popup, change, url, true);
+    if (values.baseline || digestRecovery) await checkRepeatedAddress(page, popup, change, url, true);
   } else if (values.restore) {
     await checkRestores(browser, url);
   } else {
@@ -1565,6 +1623,7 @@ try {
     await browser.close();
     console.log("Testing relaunch with the same profile");
     browser = await launch();
+    assert.equal(browser.browser().version(), version, "Browser version changed on restart");
     // Playwright's action timeout does not bound promises returned by evaluate().
     let timer;
     try {

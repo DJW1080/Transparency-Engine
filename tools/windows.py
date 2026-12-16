@@ -13,7 +13,8 @@ from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
-# Exact minimum-version packages. Check the version actually launched as well.
+# Pinned installers. Check the version actually launched as well.
+EDGE_159 = "159.0.4402.55"
 ARCHIVES = {
     "firefox": (
         "https://archive.mozilla.org/pub/firefox/releases/140.0/win64/en-US/Firefox%20Setup%20140.0.exe",
@@ -26,7 +27,10 @@ ARCHIVES = {
         "8a5dbab0f694f89285a48f8d93baa6445d11681b8d41aaa4cac1b6d7743198a0"),
     "edge": (
         "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/cabe9a30-78f3-4857-96ca-067e3d62274e/MicrosoftEdgeEnterpriseX64.msi",
-        "8d91c95bac815182a4a1a6946c70fea7d8e5fa5ca771dde5103ef43b1cfeb5f5")
+        "8d91c95bac815182a4a1a6946c70fea7d8e5fa5ca771dde5103ef43b1cfeb5f5"),
+    "edge-159": (
+        "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/9f23c1fb-a743-4cb6-b882-100a949c53ab/MicrosoftEdgeEnterpriseX64.msi",
+        "9c8bfc0a2b32eb8843732d334fae4de72fb6801b5e0f8d45461d4a6244a2ab9c")
 }
 MINIMUM = {"firefox": 140, "chrome": 145, "edge": 145}
 
@@ -42,21 +46,21 @@ def fetch(url, dest, digest):
 
 
 def prepare(browser, track, folder):
-    minimum = track != "current"
+    pinned = track != "current"
     if browser == "edge":
         path = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft/Edge/Application/msedge.exe"
-        if minimum:
+        if pinned:
             # This job's disposable VM is destroyed after the run. Never do this on a workstation.
             msi = folder / "edge.msi"
-            url, digest = ARCHIVES[browser]
+            url, digest = ARCHIVES["edge-159" if track == "edge-159" else browser]
             fetch(url, msi, digest)
             result = subprocess.run(["msiexec.exe", "/i", str(msi), "/qn", "/norestart", "ALLOWDOWNGRADE=1"])
             if result.returncode not in (0, 3010):
                 result.check_returncode()
         return "MSEDGE", path
-    if browser == "firefox" and not minimum:
+    if browser == "firefox" and not pinned:
         return "FIREFOX", Path(os.environ["ProgramFiles"]) / "Mozilla Firefox/firefox.exe"
-    if minimum:
+    if pinned:
         url, digest = ARCHIVES["firefox153" if track == "document-id" else browser]
     else:
         endpoint = "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json"
@@ -101,10 +105,26 @@ def run(*args):
     return output
 
 
+def verify_version(browser, track, log):
+    name = {"edge": "Microsoft Edge", "chrome": "Chromium", "firefox": "Firefox"}[browser]
+    required = 153 if track == "document-id" else MINIMUM[browser]
+    versions = re.findall(r"^(Firefox|Microsoft Edge|Chromium) (\d+(?:\.\d+)+)(?: extension [0-9.]+)?$",
+                          log, re.MULTILINE)
+    if not versions or len(set(versions)) != 1 or versions[0][0] != name:
+        raise ValueError("Missing, mixed or incorrect browser identity")
+    version = versions[0][1]
+    major = int(version.split(".")[0])
+    if track == "edge-159":
+        if browser != "edge" or version != EDGE_159:
+            raise ValueError(f"Expected Microsoft Edge {EDGE_159}")
+    elif major < required or (track != "current" and major != required):
+        raise ValueError("Browser version did not meet the requested track")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("browser", choices=MINIMUM)
-    parser.add_argument("track", choices=("current", "minimum", "document-id"))
+    parser.add_argument("track", choices=("current", "minimum", "document-id", "edge-159"))
     args = parser.parse_args()
     if not (sys.platform == "win32" and os.getenv("GITHUB_ACTIONS") == "true" and
             os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and
@@ -116,9 +136,9 @@ def main():
     browser = args.browser
     if args.track == "document-id" and browser != "firefox":
         parser.error("The document-id boundary applies to Firefox")
-    minimum = args.track != "current"
-    required = 153 if args.track == "document-id" else MINIMUM[browser]
-    if browser == "firefox" and not minimum:
+    if args.track == "edge-159" and browser != "edge":
+        parser.error("The Edge 159 regression job requires Edge")
+    if browser == "firefox" and args.track == "current":
         run("node", "--test", *map(str, sorted(Path("tests").glob("*.test.mjs"))))
     # Test the candidate bytes checked into this branch. Compare both local rebuilds.
     subprocess.run([sys.executable, "-B", "tests/candidate.py"], check=True)
@@ -133,15 +153,13 @@ def main():
     with TemporaryDirectory() as td:
         key, path = prepare(browser, args.track, Path(td))
         os.environ[key] = str(path.resolve(strict=True))
-        rounds = "1" if minimum else "100"
+        rounds = "100" if args.track in ("current", "edge-159") else "1"
         if browser == "firefox":
             driver = [sys.executable, "-uB", "tests/firefox.py", "--addon", str(candidate)]
         else:
             driver = ["node", "tests/chrome.mjs", *(["--edge"] if browser == "edge" else [])]
         log = run(*driver, "--rounds", rounds)
-        match = re.search(r"^(?:Firefox|Microsoft Edge|Chromium) (\d+)\.", log, re.MULTILINE)
-        if not match or int(match[1]) < required or (minimum and int(match[1]) != required):
-            raise ValueError("Browser version did not meet the requested track")
+        verify_version(browser, args.track, log)
         if "Repeat a test passed 24 live observations, 21 receiver checks" not in log:
             raise ValueError("Missing repeat results")
         if "Baseline passed 25 live passes, 24 receiver checks" not in log:
@@ -157,8 +175,14 @@ def main():
         if browser != "firefox":
             if "Strict persisted after a browser restart." not in log:
                 raise ValueError("Missing restart and Strict mode checks")
-            run(*driver, "--restore")
+            verify_version(browser, args.track, run(*driver, "--restore"))
+        if args.track == "edge-159":
+            recovery = run(*driver, "--digest-recovery")
+            verify_version(browser, args.track, recovery)
+            if "Verified digest timing gap and five fresh SHA-256 passes." not in recovery:
+                raise ValueError("Missing digest timing regression results")
         observer = run(sys.executable, "-uB", "tests/flow_probe.py", "--browser", "chromium" if browser == "chrome" else browser)
+        verify_version(browser, args.track, observer)
         if "Passed 24 cases and 21 receiver checks" not in observer:
             raise ValueError("Missing independent receiver results")
         print("Automated checks passed", browser, args.track, rounds, "cycle(s)")
