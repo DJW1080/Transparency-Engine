@@ -19,9 +19,10 @@ body { width: 424px; max-height: 588px; display: flex; flex-direction: column; m
 :root:has(body:not(.standalone)) { width: 424px; overflow: hidden }
 body:not(.standalone) { max-height: 500px }
 body.standalone { max-width: 100vw; max-height: min(588px, 100vh) }
+header h1 { font: inherit; font-weight: 700 }
 h1, h2, h3, p, dl, dd { margin: 0; overflow-wrap: anywhere }
-h1 { font-size: 28px; font-weight: 740; letter-spacing: -.95px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-h1.long { font-size: 20px; letter-spacing: -.45px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical }
+#site { font-size: 28px; font-weight: 740; letter-spacing: -.95px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#site.long { font-size: 20px; letter-spacing: -.45px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical }
 h2 { font-size: 22px; letter-spacing: -.65px; line-height: 1.2 }
 h3 { font-size: 14px; font-weight: 700; letter-spacing: -.1px }
 svg { width: 19px; height: 19px; stroke-width: 2; stroke: currentColor; fill: none; stroke-linecap: round; stroke-linejoin: round; flex: none; pointer-events: none }

@@ -12,6 +12,7 @@
   };
   const marks = { completed: "check", cached: "check", failed: "alert", redirected: "arrow", canvas: "pulse" };
   const resource = PopupInsights.resource;
+  const tabControls = PopupInsights.tabControls({show, button, actions, back, change, subdomains:true});
   const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const content = $("content");
   let tabId, state, lastFocus, pending, updating = false, sequence = 0;
@@ -125,7 +126,9 @@
       ["Destination", event.host], ["Request", "GET · " + resource(event.type)],
       ["While visiting", state.site + " and its subdomains"]
     ]);
-    paragraph(content, "Repeat requests can pass", "This exception covers matching third-party requests to that exact destination over HTTP and HTTPS, across all paths and ports. It applies again if you revisit the site in this tab.");
+    const service = RequestInspector.describe(event);
+    paragraph(content, service.name + " · " + service.area, service.possible + " The actual contents are unknown.");
+    paragraph(content, "Repeat requests can pass", "This exception covers matching third-party requests to that exact destination over HTTP and HTTPS, across all paths and ports. It applies again if you revisit the site in this tab. Tab blocks take priority.");
     paragraph(content, "When it ends", "Revoke it here, clear the timeline, change mode, close this tab or end your browser session.");
     if (state.grant) paragraph(content, "Existing exception", "This replaces the tab exception for " + state.grant.host + ".");
     actions(button("confirmAllow", "Allow in this tab", () => change("allow", { eventId: event.id }), true),
@@ -143,9 +146,12 @@
       return;
     }
     PopupInsights.detail(event, state, show);
+    const buttons = [];
     if (event.canAllow && event.method === "GET" && event.type !== "main_frame") {
-      actions(button("allow", "Allow in this tab", () => confirmAllow(event), true));
+      buttons.push(button("allow", "Allow in this tab", () => confirmAllow(event), true));
     }
+    tabControls.addButton(buttons, state, event);
+    if (buttons.length) actions(...buttons);
     if (event.outcome === "unconfirmed") {
       pending = event;
       checkOutcome().catch(fail);
@@ -178,12 +184,13 @@
     result.setAttribute("role", "status");
     result.textContent = "Checking recent matches…";
     panel.replaceChildren();
-    paragraph(panel, "Recent matches in this tab", "Chrome can include earlier pages. It does not link matches to individual requests. These counts stay outside the page receipt.");
+    paragraph(panel, "Recent matches in this tab", "The browser can include earlier pages. It does not link matches to individual requests. These counts stay outside the page receipt.");
     panel.append(result);
     try {
       const counts = await command("matches");
       result.replaceChildren();
-      table(result, [["Standard rules", counts.standard], ["Strict rule", counts.strict], ["Tab exception", counts.allow]]);
+      table(result, [["Standard rules", counts.standard], ["Strict rule", counts.strict],
+        ["Tab exception", counts.allow], ["Tab blocks", counts.block || 0]]);
     } catch {
       result.textContent = "Match counts unavailable. Open the toolbar on a permitted site and try again later.";
     }
@@ -214,6 +221,7 @@
     $("notice").classList.toggle("warning", Boolean(state.ruleWarning || state.storageWarning));
     $("notice").hidden = !warnings.length;
     $("accessPanel").hidden = access;
+    tabControls.render(state);
     $("grant").hidden = !grant;
     if (grant) $("grantMessage").textContent = "GET " + resource(grant.type) + " requests to " + grant.host +
       " on " + grant.site + " and its subdomains, including revisits.";
@@ -222,9 +230,9 @@
     const top = list.scrollTop, height = list.scrollHeight;
     PopupInsights.timeline(list, state, activity);
     if (!events.length) {
-      paragraph(list, site ? "No activity recorded yet" : "Open a website in Chrome", site
+      paragraph(list, site ? "No activity recorded yet" : "Open a website in this browser", site
         ? "Interact with this page or reload it to see new requests."
-        : "Activity is available on permitted HTTP and HTTPS pages. Chrome restricts some websites and internal pages.").className = "empty";
+        : "Activity is available on permitted HTTP and HTTPS pages. The browser restricts some websites and internal pages.").className = "empty";
     }
     if (top > 0) list.scrollTop = top + list.scrollHeight - height;
     if (focus) list.querySelector('[data-id="' + focus + '"]')?.focus({ preventScroll: true });
@@ -254,10 +262,10 @@
 
   function settings() {
     show("Settings and privacy");
-    paragraph(content, "Protection on all sites", "Standard blocks covered third-party requests to seven listed domains and their subdomains. Strict blocks covered third-party HTTP and HTTPS resources. Top-level visits remain open. Changing modes removes every tab exception.");
+    paragraph(content, "Protection on all sites", "Standard blocks covered third-party requests to seven listed domains and their subdomains. Strict blocks covered third-party HTTP and HTTPS resources. Top-level visits remain open. Changing modes removes every tab exception. Tab blocks take priority and remain until removed or the tab closes.");
     paragraph(content, "Private by default", "Activity stays in memory for this page, up to 200 entries in each of 48 tabs. The extension sends no history to Technification. The signing key stays on this device.");
     paragraph(content, "What gets recorded", PopupInsights.privacy);
-    paragraph(content, "Trace tools", "Optional live traces stay in memory and clear when stopped. Alias checks save sites, keyed matches and optional notes on this device until you delete them. Both stay out of receipts.");
+    PopupInsights.privacyTools(content, button, paragraph);
     paragraph(content, "Coverage", "Permissions, caching and other extensions can affect what appears. Pages can imitate or suppress signals. The timeline excludes request contents.");
     paragraph(content, "Verify a receipt", "Choose a saved JSON file to check it locally. Compare the fingerprint or checkpoint with a separate copy.");
     const file = el("input");
@@ -347,7 +355,7 @@
   $("export").onclick = () => review().catch(fail);
   $("clear").onclick = () => {
     show("Clear this timeline?");
-    paragraph(content, state.site, "This stops any live trace and removes the page’s activity and revokes this tab’s exception. Previously exported files stay unchanged.");
+    paragraph(content, state.site, "This stops any live trace and removes the page’s activity and revokes this tab’s exception. Tab blocks and exported files stay unchanged.");
     actions(button("confirmClear", "Clear activity", async () => { await PopupInsights.stopTrace(tabId); await change("clear"); }, true), button("cancel", "Cancel", back));
   };
   document.addEventListener("keydown", event => {

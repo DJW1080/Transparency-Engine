@@ -1,13 +1,13 @@
-/* Manifest V3 worker. Chrome owns enforcement, including when this worker
- * sleeps. The timeline only describes events Chrome or a page reported. */
+/* Shared Manifest V3 worker. The browser enforces the rules while this
+ * worker sleeps. Activity describes events the browser or a page reported. */
 "use strict";
-importScripts("policy.js", "identify.js", "rules.js", "engine.js", "receipts.js");
+importScripts("target.js", "policy.js", "identify.js", "rules.js", "engine.js", "receipts.js");
 
 const dnr = chrome.declarativeNetRequest;
 const origins = ["http://*/*", "https://*/*"];
 const pages = new Map();
 const dirty = new Set();
-let mode = "standard", grants = [], ruleWarning = false, storageWarning = false;
+let mode = "standard", sessionRules = [], ruleWarning = false, storageWarning = false;
 let access = false, flushTimer;
 
 // Register listeners synchronously. Preserve delivery order across worker
@@ -63,32 +63,36 @@ async function readRules() {
   const [dynamic, session, enabled] = await Promise.all([
     dnr.getDynamicRules(), dnr.getSessionRules(), dnr.getEnabledRulesets()
   ]);
-  grants = session;
+  sessionRules = session;
   mode = dynamic.some(rule => ChromeRules.same(rule, ChromeRules.strict())) ? "strict" : "standard";
   ruleWarning = !enabled.includes("standard") || dynamic.length !== (mode === "strict" ? 1 : 0);
 }
 
 const inTab = (rule, tabId) => rule.condition.tabIds?.includes(tabId);
-const grantFor = tabId => grants.find(rule => inTab(rule, tabId));
+const isGrant = rule => rule.action.type === "allow";
+const grantsFor = tabId => sessionRules.filter(rule => inTab(rule, tabId) && isGrant(rule));
+const blocksFor = tabId => sessionRules.filter(rule => inTab(rule, tabId) && rule.action.type === "block");
+const overlaps = (block, site, event) => Policy.matchesBlock(block, site, event, true) ||
+  (block.site.endsWith("." + site) && Policy.matchesBlock(block, block.site, event));
 
 async function notifyControls() {
   try { await chrome.storage.session.set({ controls: crypto.randomUUID() }); }
   catch { storageWarning = true; }
 }
 
-async function changeGrants(remove, add) {
+async function editRules(remove, add) {
   const removeRuleIds = remove.map(r => r.id);
   if (!add && !remove.length) return;
   try {
     await dnr.updateSessionRules({ removeRuleIds, addRules: add ? [add] : [] });
     await readRules();
-    if (grants.some(r => r.id !== add?.id && removeRuleIds.includes(r.id)) ||
-        (add && !grants.some(r => ChromeRules.same(r, add)))) {
-      throw new Error("The installed exception differs from the requested rule.");
+    if (sessionRules.some(r => r.id !== add?.id && removeRuleIds.includes(r.id)) ||
+        (add && !sessionRules.some(r => ChromeRules.same(r, add)))) {
+      throw new Error("The installed rule differs from the requested rule.");
     }
   } catch {
     await readRules().catch(() => {});
-    throw new Error("Chrome could not confirm this change. Check the tab exception before continuing.");
+    throw new Error("The browser could not confirm this change. Check tab blocks and exceptions before continuing.");
   } finally {
     await notifyControls();
   }
@@ -96,7 +100,7 @@ async function changeGrants(remove, add) {
 
 async function setMode(next) {
   if (!["standard", "strict"].includes(next)) throw new Error("Unknown protection mode.");
-  await changeGrants(grants);
+  await editRules(sessionRules.filter(isGrant));
   try {
     const strict = ChromeRules.strict();
     await dnr.updateDynamicRules({ removeRuleIds: [strict.id], addRules: next === "strict" ? [strict] : [] });
@@ -104,7 +108,7 @@ async function setMode(next) {
     if (next !== mode || ruleWarning) throw new Error();
   } catch {
     await readRules().catch(() => {});
-    throw new Error("Chrome could not confirm the protection mode. Check your settings.");
+    throw new Error("The browser could not confirm the protection mode. Check your settings.");
   } finally {
     await notifyControls();
   }
@@ -129,11 +133,15 @@ async function initialise() {
     // Session rules survive worker suspension. Only keep rules we can
     // reconstruct exactly and still associate with an open tab.
     const seen = new Set();
-    const obsolete = grants.filter(rule => {
+    const obsolete = sessionRules.filter(rule => {
       try {
         const scope = ChromeRules.scope(rule);
         const id = rule.condition.tabIds[0];
-        if (!access || seen.has(id) || (live && !live.has(id))) return true;
+        if (live && !live.has(id)) return true;
+        if (rule.action.type === "block") {
+          return !ChromeRules.same(rule, ChromeRules.block(rule.id, id, scope.site, {...scope,kind:"request"}));
+        }
+        if (!access || seen.has(id)) return true;
         const wanted = ChromeRules.allowance(rule.id, id, scope.site,
           { ...scope, method: "GET", kind: "request" }, mode);
         if (!ChromeRules.same(rule, wanted)) return true;
@@ -141,14 +149,14 @@ async function initialise() {
         return false;
       } catch { return true; }
     });
-    await changeGrants(obsolete);
+    await editRules(obsolete);
   } catch { ruleWarning = true; }
 }
 
 chrome.runtime.onInstalled.addListener(() => run(readRules));
 chrome.tabs.onRemoved.addListener(tabId => run(async () => {
   forget(tabId);
-  await changeGrants(grants.filter(rule => inTab(rule, tabId)));
+  await editRules(sessionRules.filter(rule => inTab(rule, tabId)));
 }));
 chrome.tabs.onUpdated.addListener((tabId, change) => {
   if (change.url && !Policy.host(change.url)) run(() => forget(tabId));
@@ -161,7 +169,7 @@ function permissionsChanged() {
       p.partial = true;
       changed(id);
     }
-    if (!access) await changeGrants(grants);
+    if (!access) await editRules(sessionRules.filter(isGrant));
     await notifyControls();
   });
 }
@@ -229,21 +237,29 @@ async function matches(tabId) {
   try {
     ({ rulesMatchedInfo: rules } = await dnr.getMatchedRules({ tabId }));
   } catch {
-    throw new Error("Chrome did not provide rule matches. Try reopening the toolbar on this page.");
+    throw new Error("The browser did not provide rule matches. Try reopening the toolbar on this page.");
   }
   const totals = { standard: 0, strict: 0, allow: 0 };
   for (const { rule } of rules) {
     if (rule.rulesetId === "standard") totals.standard++;
     if (rule.rulesetId === dnr.DYNAMIC_RULESET_ID) totals.strict++;
-    if (rule.rulesetId === dnr.SESSION_RULESET_ID) totals.allow++;
+    if (rule.rulesetId === dnr.SESSION_RULESET_ID) {
+      if (rule.ruleId >= ChromeRules.FIRST_BLOCK_ID) totals.block = (totals.block || 0) + 1;
+      else totals.allow++;
+    }
   }
   return totals;
 }
 
-async function allow(tabId, p, eventId) {
+async function setTabRule(tabId, p, eventId, block) {
   const event = p.events.find(e => e.id === eventId);
-  if (!ChromeRules.eligible(p.site, event, mode) || !p.documentId || !access || ruleWarning) {
-    throw new Error("This exception is unavailable. Check site access and reload the page.");
+  const eligible = block ? ChromeRules.canBlock(p.site, event) : ChromeRules.eligible(p.site, event, mode);
+  if (!eligible || !p.documentId || !access || ruleWarning) {
+    throw new Error("This rule is unavailable. Check site access and reload the page.");
+  }
+  if (blocksFor(tabId).some(r => block ? Policy.matchesBlock(ChromeRules.scope(r), p.site, event, true)
+      : overlaps(ChromeRules.scope(r), p.site, event))) {
+    throw new Error("A tab block already covers these requests. Check Tab blocks.");
   }
   // The same site can have a new document by the time the user confirms.
   // A frozen or navigating page must not stall the worker's command queue.
@@ -254,41 +270,54 @@ async function allow(tabId, p, eventId) {
     new Promise(resolve => { timeout = setTimeout(() => resolve(false), 1500); })
   ]).finally(() => clearTimeout(timeout));
   if (!active) throw new Error("The document changed. Reopen the extension.");
-  const previous = grantFor(tabId);
-  let id = previous?.id ?? 1;
-  if (!previous) {
-    const taken = new Set(grants.map(r => r.id));
-    while (taken.has(id)) id++;
+  const taken = new Set(sessionRules.map(r => r.id));
+  let id = block ? ChromeRules.FIRST_BLOCK_ID : 1;
+  while (taken.has(id)) id++;
+  const previous = grantsFor(tabId);
+  if (block) {
+    const rule = ChromeRules.block(id, tabId, p.site, event);
+    const matching = previous.filter(grant => {
+      const scope = ChromeRules.scope(grant);
+      return overlaps(ChromeRules.scope(rule), scope.site, {...scope, method:"GET"});
+    });
+    return editRules(matching, rule);
   }
-  const rule = ChromeRules.allowance(id, tabId, p.site, event, mode);
-  await changeGrants(previous ? [previous] : [], rule);
+  return editRules(previous, ChromeRules.allowance(id, tabId, p.site, event, mode));
 }
 
 async function command(msg) {
   const { type, tabId } = msg;
   if (!Number.isSafeInteger(tabId) || tabId < 0) throw new Error("Choose a browser tab.");
   if (type === "mode") return setMode(msg.mode);
-  if (type === "revoke") return changeGrants(grants.filter(rule => inTab(rule, tabId)));
+  if (type === "revoke") return editRules(grantsFor(tabId));
+  if (type === "removeBlock") {
+    const existing = blocksFor(tabId).find(r => ChromeRules.same(ChromeRules.scope(r), msg.block));
+    if (!existing) throw new Error("The tab blocks changed. Reopen the shield.");
+    return editRules([existing]);
+  }
   if (type === "matches") return matches(tabId);
   const p = await currentPage(tabId);
   if (type === "state") {
     if (ruleWarning) await readRules().catch(() => {});
-    const grant = grantFor(tabId);
+    const [grant] = grantsFor(tabId);
+    const blocks = blocksFor(tabId).map(ChromeRules.scope);
     const snap = p ? ChromeEngine.snapshot(p, mode) : { site: "", events: [], mode };
     for (const e of snap.events) {
-      e.canAllow = Boolean(access && !ruleWarning && p.documentId && ChromeRules.eligible(p.site, e, mode));
+      const enabled = access && !ruleWarning && Boolean(p.documentId);
+      e.canAllow = enabled && ChromeRules.eligible(p.site, e, mode) && !blocks.some(b => overlaps(b, p.site, e));
+      e.canBlock = enabled && ChromeRules.canBlock(p.site, e);
     }
     return {
-      ...snap, pageId: p?.pageId, access, storageWarning, ruleWarning,
+      ...snap, pageId: p?.pageId, access, storageWarning, ruleWarning, blocks,
       grant: grant ? ChromeRules.scope(grant) : null
     };
   }
   if (!p || p.site !== msg.site || p.pageId !== msg.pageId) {
     throw new Error("The page changed. Reopen the extension.");
   }
-  if (type === "allow") return allow(tabId, p, msg.eventId);
+  if (type === "allow" || type === "blockMatch") return setTabRule(tabId, p, msg.eventId, type === "blockMatch");
   if (type === "clear") {
-    await changeGrants(grants.filter(rule => inTab(rule, tabId)));
+    await editRules(grantsFor(tabId));
     p.events = [];
     p.partial = true;
     p.dropped = 0;
@@ -298,8 +327,8 @@ async function command(msg) {
   if (type === "receipt") {
     return Receipts.create({
       ...ChromeEngine.snapshot(p, mode),
-      browser: "Chrome", version: chrome.runtime.getManifest().version,
-      policyVersion: "chrome-1", fullHostAccess: access,
+      browser: BuildTarget.browser, version: chrome.runtime.getManifest().version,
+      policyVersion: BuildTarget.policyVersion, fullHostAccess: access,
       partial: p.partial || !access || storageWarning || ruleWarning,
       scope: "Current page, observed HTTP(S) requests and untrusted canvas reports. " +
         "Failures have no confirmed cause. Tab-wide rule matches are excluded."

@@ -104,3 +104,27 @@ test("Chrome separates redirects, cache hits and page signals and bounds retenti
   assert.equal(p.events.length, 200);
   assert.equal(engine.snapshot(p, "strict").partial, true);
 });
+
+test("a tab block covers one site tree, host, method and resource, above every allowance", () => {
+  const post = { ...event, method:"POST", type:"xmlhttprequest" };
+  const rule = rules.block(100001, 72, "shop.test", post);
+  assert.equal(rule.action.type, "block");
+  assert(rule.priority > rules.allowance(1, 72, "shop.test", event, "strict").priority);
+  assert.deepEqual(rules.scope(rule), {
+    site:"shop.test", host:"media.example", method:"POST", type:"xmlhttprequest"
+  });
+  assert.deepEqual(rule.condition.tabIds, [72]);
+  assert.deepEqual(rule.condition.topDomains, ["shop.test"]);
+  assert.deepEqual(rule.condition.requestMethods, ["post"]);
+  assert.deepEqual(rule.condition.resourceTypes, ["xmlhttprequest"]);
+  assert.equal(rule.condition.domainType, undefined); // User can also target same-site requests.
+  const exact = new RegExp(rule.condition.regexFilter);
+  assert(exact.test("http://media.example:9999/a?private"));
+  assert(exact.test("https://media.example/elsewhere"));
+  for (const host of ["sub.media.example", "media.example.test", "mediaXexample", "media.example@bad.test",
+    "other.test/?url=https://media.example"]) assert(!exact.test("https://" + host + "/"));
+  for (const patch of [{ type:"main_frame" }, { method:"OTHER" }, { host:"*.test" },
+    { kind:"canvas" }, { type:"unknown" }]) {
+    assert.throws(() => rules.block(100001, 72, "shop.test", { ...event, ...patch }));
+  }
+});

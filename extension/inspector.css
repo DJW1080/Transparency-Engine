@@ -86,3 +86,26 @@ td {vertical-align:top; white-space:normal; overflow-wrap:anywhere}
 td small {display:block; font-size:12px; color:var(--muted); margin-top:2px}
 table {min-width:580px}
 .path,.profile,.stat,.hits,.note {overflow-wrap:anywhere}
+#keep,#historyPanel {margin-top:20px; padding:16px 20px; background:var(--soft); border:1px solid var(--line); border-radius:10px}
+#historyPanel p,#historyPrivacy,#historyList small {max-width:none; color:var(--muted); font-size:14px}
+#historyPrivacy {margin:10px 0 0}
+#saveHistory,#showHistory[aria-expanded=true] {background:var(--blue); color:white; font-weight:600; border-color:transparent}
+#historyStatus {margin:18px 0; color:#284d74; font-weight:600}
+#historyStatus:empty {display:none}
+#historyList {margin:0; padding:0; list-style:none}
+#historyList li {padding:14px 0; border-top:1px solid var(--line); overflow-wrap:anywhere}
+#historyList li:last-child {padding-bottom:0}
+#historyList small {display:block}
+#historyList .historyGap {color:#853d09}
+#clearHistory,.removeHistory {color:#9f331b}
+#confirmDelete {background:#9f331b; color:white; border-color:transparent}
+#deleteDialog {max-width:min(420px,92vw); padding:24px; border:1px solid var(--line); border-radius:12px; color:var(--ink)}
+#deleteDialog p {margin:14px 0 20px}
+#deleteDialog::backdrop {background:#0c263672}
+@media(max-width:700px) {
+  #keep,#historyPanel {padding:14px}
+  #keep .controls label {flex:0 0 auto}
+}
+@media print {
+  #historyStatus,#keep,#historyPanel,#deleteDialog {display:none}
+}

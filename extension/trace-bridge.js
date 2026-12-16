@@ -36,7 +36,8 @@
     }
     const [api, script, extra] = event.detail.split("|");
     if (extra !== undefined || typeof script !== "string" || !/^[a-z0-9._-]{0,253}$/.test(script)) return;
-    if (!["email", "toDataURL", "toBlob", "getImageData", "fetch", "sendBeacon", "XMLHttpRequest.send"].includes(api)) return;
+    if (!["email", "toDataURL", "toBlob", "getImageData", "getChannelData", "copyFromChannel",
+      "fetch", "sendBeacon", "XMLHttpRequest.send"].includes(api)) return;
     session.port.postMessage({ type: "signal", api, script });
   }
   function connect(ticket) {
@@ -47,10 +48,15 @@
       if (active === session) stop();
     });
     port.onMessage.addListener(msg => {
-      if (active !== session || session.until || !["canvas","email","both"].includes(msg?.watch)) return;
+      if (active !== session || session.until || !["canvas","email","both","audio","canvas+audio",
+          "email+audio","both+audio","network"].includes(msg?.watch)) return;
       clearTimeout(session.timer);
       session.until = Date.now() + 300000;
       session.timer = setTimeout(stop, 300000);
+      if (msg.watch === "network") {
+        port.postMessage({type:"started", partial:false});
+        return;
+      }
       let ready = "";
       const check = event => { ready = event.detail === "ready" ? "ready" : "partial"; };
       document.addEventListener(channel + "ready", check, {once:true});

@@ -14,6 +14,8 @@
 #sub #back:hover { color: #00469e; text-decoration: underline }
 #content .actions:has(#inspectExport), #content .decision, #content:has(.insight-header) .actions { box-shadow: 0 -7px 8px -2px white }
 #content:has(.insight-header) { gap: 10px }
+#content:has(#confirmBlockMatch) {gap:8px}
+#content:has(#confirmBlockMatch) .actions {position:static}
 .insight-header { display: grid; gap: 3px; margin-top: -6px; grid-template-columns: minmax(0,1fr); overflow-wrap: anywhere }
 .insight-host { color: #435875; font: 13px/1.4 "Cascadia Mono", ui-monospace, "Liberation Mono", monospace }
 .insight-basis { font-size: 13px; font-weight: 650; color: var(--blue) }
@@ -31,3 +33,6 @@
 .tabs #trace { margin-left: auto; font-size: 14px; color: var(--blue); font-weight: 650; white-space: nowrap }
 .tabs #trace.watching { color: #a02d13 }
 #home .tabs { gap: 8px }
+#tabBlocks {align-self:flex-start;margin-top:8px;padding:6px 10px;border-color:#b5d6d1;color:#075e54;font-size:13px}
+.tab-rule {padding:12px;background:var(--ice);border-radius:8px}
+.tab-rule button {font-size:13px;padding:6px 10px;margin-top:8px}

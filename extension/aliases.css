@@ -23,6 +23,15 @@ button.primary:hover {background:#004b99}
 #match {color:#076453}
 #note {display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:end; gap:12px}
 #note button {min-height:42px}
+#review {margin-top:20px; border-top:1px solid #b7dfd5; overflow-wrap:anywhere}
+#review h3 {margin:16px 0 6px; font-size:16px}
+#review .controls {margin:12px 0}
+#chronology {margin:0; padding:0; list-style:none; max-height:220px; overflow:auto}
+#chronology li {display:flex; gap:4px 16px; flex-wrap:wrap; font-size:14px; padding:3px 0}
+#receiptReview:not(:empty) {padding:15px; border-radius:8px; background:white; border:1px solid #b7dfd5; font-size:14px}
+#receiptReview p:last-child {margin-bottom:0}
+#receiptReview .observation {border-color:#92c9bf}
+#receiptReview small {display:block; font-size:13px; color:var(--muted); margin:3px 0}
 #saved {border-top:1px solid var(--line); padding-top:22px; margin-top:28px}
 #records {list-style:none; padding:0; margin:12px 0}
 #records li {padding:12px 0; border-bottom:1px solid var(--line)}

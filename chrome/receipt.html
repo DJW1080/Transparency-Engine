@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Transparency Engine · Activity receipt</title>
   <link rel="stylesheet" href="receipt.css">
+  <script defer src="target.js"></script>
   <script defer src="policy.js"></script>
   <script defer src="identify.js"></script>
   <script defer src="receipts.js"></script>
@@ -40,7 +41,7 @@
 
     <section id="activity">
       <h2>Recorded activity</h2>
-      <p>A Chrome failure alone cannot establish its cause. A requesting context can identify a host without identifying the script.</p>
+      <p>A failed request alone cannot establish its cause. A requesting context can identify a host without identifying the script.</p>
       <p id="signals" hidden>Pages can imitate or hide canvas reads. A read cannot establish fingerprinting or an upload.</p>
       <table aria-label="Activity in recorded order">
         <thead><tr><th>Time (UTC)</th><th>Host and context</th><th>Observation</th><th>Outcome</th></tr></thead>

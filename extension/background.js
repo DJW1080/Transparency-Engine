@@ -4,6 +4,10 @@
   "use strict";
   const urls = ["http://*/*", "https://*/*"];
   const pages = new Map();
+  // Separate from the bounded timeline so clearing or evicting a page can
+  // never silently remove protection. Only session storage survives suspension.
+  const tabBlocks = new Map();
+  const editing = new Set();
   let mode = "standard", rules = [], storageWarning = false;
   const ready = Promise.all([browser.storage.local.get(["mode", "rules"]), browser.storage.session.get(null)])
     .then(([local, session]) => {
@@ -11,6 +15,7 @@
       if (Array.isArray(local.rules)) rules = local.rules;
       for (const [key, value] of Object.entries(session)) {
         if (key.startsWith("page:")) pages.set(Number(key.slice(5)), value);
+        if (key.startsWith("blocks:")) tabBlocks.set(Number(key.slice(7)), value);
       }
     });
 
@@ -78,7 +83,7 @@
       if (!p) return {};
     }
     const rule = rules.find(r => r.site === p.site && r.host === host)?.rule;
-    const event = Engine.begin(p, details, mode, rule);
+    const event = Engine.begin(p, details, mode, rule, tabBlocks.get(tabId));
     changed(tabId);
     return { cancel: event.action === "block" };
   }
@@ -95,7 +100,12 @@
       });
     }, { urls });
   }
-  browser.tabs.onRemoved.addListener(id => ready.then(() => forget(id)));
+  browser.tabs.onRemoved.addListener(id => ready.then(() => {
+    forget(id);
+    tabBlocks.delete(id);
+    editing.delete(id);
+    browser.storage.session.remove("blocks:" + id).catch(() => { storageWarning = true; });
+  }));
   browser.tabs.onUpdated.addListener((id, change) => {
     if (change.url && !Policy.host(change.url)) ready.then(() => {
       forget(id);
@@ -121,15 +131,46 @@
     for (const id of pages.keys()) changed(id);
     return browser.storage.local.set({ mode, rules });
   }
+
+  async function saveBlocks(tabId, blocks) {
+    if (editing.has(tabId)) throw new Error("A tab block is changing. Reopen the shield and try again.");
+    editing.add(tabId);
+    const key = "blocks:" + tabId;
+    try {
+      if (blocks.length) await browser.storage.session.set({ [key]: blocks });
+      else await browser.storage.session.remove(key);
+      // Keep the old protection until the change succeeds. A closed tab
+      // must never regain a rule when the write completes.
+      if (editing.has(tabId)) {
+        if (blocks.length) tabBlocks.set(tabId, blocks);
+        else tabBlocks.delete(tabId);
+        changed(tabId);
+      }
+    } catch {
+      throw new Error("Could not save the tab blocks. Reopen the shield to check them.");
+    } finally {
+      editing.delete(tabId);
+    }
+  }
   async function command(msg) {
     await ready;
     const { tabId, type } = msg;
+    if (type === "blockMatch" && !await browser.permissions.contains({ origins: urls })) {
+      throw new Error("Tab blocking needs website access. Check permissions and reload.");
+    }
     const p = await forTab(tabId);
+    const blocks = tabBlocks.get(tabId) || [];
+    if (type === "removeBlock") {
+      const remaining = blocks.filter(b => !Policy.matchesBlock(b, msg.block?.site, msg.block));
+      if (remaining.length === blocks.length) throw new Error("The tab blocks changed. Reopen the shield.");
+      return saveBlocks(tabId, remaining);
+    }
     if (type === "state") {
       const access = await browser.permissions.contains({ origins: urls });
       const current = p ? Engine.snapshot(p, mode) : { mode, site: "", events: [] };
+      for (const e of current.events) e.canBlock = access && Boolean(Policy.blockScope(current.site, e));
       return {
-        ...current, access, storageWarning, pageId: p?.pageId,
+        ...current, access, storageWarning, pageId: p?.pageId, blocks,
         grant: p?.grant?.expires > Date.now() ? p.grant : null,
         rules: rules.filter(r => r.site === current.site), ruleCount: rules.length
       };
@@ -168,8 +209,20 @@
       }
       return saveSettings();
     }
-    if (type === "once") Engine.permit(p, msg.eventId);
-    else if (type === "revoke") p.grant = null;
+    if (type === "blockMatch" || type === "once") {
+      const event = p.events.find(e => e.id === msg.eventId);
+      if (blocks.some(b => Policy.matchesBlock(b, p.site, event))) {
+        throw new Error("This request already has a tab block.");
+      }
+      if (type === "blockMatch") {
+        const block = Policy.blockScope(p.site, event);
+        if (!block || p.pageId !== msg.pageId) throw new Error("Select a current resource request.");
+        await saveBlocks(tabId, [...blocks, block]);
+        if (p.grant && Policy.matchesBlock(block, p.site, { ...p.grant, method: "GET" })) p.grant = null;
+        return;
+      }
+      Engine.permit(p, msg.eventId);
+    } else if (type === "revoke") p.grant = null;
     else if (type === "clear") {
       p.events = [];
       p.partial = true;

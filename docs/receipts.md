@@ -1,8 +1,16 @@
 # Checking a saved receipt
 
+## Local history
+
+In 0.6.0 select **Inspect** on the current page, choose a retention period and **Save to history**. Saved snapshots stay in this profile and are readable by anyone using it. Use **Settings → Open local history** to review or delete them. The list holds 30 signed snapshots. Expiry runs while history is open or on the next access. Imported and previously saved files are view-only. See [history limits](stage-6.md#3-keep-only-the-evidence-you-choose).
+
+Each signature covers an individual snapshot. A local sequence number, retention setting or gap between saves has no independent signature. The new trace-only send flag, URL classifications and audio reads stay out of the receipt. A Firefox decision marked **tab block** records a tab-specific policy choice. Chrome and Edge still cannot assign a particular failure to a rule.
+
 ## Investigate the destinations
 
-In either extension from 0.3.0 onwards, open the shield and select **Inspect** to view the current page as a signed snapshot. For a saved file use Settings, or open [the request inspector](../extension/inspector.html) in a browser from a local copy of this repository. Choose **Open signed JSON** and select an original Firefox or Chrome receipt. The inspector checks the signature against the included key before displaying the file. Use the verifier below for comparison with separately saved references. The inspector cannot verify a printout or import a PDF.
+Open the shield and select **Inspect** to view the current page as a signed snapshot. For a saved file use Settings, or open [the request inspector](../extension/inspector.html) in a browser from a local copy of this repository. Choose **Open signed JSON** and select an original Firefox, Chrome or Microsoft Edge receipt. The inspector checks the signature against the included key before displaying the file. Use the verifier below for comparison with separately saved references. The inspector cannot verify a printout or import a PDF.
+
+The signed browser label identifies the build that created the receipt. The Edge build records **Microsoft Edge** and policy `edge-1`. The Chrome build records **Chrome** and policy `chrome-1`. The two builds share the same rules. Installing a ZIP in a different browser will still show the package label.
 
 Select a browser outcome, filter for completed POSTs or search by provider. Expand a destination to see the original row numbers, request types, any recorded decisions, status codes and the evidence behind the label. Signal entries stay separate. Opening a reference link visits an external site. Analysis itself runs locally without uploading the receipt.
 
@@ -10,7 +18,7 @@ The [service descriptions](../extension/identify.js) match exact hostnames, with
 
 ## Live traces and saved evidence
 
-In 0.4.0, [Trace](tracing.md) is a temporary investigation view. It never adds field access, suspected script hosts, call stacks, lab markers or alias notes to the signed record. The ordinary activity timeline still includes its own browser request metadata and batched canvas counts, including during a watch. Stopping the watch clears its separate rows. Use the shield’s **Clear** to discard the ordinary timeline too. A receipt cannot reconstruct a past field read or confirm which value a request used.
+Since 0.4.0, [Trace](tracing.md) has been a temporary investigation view. It never adds field access, suspected script hosts, call stacks, [comparison markers and counts](stage-5.md), lab markers or alias notes to the signed record. The ordinary activity timeline still includes its own browser request metadata and batched canvas counts, including during a watch. Stopping the watch clears its separate rows. Use the shield’s **Clear** to discard the ordinary timeline too. A receipt cannot reconstruct a past field read or confirm which value a request used.
 
 ## What the entries establish
 
@@ -45,6 +53,8 @@ A **Known host** entry carries less evidence than an **Endpoint match**. For exa
 | Code | Documented use |
 | --- | --- |
 | `ga4-collect` | [Google Analytics event collection](https://developers.google.com/analytics/devguides/collection/ga4/troubleshoot) |
+| `plausible-event` | [Plausible Events API](https://plausible.io/docs/events-api) on the documented POST route |
+| `cloudflare-beacon` | [Cloudflare Web Analytics script](https://developers.cloudflare.com/web-analytics/faq/) on the documented GET route |
 | `gtm-loader` | [Google Tag Manager container](https://developers.google.com/tag-platform/security/guides/csp) |
 | `google-tag` | [Google tag library](https://developers.google.com/tag-platform/tag-manager/gateway/setup-guide?setup=manual) |
 | `reddit-pixel` | [Reddit Pixel library](https://business.reddithelp.com/articles/Knowledge/manual-conversion-events-with-the-reddit-pixel) |

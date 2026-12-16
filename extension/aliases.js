@@ -10,15 +10,85 @@
   const displayDate = value => new Date(value + "T12:00:00").toLocaleDateString("en-AU",
     { year: "numeric", month: "short", day: "numeric" });
 
-  let matched, pending, busy = false;
+  let matched, pending, busy = false, refreshPending = false, lookup = 0, review = 0;
   const changes = new BroadcastChannel("transparency-engine-alias-change");
 
+  function forgetReceipt() {
+    review++;
+    $("aliasReceipt").value = "";
+    $("receiptReview").replaceChildren();
+    $("forgetReceipt").hidden = true;
+  }
+
   function clearMatch() {
+    lookup++;
+    forgetReceipt();
     matched = null;
     $("match").textContent = "";
+    $("chronology").replaceChildren();
     $("result").hidden = true;
     $("note").reset();
   }
+
+  function showMatch(match) {
+    matched = match;
+    $("match").textContent = "Saved for " + match.site + " on " + displayDate(match.saved);
+    $("date").max = $("date").value = AliasBook.today();
+    $("review").hidden = !match.senders.length;
+    for (const { sender, first, last, count } of match.senders) {
+      const item = element("li");
+      const dates = count === 1 ? "1 note · " + displayDate(first) :
+        count + " notes · " + displayDate(first) + " to " + displayDate(last);
+      item.append(element("strong", sender), element("span", dates +
+        (first < match.saved ? " · First note predates this saved mapping" : "")));
+      $("chronology").append(item);
+    }
+    $("result").hidden = false;
+    $("match").focus();
+    $("result").scrollIntoView({ block: "nearest" });
+  }
+
+  function showComparison({ matches, gaps }) {
+    const panel = $("receiptReview");
+    const total = matches.length === 1 ? "1 exact sender match" : matches.length + " exact sender matches";
+    panel.replaceChildren(element("strong", "Signature verified · " + total + " by hostname"),
+      element("p", "The signature matches the key in the file. Compare its fingerprint with a trusted copy to check the origin."));
+    if (gaps) panel.append(element("p", "The receipt reports gaps in coverage."));
+    for (const { sender, noteDate, firstRequest, rows, outcomes } of matches) {
+      const item = element("div");
+      item.className = "observation";
+      const date = new Date(firstRequest).toLocaleDateString("en-AU", {year:"numeric", month:"short", day:"numeric"});
+      const counts = Object.entries(outcomes).map(([name, n]) => n + " " + name).join(" · ");
+      item.append(element("strong", sender),
+        element("small", "Earliest request in file " + date + " · First sender note " + displayDate(noteDate)),
+        element("small", counts + " · Receipt " + (rows.length === 1 ? "row " : "rows ") + rows.join(", ")));
+      panel.append(item);
+    }
+    panel.append(element("p", matches.length
+      ? "Dates use local time. The same hostname and even a completed request cannot establish delivery of the alias, the sender’s identity or your consent."
+      : "No exact overlap here. Mail services can use other hosts, and a receipt covers only part of a visit."));
+  }
+
+  $("dismiss").onclick = () => { clearMatch(); $("recipient").focus(); };
+  $("forgetReceipt").onclick = () => { forgetReceipt(); $("compareReceipt").focus(); };
+  $("compareReceipt").onclick = () => $("aliasReceipt").click();
+  $("aliasReceipt").onchange = async () => {
+    const file = $("aliasReceipt").files[0];
+    if (!file) return;
+    forgetReceipt();
+    if (!matched?.senders.length) return;
+    // A slow verification must never resurrect a closed or replaced review.
+    const current = review;
+    $("forgetReceipt").hidden = false;
+    $("receiptReview").textContent = "Checking file on this device…";
+    try {
+      const result = await AliasBook.compareReceipt(matched, file);
+      if (current === review) showComparison(result);
+    } catch (error) {
+      if (current === review) $("receiptReview").textContent = error instanceof AliasBook.BookError ?
+        error.message : "Could not check this receipt. Recheck the alias and try again.";
+    }
+  };
 
   async function run(action) {
     if (busy) return;
@@ -34,6 +104,10 @@
       $("notice").scrollIntoView({ block: "nearest" });
     } finally {
       busy = false;
+      if (refreshPending) {
+        refreshPending = false;
+        run(refresh);
+      }
     }
   }
 
@@ -76,14 +150,17 @@
       });
       $("records").append(item);
     }
+    return version;
   }
 
-  async function updated(message) {
+  async function updated(message, next) {
     clearMatch();
+    const current = lookup;
     changes.postMessage("changed");
-    await refresh();
+    const version = await refresh();
     $("status").textContent = message;
     $("status").scrollIntoView({ block: "nearest" });
+    if (next && lookup === current && next.version === version) showMatch(next);
   }
 
   $("register").onsubmit = event => {
@@ -103,19 +180,17 @@
     event.preventDefault();
     run(async () => {
       clearMatch();
+      const current = lookup;
       const checking = AliasBook.check($("recipient").value);
       $("recipient").value = "";
-      matched = await checking;
-      if (!matched) {
+      const match = await checking;
+      if (lookup !== current) return;
+      if (!match) {
         $("status").textContent = "No match in this profile. Check the exact spelling and capitalisation.";
         $("status").scrollIntoView({ block: "nearest" });
         return;
       }
-      $("match").textContent = "Saved for " + matched.site + " on " + displayDate(matched.saved);
-      $("date").max = $("date").value = AliasBook.today();
-      $("result").hidden = false;
-      $("match").focus();
-      $("result").scrollIntoView({ block: "nearest" });
+      showMatch(match);
     });
   };
 
@@ -123,8 +198,9 @@
     event.preventDefault();
     if (!matched) return;
     run(async () => {
-      await AliasBook.addNote(matched, $("sender").value, $("date").value);
-      await updated("Note saved for " + matched.site + ".");
+      const previous = matched;
+      const next = await AliasBook.addNote(previous, $("sender").value, $("date").value);
+      await updated("Note saved for " + previous.site + ".", matched === previous ? next : null);
     });
   };
 
@@ -149,10 +225,12 @@
     $("back").onclick = () => history.back();
   }
 
-  changes.onmessage = () => run(async () => {
+  // Another tab may delete the mapping while the recipient check is running.
+  changes.onmessage = () => {
     clearMatch();
-    await refresh();
-  });
+    if (busy) refreshPending = true;
+    else run(refresh);
+  };
   addEventListener("pagehide", () => {
     $("register").reset();
     $("lookup").reset();

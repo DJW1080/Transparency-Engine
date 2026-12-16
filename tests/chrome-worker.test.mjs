@@ -59,6 +59,7 @@ function createWorker(options = {}) {
     permissions: { contains: async () => !options.denied, onRemoved: event(), onAdded: event() }
   };
   const context = vm.createContext({
+    BuildTarget: options.target || {browser:"Chrome", policyVersion:"chrome-1"},
     chrome, setTimeout, clearTimeout, crypto, importScripts() {}, Policy, RequestInspector, ChromeRules, ChromeEngine,
     Receipts: { create: snapshot => ({ snapshot }) }
   });
@@ -84,6 +85,15 @@ function createWorker(options = {}) {
   chrome.webRequest.onErrorOccurred.fire({ ...image, error: "unrelated failure" });
   return { chrome, dnr, state, change, stored };
 }
+
+test("the Chromium worker identifies the selected build and policy on a receipt", async () => {
+  for (const [browser, policyVersion] of [["Chrome", "chrome-1"], ["Microsoft Edge", "edge-1"]]) {
+    const { change } = createWorker({target:{browser, policyVersion}});
+    const { snapshot } = (await change("receipt")).value;
+    assert.equal(snapshot.browser, browser);
+    assert.equal(snapshot.policyVersion, policyVersion);
+  }
+});
 
 test("Chrome worker rejects page control messages and stale grants", async () => {
   const options = {};
@@ -165,4 +175,53 @@ test("rule feedback stays separate from observed events, including when unavaila
   assert.deepEqual({ ...counts }, { standard: 1, strict: 2, allow: 1 });
   assert.equal((await state()).events[1].outcome, "failed");
   assert.equal((await change("receipt")).value.snapshot.events.length, 2);
+});
+
+test("a matching tab block revokes a grant and remains through mode changes and clearing", async () => {
+  const { state, change, dnr, chrome } = createWorker();
+  assert((await change("allow")).ok);
+  assert(!(await change("blockMatch", {pageId:"stale"})).ok);
+  assert(!(await change("blockMatch", {eventId:1})).ok);
+  assert((await change("blockMatch")).ok);
+  const current = await state();
+  assert.equal(current.grant, null);
+  assert.equal(current.events[1].canAllow, false);
+  assert(!(await change("allow")).ok);
+  assert(!(await change("blockMatch")).ok);
+  assert.deepEqual(structuredClone(current.blocks), [{ site:"shop.test", host:"media.test", type:"image", method:"GET" }]);
+  assert.doesNotMatch(JSON.stringify((await change("receipt")).value), /blocks|canBlock|canAllow|secret/);
+  const [block] = await dnr.getSessionRules();
+  assert.equal(block.action.type, "block");
+  dnr.getMatchedRules = async () => ({rulesMatchedInfo:[{rule:{rulesetId:"_session",ruleId:block.id}}]});
+  const counts = (await change("matches")).value;
+  assert.equal(counts.block, 1);
+  assert.equal(counts.allow, 0);
+  assert((await change("revoke")).ok);
+  assert((await change("clear")).ok);
+  assert((await change("mode", {mode:"standard"})).ok);
+  assert.equal((await state()).blocks.length, 1);
+  chrome.tabs.onRemoved.fire(tab.id);
+  assert.equal((await state()).blocks.length, 0);
+});
+
+test("Chrome isolates session blocks from unrelated exceptions and rejected edits", async () => {
+  const options = {stale:true};
+  const { state, change, chrome } = createWorker(options);
+  assert(!(await change("blockMatch")).ok);
+  options.stale = false;
+  assert((await change("allow")).ok);
+  chrome.webRequest.onBeforeRequest.fire({ tabId:tab.id, url:"https://media.test/form", method:"POST",
+    documentId:script.documentId, type:"xmlhttprequest", frameId:0, requestId:"3" });
+  assert((await change("blockMatch", {eventId:3})).ok);
+  assert.equal((await state()).grant.host, "media.test");
+  const [block] = (await state()).blocks;
+  assert.equal(block.method, "POST");
+  assert(!(await change("removeBlock", {block:{...block,method:"GET"}})).ok);
+  options.rejectSession = true;
+  assert(!(await change("removeBlock", {block})).ok);
+  assert.equal((await state()).blocks.length, 1);
+  options.rejectSession = false;
+  assert((await change("removeBlock", {block})).ok);
+  assert.equal((await state()).blocks.length, 0);
+  assert.equal((await state()).grant.host, "media.test");
 });

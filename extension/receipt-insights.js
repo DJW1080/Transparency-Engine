@@ -1,4 +1,4 @@
-// Both browsers print the same verified snapshot format. Only the browser-specific
+// All browsers print the same verified snapshot format. Only the browser-specific
 // entry point describes decisions. The local service directory never determines one.
 (() => {
   "use strict";
@@ -33,7 +33,7 @@
       requests.length + (requests.length === 1 ? " request" : " requests"),
       hosts.size + (hosts.size === 1 ? " host" : " hosts"),
       ...[...counts].map(([key, count]) => count + " " + key),
-      !counts.has("failed") && browserName === "Chrome" && "0 failed",
+      !counts.has("failed") && browserName !== "Firefox" && "0 failed",
       signals + (signals === 1 ? " canvas read" : " canvas reads")
     ].filter(Boolean).join(" · ");
     $("signals").hidden = !signals;

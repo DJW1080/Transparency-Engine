@@ -1,4 +1,4 @@
-"""Build deterministic extension ZIPs. Chrome also needs Node for its rule list."""
+"""Build deterministic extension ZIPs. Chrome and Edge share a Node-generated rule list."""
 import argparse
 import hashlib
 import json
@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FIREFOX = ROOT / "extension"
 CHROME = ROOT / "chrome"
 OUTPUT = ROOT / "output"
+CHROMIUM = {"chrome": "Chrome", "edge": "Microsoft Edge"}
 
 
 def source(path):
@@ -19,10 +20,10 @@ def source(path):
     return path.read_bytes()
 
 
-def chrome_files():
+def chromium_files(browser):
     # Explicit inputs prevent test files or an old build entering the package.
     shared = ("policy.js", "canvas.js", "receipts.js", "shield.svg", "identify.js",
-              "inspector.html", "inspector.css", "inspector.js", "receipt-insights.js",
+              "inspector.html", "inspector.css", "inspector.js", "history.js", "receipt-insights.js",
               "popup-insights.js", "popup-insights.css",
               "trace.html", "trace.css", "trace.js", "trace-bridge.js", "trace-page.js", "trace-log.js",
               "aliases.html", "aliases.css", "aliases.js", "alias-store.js",
@@ -38,6 +39,15 @@ def chrome_files():
     for name in ("receipt.html", "receipt.css"):
         files[name] = source((CHROME if (CHROME / name).exists() else FIREFOX) / name)
 
+    # Use the package target for signed and printed receipts. Keep the two
+    # builds on one manifest, permission set, worker and set of policy files.
+    label = CHROMIUM[browser]
+    target = {"browser": label, "policyVersion": f"{browser}-1"}
+    files["target.js"] = f"globalThis.BuildTarget = Object.freeze({json.dumps(target)});\n".encode()
+    manifest = json.loads(files["manifest.json"])
+    manifest["description"] = manifest["description"].replace("Chrome", label)
+    files["manifest.json"] = (json.dumps(manifest, indent=2) + "\n").encode()
+
     rules = subprocess.check_output(["node", str(ROOT / "tools" / "chrome-rules.mjs")])
     if not json.loads(rules):
         raise SystemExit("The Standard rule list is empty")
@@ -45,19 +55,19 @@ def chrome_files():
     return files
 
 
-def stage_chrome(files, work):
+def stage_unpacked(browser, files, work):
     """Replace the unpacked build without merging in unrelated files."""
-    new = work / "chrome"
+    new = work / browser
     new.mkdir()
     for name, data in files.items():
         (new / name).write_bytes(data)
-    target = OUTPUT / "chrome"
+    target = OUTPUT / browser
     if target.is_symlink() or (target.exists() and not target.is_dir()):
         raise SystemExit(f"Expected a local build directory: {target}")
     if target.exists():
         previous = work / "previous"
         if any(p.name not in files or p.is_symlink() or not p.is_file() for p in target.iterdir()):
-            previous = Path(mkdtemp(dir=OUTPUT, prefix=".previous-chrome-")) / "chrome"
+            previous = Path(mkdtemp(dir=OUTPUT, prefix=f".previous-{browser}-")) / browser
             print(f"Preserving the previous build with extra files at {previous}")
         target.rename(previous)
         try:
@@ -70,16 +80,16 @@ def stage_chrome(files, work):
     print("Load unpacked:", target)
 
 
-def package(chrome=False):
-    browser = "chrome" if chrome else "firefox"
-    if chrome:
-        files = chrome_files()
+def package(browser="firefox"):
+    if browser in CHROMIUM:
+        files = chromium_files(browser)
     else:
         files = {p.name: source(p) for p in FIREFOX.iterdir()
                  if p.suffix in {".html", ".js", ".css", ".svg", ".json"}}
     manifest = json.loads(files["manifest.json"])
     required = {manifest["action"]["default_popup"], *manifest["icons"].values()}
-    if chrome:
+    if browser in CHROMIUM:
+        required.add("target.js")
         required.add(manifest["background"]["service_worker"])
         required.update(manifest["action"]["default_icon"].values())
         required.update(r["path"] for r in manifest["declarative_net_request"]["rule_resources"])
@@ -106,8 +116,8 @@ def package(chrome=False):
         with ZipFile(bundle) as archive:
             if archive.testzip() or any(archive.read(name) != data for name, data in files.items()):
                 raise SystemExit("Package verification failed")
-        if chrome:
-            stage_chrome(files, work)
+        if browser in CHROMIUM:
+            stage_unpacked(browser, files, work)
         bundle.replace(target)
     print(target)
     print("SHA-256", hashlib.sha256(target.read_bytes()).hexdigest())
@@ -115,5 +125,9 @@ def package(chrome=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--chrome", action="store_true", help="Build Chrome instead of Firefox")
-    package(parser.parse_args().chrome)
+    targets = parser.add_mutually_exclusive_group()
+    for name, label in CHROMIUM.items():
+        targets.add_argument("--" + name, dest="browser", action="store_const", const=name,
+                             help=f"Build {label} instead of Firefox")
+    parser.set_defaults(browser="firefox")
+    package(parser.parse_args().browser)

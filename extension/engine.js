@@ -35,7 +35,7 @@
     p.grant = { host: event.host, type: event.type, expires: Date.now() + lifetime };
   }
 
-  function begin(p, request, mode, rule) {
+  function begin(p, request, mode, rule, blocks = []) {
     const host = Policy.host(request.url);
     const main = request.type === "main_frame";
     const thirdParty = !main && (request.thirdParty ?? host !== p.site);
@@ -43,7 +43,9 @@
     const once = Boolean(grant && grant.expires > Date.now() && grant.host === host &&
       request.type === grant.type && request.method === "GET" && !main);
     if (once || main || grant?.expires <= Date.now()) p.grant = null;
-    const decision = Policy.decide({ host, thirdParty, mode, rule: main ? null : rule, once });
+    const tabBlock = !main && blocks.some(b => Policy.matchesBlock(b, p.site,
+      {host, type:request.type, method:request.method}));
+    const decision = Policy.decide({ host, thirdParty, mode, rule: main ? null : rule, once, tabBlock });
     return append(p, {
       kind: "request", host, thirdParty, method: ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "CONNECT", "TRACE"].includes(request.method) ? request.method : "OTHER", type: request.type,
       ...RequestInspector.capture(p, request, host, "Firefox"),

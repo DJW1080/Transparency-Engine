@@ -2,16 +2,22 @@
 const { chromium } = require("playwright");
 
 async function run() {
-  const [profile, extension, site] = process.argv.slice(2);
+  const [profile, extension, site, name] = process.argv.slice(2);
+  const edge = name === "edge";
   const context = await chromium.launchPersistentContext(profile, {
-    channel: "chromium", executablePath: process.env.CHROMIUM, headless: true,
+    channel: edge ? "msedge" : "chromium",
+    executablePath: edge ? process.env.MSEDGE : process.env.CHROMIUM, headless: true,
     args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension,
       "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1", "--no-proxy-server"]
   });
   try {
     context.setDefaultTimeout(10000);
-    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    const predicate = w => w.url().endsWith("/observer.js");
+    const worker = context.serviceWorkers().find(predicate) ?? await context.waitForEvent("serviceworker", { predicate });
     const page = await context.newPage();
+    if (edge && !await page.evaluate(() => navigator.userAgent.includes("Edg/"))) {
+      throw new Error("Expected Microsoft Edge");
+    }
     const popup = new URL("popup.html", worker.url()).href;
     async function read(url, selector) {
       await page.goto(url);

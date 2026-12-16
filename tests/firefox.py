@@ -35,6 +35,10 @@ def wait_for(fn, description, timeout=10):
     raise AssertionError(f"Timed out waiting for {description}")
 
 
+class StaleElementError(RuntimeError):
+    """Marionette could not act on a node that has been replaced."""
+
+
 class Driver:
     """Minimal client for the local Firefox Marionette driver, protocol v3."""
 
@@ -61,7 +65,8 @@ class Driver:
         kind, seq, error, reply = self._read()
         assert (kind, seq) == (1, self.seq)
         if error:
-            raise RuntimeError(f"{method}: {error['message']}\n{error.get('stacktrace', '')}")
+            exception = StaleElementError if error.get("error") == "stale element reference" else RuntimeError
+            raise exception(f"{method}: {error['message']}\n{error.get('stacktrace', '')}")
         return reply
 
     def js(self, script, *args):
@@ -89,7 +94,7 @@ class Driver:
         if not destination:
             return
         destination.mkdir(parents=True, exist_ok=True)
-        full = name in ("receipt", "inspector", "trace", "aliases", "lab")
+        full = name in ("receipt", "inspector", "trace", "comparison", "aliases", "lab", "evidence")
         scope = {"full": True} if full else {"id": self.element("body")}
         png = self.call("WebDriver:TakeScreenshot", **scope)["value"]
         (destination / f"firefox-{name}.png").write_bytes(base64.b64decode(png))
@@ -219,7 +224,7 @@ def check_receipt(ff, directory, screenshots):
         ff.click("#back")
         ff.click("#settings")
         ff.call("WebDriver:ElementSendKeys", id=ff.element("#verify"), text=str(saved))
-        wait_for(lambda: ff.js("return document.querySelector('h2').textContent === arguments[0]",
+        wait_for(lambda: ff.js("return document.querySelector('#content h2').textContent === arguments[0]",
                                expected), expected)
 
     # Compare the saved file against the values displayed before download.
@@ -229,6 +234,7 @@ def check_receipt(ff, directory, screenshots):
     check_in_settings("Valid receipt signature")
     ff.screenshot(screenshots, "verified")
     popup = open_panel(ff, "#inspectSaved", "inspector.html", "#report #groups .card")
+    assert not ff.js("return document.querySelector('#saveHistory')?.getClientRects().length")
     assert ff.js("return document.querySelectorAll('tbody tr').length") == sum(
         e["kind"] == "request" for e in snapshot["events"])
     assert not ff.js("""return browser.storage.session.get(null).then(
@@ -262,6 +268,18 @@ def check_inspector(ff, screenshots):
         assert "HTTP " + status in row and "localhost" in row and f"Step {index + 1}" in row, row
     assert MARKER not in ff.js("return document.querySelector('#report').innerText")
     ff.screenshot(screenshots, "inspector")
+    assert ff.js("return document.querySelector('#saveHistory')?.getClientRects().length"), "No history option"
+    ff.click("#saveHistory")
+    ff.click("#historyList .openHistory")
+    wait_for(lambda: ff.js("return document.querySelector('#origin').textContent.includes('Local history')"),
+             "stored snapshot reopened read only")
+    assert ff.js("return document.querySelector('#site').textContent") == "localhost"
+    if ff.js("return document.querySelector('#historyPanel').hidden"):
+        ff.click("#showHistory")
+    ff.click("#historyList .removeHistory")
+    ff.click("#confirmDelete")
+    wait_for(lambda: ff.js("return document.querySelector('#historyCount').innerText.includes('No saved snapshots')"),
+             "history deleted")
     ff.call("WebDriver:CloseWindow")
     ff.switch(popup)
 
@@ -297,6 +315,8 @@ def check_trace_tools(ff, screenshots, check_separation):
              "local alias registration")
     assert not ff.js("return document.querySelector('#alias').value")
     ff.navigate(ff.popup_url.replace("popup.html", "aliases.html"))
+    wait_for(lambda: ff.js("return document.querySelector('#records').textContent.includes('shop.test')"),
+             "saved alias restored after reload")
     enter("#recipient", alias)
     ff.click("#check")
     wait_for(lambda: ff.js("return document.querySelector('#match').textContent.includes('shop.test')"),
@@ -306,6 +326,16 @@ def check_trace_tools(ff, screenshots, check_separation):
     ff.click("#addNote")
     wait_for(lambda: ff.js("return document.querySelector('#records').textContent.includes('mailer.test')"),
              "manual sender observation")
+    wait_for(lambda: ff.js("return document.querySelector('#chronology').innerText.includes('mailer.test')"),
+             "sender chronology")
+    sample = ff.js("""return Receipts.create({site:'shop.test',events:[{kind:'request',
+                   host:'mailer.test',method:'GET',type:'image',time:new Date().toISOString(),outcome:'completed'}]})""")
+    with tempfile.TemporaryDirectory(prefix="te-compare-") as temp:
+        source = Path(temp) / "signed.json"
+        source.write_text(json.dumps(sample), "utf-8")
+        enter("#aliasReceipt", str(source))
+        wait_for(lambda: ff.js("return document.querySelector('#receiptReview').textContent.includes('1 exact sender match')"),
+                 "signed receipt and manual sender overlap")
     assert alias not in ff.js("return document.body.textContent")
     ff.screenshot(screenshots, "aliases")
     check_separation()
@@ -322,14 +352,22 @@ def check_trace(ff, page, tab_id, command, screenshots):
     popup = open_panel(ff, "#trace", "trace.html", "#start")
     trace = ff.call("WebDriver:GetWindowHandle")["value"]
     assert ff.js("return !document.querySelector('#email').checked && document.querySelector('#canvas').checked")
+    assert ff.js("return !document.querySelector('#query').checked && !document.querySelector('#audio').checked")
+    ff.click("#audio")
+    ff.click("#query")
     ff.click("#email")
     ff.click("#start")
     wait_for(lambda: ff.js("return document.querySelector('#stop').getClientRects().length"), "active trace")
     ff.switch(page)
     email = ff.js("return document.querySelector('#demoEmail').getAttribute('value')")
     assert email and email.endswith(".invalid")
-    ff.click("#testEmail")
     ff.click("#read")
+    ff.switch(trace)
+    wait_for(lambda: ff.js("return !!document.querySelector('#events button.read')"), "baseline canvas read")
+    assert ff.js("return !!document.querySelector('#mark')?.getClientRects().length"), "Missing comparison marker"
+    ff.click("#mark")
+    ff.switch(page)
+    ff.click("#testEmail")
     ff.switch(trace)
     wait_for(lambda: ff.js("""
         const has = (kind, text) => [...document.querySelectorAll('#events button.' + kind)]
@@ -343,6 +381,44 @@ def check_trace(ff, page, tab_id, command, screenshots):
     assert "Request contents unknown" in visible and "Possible script host · localhost" in visible
     ff.screenshot(screenshots, "trace")
 
+    # Compare all browser requests even when the timeline only shows page reads.
+    ff.js("""
+        const filter = document.querySelector('#filter')
+        filter.value = 'read'
+        filter.dispatchEvent(new Event('change'))
+    """)
+    assert not ff.js("return !!document.querySelector('#events button.request')")
+    ff.click("#finish")
+    rows = ff.js("""
+        return [...document.querySelectorAll('#comparison tbody tr')].map(row =>
+            [...row.cells].map(cell => cell.innerText.trim()))
+    """)
+    assert len(rows) == 1 and "GET" in rows[0][0] and "localhost" in rows[0][0], rows
+    assert rows[0][1:] == ["0", "1"], rows
+    assert all(value not in str(rows) for value in (MARKER, email, "/hits", "http://"))
+    ff.click("#comparison tbody td button")
+    assert ff.js("return document.querySelector('#filter').value") == "all"
+    details = ff.js("return document.querySelector('#details').innerText")
+    assert "GET" in details and "localhost" in details and "Request contents unknown" in details
+    ff.screenshot(screenshots, "comparison")
+    assert "No single query value" in details
+    ff.switch(page)
+    ff.click("#readAudio")
+    ff.click("#sendExample")
+    wait_for(lambda: ff.js("return document.querySelector('#deliveryResult').textContent.includes('Receiver confirmed')"),
+             "positive receiver control")
+    ff.switch(trace)
+    wait_for(lambda: ff.js("""
+        const live = document.querySelector('#events').innerText
+        return live.includes('Audio read') && live.includes('Possible email in URL')
+    """), "opt-in audio and query signals")
+    ff.click("#events .request")
+    wait_for(lambda: ff.js("return document.querySelector('#details').innerText.includes('HTTP 200')"), "response")
+    details = ff.js("return document.querySelector('#details').innerText")
+    assert "prepared to send" in details and "query value looked like an email" in details and "2 retained" in details
+    assert all(value not in details for value in (email, "test.invalid", "/delivery"))
+    ff.screenshot(screenshots, "evidence")
+
     def check_separation():
         # Verify while both the trace and a saved alias are present.
         previous = ff.call("WebDriver:GetWindowHandle")["value"]
@@ -351,12 +427,15 @@ def check_trace(ff, page, tab_id, command, screenshots):
         check_identification(snapshot)
         assert all(e["kind"] in ("request", "canvas") for e in snapshot["events"])
         assert all(value not in json.dumps(snapshot) for value in
-                   (email, "/hits", "test-mask", "shop.test", "mailer.test", '"script":'))
+                   (email, "/hits", "test-mask", "shop.test", "mailer.test", '"script":', '"comparison":',
+                    "queryHint", "sendStage", "test.invalid", "/delivery", "getChannelData"))
         ff.switch(previous)
 
     check_trace_tools(ff, screenshots, check_separation)
     ff.click("#clear")
     assert not ff.js("return document.querySelector('#events').childElementCount")
+    assert not ff.js("return !!document.querySelector('#comparison tbody tr')")
+    assert ff.js("return !!document.querySelector('#mark').getClientRects().length")
     ff.switch(page)
     ff.click("#read")
     ff.switch(trace)
@@ -374,20 +453,25 @@ def check_trace(ff, page, tab_id, command, screenshots):
     trace = ff.call("WebDriver:GetWindowHandle")["value"]
     ff.click("#start")
     wait_for(lambda: ff.js("return document.querySelector('#stop').getClientRects().length"), "canvas-only trace")
+    ff.click("#mark")
     ff.switch(page)
     ff.click("#testEmail")
     ff.switch(trace)
     wait_for(lambda: ff.js("return !!document.querySelector('#events .call')"), "fetch under default watch")
     assert not ff.js("return document.querySelector('#events').textContent.includes('Email field read')")
+    wait_for(lambda: ff.js("return !!document.querySelector('#events .request')"), "request after marker")
+    ff.click("#finish")
+    assert ff.js("return !!document.querySelector('#comparison tbody tr')")
     ff.switch(page)
     ff.navigate(ff.js("return location.href"))
     ff.switch(trace)
     wait_for(lambda: ff.js("""
         return document.querySelector('#live').hidden && !document.querySelector('#events').childElementCount
     """), "watch erased after reloading the selected document")
+    assert not ff.js("return !!document.querySelector('#comparison tbody tr')")
     ff.call("WebDriver:CloseWindow")
     ff.switch(popup)
-    print("Opt-in reads, script call, browser request, clear, stop, navigation and receipt separation passed")
+    print("Opt-in reads, request comparison, clear, stop, navigation and receipt separation passed")
 
 
 def exercise(ff, server, directory, rounds, screenshots):
@@ -500,7 +584,12 @@ def exercise(ff, server, directory, rounds, screenshots):
     attempt(1, "site")
     ff.click("#rulesTab")
     ff.screenshot(screenshots, "rules")
-    ff.click("#remove-0")
+    try:
+        ff.click("#remove-0")
+    except StaleElementError:
+        # The last image outcome can refresh the rules list between lookup
+        # and click. Only retry a stale reference to this one saved rule.
+        ff.click("#remove-0")
     wait_for(lambda: not command()["rules"], "rule removal")
     attempt(0, "strict")
     print("Saved site rule applied and removed")
@@ -547,6 +636,26 @@ def exercise(ff, server, directory, rounds, screenshots):
             ff.switch(popup)
     print("Inspector and signed 307 → 200 chains verified with two cold and zero warm server hits")
     check_trace(ff, page, tab_id, command, screenshots)
+    ff.switch(popup)
+    ff.navigate(f"{ff.popup_url}?tabId={tab_id}")
+    event_id = attempt(1, "default")
+    ff.click(row + f'[data-id="{event_id}"]')
+    ff.click("#blockMatch")
+    ff.screenshot(screenshots, "block-confirm")
+    ff.click("#confirmBlockMatch")
+    wait_for(lambda: command()["blocks"], "tab block")
+    attempt(0, "tab")
+    ff.click("#export")
+    open_panel(ff, "#print", "receipt.html", "main:not([hidden])")
+    assert "Block · tab block" in ff.js("return document.querySelector('tbody').innerText")
+    ff.call("WebDriver:CloseWindow")
+    ff.switch(popup)
+    ff.click("#back")
+    ff.click("#tabBlocks")
+    ff.click("#removeBlock-0")
+    wait_for(lambda: not command()["blocks"], "remove tab block")
+    attempt(1, "default")
+    print("Verified opt-in URL and audio signals, history, alias review and tab block at the receiver.")
 
 
 def main():

@@ -34,9 +34,23 @@
     return null;
   }
 
+  // Derive a tab block from a retained observation, never arbitrary popup
+  // fields. OTHER can stand for multiple methods, so it is ineligible.
+  const blockMethods = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "CONNECT"]);
+  function blockScope(site, event) {
+    if (event?.kind !== "request" || event.type === "main_frame" || !blockMethods.has(event.method)) return null;
+    return { site, host: event.host, type: event.type, method: event.method };
+  }
+
+  function matchesBlock(block, site, event, subdomains = false) {
+    return block.host === event?.host && block.type === event.type && block.method === event.method &&
+      (site === block.site || (subdomains && site.endsWith("." + block.site)));
+  }
+
   // The caller resolves rules for this exact site and destination, and consumes
   // the matching one-use grant. Firefox supplies thirdParty, including for frames.
-  function decide({ host, thirdParty, mode, rule, once }) {
+  function decide({ host, thirdParty, mode, rule, once, tabBlock }) {
+    if (tabBlock) return { action: "block", reason: "tab" };
     if (once === true) return { action: "allow", reason: "once" };
     if (rule === "allow" || rule === "block") return { action: rule, reason: "site" };
     if (thirdParty === true) {
@@ -46,5 +60,5 @@
     return { action: "allow", reason: "default" };
   }
 
-  globalThis.Policy = Object.freeze({ host, classify, decide });
+  globalThis.Policy = Object.freeze({ host, classify, decide, blockScope, matchesBlock });
 })();

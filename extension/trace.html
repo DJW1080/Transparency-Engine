@@ -17,7 +17,8 @@
   <header>
     <div class="wrap line">
       <div class="brand"><img src="shield.svg" width="25" height="25" alt="">Transparency Engine <span>Trace my data</span></div>
-      <nav><a href="lab.html" target="_blank" rel="noopener">Flow lab ↗</a>
+      <nav><a href="inspector.html#history" target="_blank" rel="noopener">Local history ↗</a>
+        <a href="lab.html" target="_blank" rel="noopener">Flow lab ↗</a>
         <a href="aliases.html" target="_blank" rel="noopener">Check an alias ↗</a></nav>
     </div>
   </header>
@@ -34,14 +35,46 @@
         <fieldset>
           <legend>Which reads should the page report?</legend>
           <label><input id="canvas" type="checkbox" checked autocomplete="off"> Canvas images</label>
+          <label><input id="audio" type="checkbox" autocomplete="off"> Audio buffers</label>
           <label><input id="email" type="checkbox" autocomplete="off"> Email fields</label>
         </fieldset>
-        <p>Also shows calls to fetch, XHR and sendBeacon alongside browser requests. Only the main document of this tab is watched. Field values, pixels and message bodies stay out of the trace.</p>
+        <p>These options also show calls to fetch, XHR and sendBeacon. The trace skips field values, pixels and audio samples.</p>
+        <label class="queryOption"><input id="query" type="checkbox" autocomplete="off" aria-describedby="queryInfo">
+          Check request URLs for possible email addresses</label>
+        <p id="queryInfo">Checks query values locally and keeps only the result. It never compares them with a field or reads message bodies. You can use this check alone.</p>
+        <p class="subtle">Only the main document of this tab is watched. These settings control what the extension observes. They cannot stop a site from sending information.</p>
         <div class="controls"><button id="start">Start 5-minute trace</button>
           <span>Erased on stop, expiry, navigation or closing either tab.</span></div>
       </div>
     </section>
     <section id="live" hidden aria-labelledby="liveTitle">
+      <div id="compareBox" role="region" aria-labelledby="compareTitle">
+        <div class="line">
+          <div>
+            <h2 id="compareTitle">Compare requests</h2>
+            <p class="subtle" id="compareHint" role="status"></p>
+          </div>
+          <div class="controls">
+            <button id="mark">Mark &amp; go to tab</button>
+            <button id="finish" hidden>Compare requests</button>
+            <button id="resetComparison" hidden>Reset comparison</button>
+          </div>
+        </div>
+        <div id="comparison" hidden>
+          <div class="compareScroll">
+            <table aria-label="Browser requests by destination, method and resource type">
+              <thead>
+                <tr><th scope="col">Destination</th>
+                  <th scope="col">Before <small id="beforeTime"></small></th>
+                  <th scope="col">After <small id="afterTime"></small></th>
+                </tr>
+              </thead>
+              <tbody id="comparisonRows"></tbody>
+            </table>
+          </div>
+          <p class="subtle">Counts include failed attempts, cached responses and each redirect step. Other activity can coincide with your action.</p>
+        </div>
+      </div>
       <div class="line">
         <h2 id="liveTitle">Live observations</h2>
         <div class="controls">
@@ -59,12 +92,13 @@
               <option value="read">Reads</option>
               <option value="call">Script calls</option>
               <option value="request">Requests</option>
+              <option value="possibleEmail">Possible emails in URLs</option>
             </select>
           </div>
           <p id="none">No events yet. Return to the watched page and interact with it.</p>
           <div id="events" role="group" aria-label="Trace timeline"></div>
         </div>
-        <aside id="details" aria-label="Selected observation"></aside>
+        <aside id="details" tabindex="-1" aria-label="Selected observation"></aside>
       </div>
     </section>
     <section id="more" aria-labelledby="moreTitle">

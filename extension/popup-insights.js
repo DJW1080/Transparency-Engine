@@ -53,7 +53,7 @@
       const previous = same && rendered.get(cursor);
       const next = same ? cursor.nextElementSibling : cursor;
       if (!previous || previous.outcome !== event.outcome || previous.canAllow !== event.canAllow ||
-          previous.status !== event.status || previous.fromCache !== event.fromCache) {
+          previous.canBlock !== event.canBlock || previous.status !== event.status || previous.fromCache !== event.fromCache) {
         const element = create(event);
         rendered.set(element, event);
         if (same) cursor.replaceWith(element);
@@ -112,6 +112,53 @@
     content.append(facts);
   }
 
+  // Keep the scope, duration and limits visible before a decision. Chromium
+  // topDomains includes subdomains. Firefox matches the exact top host.
+  function tabControls({show, button, actions, back, change, subdomains}) {
+    const content = document.getElementById("content");
+    const list = document.getElementById("tabBlocks");
+    const visiting = site => site + (subdomains ? " and its subdomains" : "");
+    const pattern = e => e.method + " · " + resource(e.type) + " · " + e.host;
+    const limits = "All HTTP and HTTPS paths and ports on this exact host. Applies on return visits until you remove it, close this tab or end the session.";
+    function showBlocks(state) {
+      show("Tab blocks");
+      content.append(node("p", "These rules take priority over exceptions and stay in place when you clear activity or change modes. Removing a block restores the remaining rules" +
+        (subdomains ? "." : ", including saved allowances.")));
+      state.blocks.forEach((block, i) => {
+        const item = node("div", "", "tab-rule");
+        const remove = button("removeBlock-" + i, "Remove", () => change("removeBlock", {block}));
+        remove.setAttribute("aria-label", "Remove block for " + pattern(block) + " on " + visiting(block.site));
+        item.append(node("h3", pattern(block)), node("p", "While visiting " + visiting(block.site)), remove);
+        content.append(item);
+      });
+    }
+    function render(state) {
+      list.hidden = !state.blocks.length;
+      list.textContent = "Tab blocks (" + state.blocks.length + ") · Manage";
+      list.onclick = () => showBlocks(state);
+    }
+    function confirm(state, event) {
+      show("Block matching requests?");
+      const service = RequestInspector.describe(event);
+      content.append(node("h3", pattern(event)), node("p", "While visiting " + visiting(state.site)),
+        node("p", service.name + ". " + service.possible + " Actual contents unknown."),
+        node("p", limits),
+        node("p", "Blocks future matches, including repeats. This can break features. It cannot undo transfers or filter individual fields."),
+        node("p", "Overrides other rules and removes matching temporary allowances."));
+      actions(button("confirmBlockMatch", "Block in this tab", () => change("blockMatch", {eventId:event.id}), true),
+        button("cancel", "Cancel", back));
+    }
+    function addButton(buttons, state, event) {
+      if (state.blocks.some(b => Policy.matchesBlock(b, state.site, event, subdomains))) {
+        buttons.push(button("manageBlocks", "Manage tab blocks", () => showBlocks(state)));
+        return true;
+      }
+      if (event.canBlock) buttons.push(button("blockMatch", "Block in this tab", () => confirm(state, event)));
+      return false;
+    }
+    return {render, addButton};
+  }
+
   // Only the home button creates a fresh snapshot. Reuse the signed record
   // verbatim when opening the preview or a verified file from Settings.
   function bindInspect(command, fail) {
@@ -123,7 +170,7 @@
       button.setAttribute("aria-busy", "true");
       caption.textContent = "Signing this snapshot on your device…";
       try {
-        await RequestInspector.open(await command("receipt"));
+        await RequestInspector.open(await command("receipt"), true);
       } catch (error) { fail(error); }
       finally {
         button.removeAttribute("aria-busy");
@@ -133,6 +180,13 @@
   }
 
   const extension = globalThis.browser ?? globalThis.chrome;
+  function privacyTools(content, button, paragraph) {
+    paragraph(content, "Local history", "Only snapshots you choose to save in Inspect go into local history. Anyone using this browser profile can read them. Open history to review or delete them.");
+    content.append(button("openHistory", "Open local history ↗", () =>
+      extension.tabs.create({ url: extension.runtime.getURL("inspector.html#history") })));
+    paragraph(content, "Trace tools", "Optional traces stay in memory and clear when stopped. You can check query values locally for possible email addresses. Alias checks save sites, keyed matches and optional notes in this profile. These tools stay out of receipts.");
+  }
+
   function traceMessage(tabId, type) {
     return extension.tabs.sendMessage(tabId, { type }, { frameId: 0 }).catch(() => null);
   }
@@ -166,5 +220,7 @@
   }
 
   const privacy = "Receipts can include initiating and destination hosts, times, outcomes and fixed labels for recognised endpoints. They exclude raw paths, queries, cookies, request bodies and browser request IDs.";
-  globalThis.PopupInsights = Object.freeze({ row, timeline, detail, bindInspect, bindTrace, stopTrace, resource, privacy });
+  globalThis.PopupInsights = Object.freeze({
+    row, timeline, detail, bindInspect, bindTrace, stopTrace, resource, privacy, privacyTools, tabControls
+  });
 })();

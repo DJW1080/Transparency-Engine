@@ -13,6 +13,13 @@
     for (const host of hosts) directory.set(host, { name, area, note, source, url });
   }
 
+  add(["plausible.io"], "Plausible", "Unresolved",
+    "Plausible hosts web analytics and documentation here. The host alone cannot distinguish them.",
+    "Plausible Events API", "https://plausible.io/docs/events-api");
+  add(["static.cloudflareinsights.com"], "Cloudflare", "Page resources",
+    "Cloudflare serves a Web Analytics script here. A visit to the host alone does not identify the file.",
+    "Cloudflare Web Analytics FAQ", "https://developers.cloudflare.com/web-analytics/faq/");
+
   add(["id.rlcdn.com"], "LiveRamp", "Identity matching",
     "LiveRamp uses this host for an image pixel that can match a browser cookie to a cross-device ID. The service can redirect to a partner. A redirect alone cannot establish a match or a shared ID.",
     "LiveRamp identity service", "https://docs.liveramp.com/identity/en/implementing-liveramp-s-real-time-identity-service-tag.html");
@@ -65,10 +72,10 @@
   // values, filenames, browser IDs or URLs enter the exported evidence.
   const endpoints = new Map();
   const loaders = ["script"];
-  function register(code, hosts, types, path, name, area, note, possible, source, url) {
+  function register(code, hosts, types, path, name, area, note, possible, source, url, methods = ["GET"]) {
     const reference = directory.get(hosts[0]);
     endpoints.set(code, {
-      hosts, types, path, name, area, note, possible, acceptsPost: code === "ga4-collect",
+      hosts, types, path, name, area, note, possible, methods,
       source: source || reference.source, url: url || reference.url
     });
   }
@@ -78,7 +85,16 @@
     "Google Analytics 4", "Measurement",
     "This collection route is used to measure visits and events. The specific event is unknown.",
     "A site may include an event name, page details or a browser identifier.",
-    "Google Analytics troubleshooting", "https://developers.google.com/analytics/devguides/collection/ga4/troubleshoot");
+    "Google Analytics troubleshooting", "https://developers.google.com/analytics/devguides/collection/ga4/troubleshoot",
+    ["GET", "POST"]);
+  register("plausible-event", ["plausible.io"], ["xmlhttprequest", "ping", "beacon"], "/api/event",
+    "Plausible Analytics", "Measurement",
+    "This route accepts page views and custom events. A response alone cannot tell us if the event counted.",
+    "A report can include a page address, event name and site details.", undefined, undefined, ["POST"]);
+  register("cloudflare-beacon", ["static.cloudflareinsights.com"], loaders, "/beacon.min.js",
+    "Cloudflare Web Analytics", "Tag loading",
+    "This loads a script for measuring visits and page performance. It may never run.",
+    "The script request can identify the site. Performance reports would be separate requests.");
   register("gtm-loader", ["www.googletagmanager.com"], loaders, "/gtm.js",
     "Google Tag Manager", "Tag loading",
     "This script loads a container that can run other tags. Loading it does not tell us which tags ran.",
@@ -113,7 +129,7 @@
 
   function applicable(rule, host, request) {
     return rule && rule.hosts.includes(host) && rule.types.includes(request.type) &&
-      (request.method === "GET" || (rule.acceptsPost && request.method === "POST"));
+      rule.methods.includes(request.method);
   }
 
   function matchEndpoint(request, host) {
@@ -281,9 +297,9 @@
 
   // The URL contains only a random one-use key. The inspector removes the
   // temporary copy immediately and verifies the signature before rendering.
-  async function open(record) {
+  async function open(record, live = false) {
     const api = globalThis.browser ?? globalThis.chrome;
-    const id = crypto.randomUUID();
+    const id = (live ? "live-" : "") + crypto.randomUUID();
     const key = "inspect:" + id;
     await api.storage.session.set({ [key]: record });
     try {

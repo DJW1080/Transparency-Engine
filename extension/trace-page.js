@@ -70,20 +70,25 @@
   }
   document.addEventListener(channel + "watch", e => {
     if (e.detail === "stop") { stop(); return; }
-    if (active || !["canvas", "email", "both"].includes(e.detail)) return;
+    if (active || !["canvas","email","both","audio","canvas+audio","email+audio","both+audio"].includes(e.detail)) return;
+    const mode = e.detail.split("+")[0];
     const session = active = { until: now() + 300000, undo: [], timer: schedule(stop, 300000) };
     let complete = true;
     const install = (...args) => {
       try { if (!watch(...args)) complete = false; } catch { complete = false; }
     };
-    if (e.detail !== "email") {
+    if (mode === "canvas" || mode === "both") {
       install(HTMLCanvasElement.prototype, "toDataURL", "toDataURL", session);
       install(HTMLCanvasElement.prototype, "toBlob", "toBlob", session);
       install(CanvasRenderingContext2D.prototype, "getImageData", "getImageData", session);
     }
-    if (e.detail !== "canvas") {
+    if (mode === "email" || mode === "both") {
       if (typeOf) install(HTMLInputElement.prototype, "value", "email", session, "get");
       else complete = false;
+    }
+    if (e.detail.includes("audio")) {
+      install(window.AudioBuffer?.prototype, "getChannelData", "getChannelData", session);
+      install(window.AudioBuffer?.prototype, "copyFromChannel", "copyFromChannel", session);
     }
     install(window, "fetch", "fetch", session);
     install(XMLHttpRequest.prototype, "send", "XMLHttpRequest.send", session);

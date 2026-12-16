@@ -60,6 +60,84 @@ test("trace keeps redirect steps, cache and failures distinct and forgets on cle
   assert.equal(log.dropped,200);
 });
 
+test("a request stays on the side where it started even if completion crosses the marker", () => {
+  const log = TraceLog.create(options);
+  log.network(request, "start");
+  assert.equal(log.mark(), true);
+  log.signal({api:"email", script:"widget.test"});
+  log.network({...request, statusCode:200}, "complete");
+  log.network({...request, requestId:"second"}, "start");
+  log.network({...request, requestId:"third"}, "start");
+  assert(log.finishComparison());
+  log.network({...request, requestId:"past-end"}, "start");
+  assert.deepEqual(log.comparison.rows, [{
+    host:"analytics.google.com", method:"POST", type:"xmlhttprequest", before:[1], after:[3,4]
+  }]);
+  assert(log.comparison.beforeMs >= 0 && log.comparison.afterMs >= 0);
+  assert.doesNotMatch(JSON.stringify(log.comparison), /private|widget|email|second|third|collect|requestId/);
+  assert.equal(log.events[0].outcome, "completed");
+  assert.equal(log.events.length, 5);
+});
+
+test("an empty baseline is valid and page reports alone never create comparison requests", () => {
+  const log = TraceLog.create(options);
+  assert.equal(log.mark(), true);
+  log.signal({api:"email", script:"widget.test"});
+  log.signal({api:"fetch", script:"widget.test"});
+  assert(log.finishComparison());
+  assert.deepEqual(log.comparison.rows, []);
+  log.resetComparison();
+  assert.equal(log.comparison, null);
+  assert.equal(log.marked, false);
+  assert.equal(log.events.length, 2);
+});
+
+test("comparison separates methods, hosts and resource types and counts each observed redirect hop", () => {
+  const log = TraceLog.create(options);
+  log.network(request, "start");
+  log.network({...request,statusCode:307}, "redirect");
+  assert.equal(log.mark(), true);
+  const jumped = {...request, url:"https://another.test/pixel?private"};
+  log.network(jumped, "start");
+  log.network(jumped, "error");
+  log.network({...request,requestId:"b",method:"GET"}, "start");
+  log.network({...request,requestId:"c",method:"GET",type:"image"}, "start");
+  log.network({...request,requestId:"c",method:"GET",type:"image",fromCache:true}, "complete");
+  assert(log.finishComparison());
+  const counts = log.comparison.rows.map(r => [r.host,r.method,r.type,r.before.length,r.after.length]);
+  assert.deepEqual(counts.sort(), [
+    ["analytics.google.com","GET","image",0,1],
+    ["analytics.google.com","GET","xmlhttprequest",0,1],
+    ["analytics.google.com","POST","xmlhttprequest",1,0],
+    ["another.test","POST","xmlhttprequest",0,1]
+  ]);
+});
+
+test("a busy trace invalidates the comparison until clear and never silently shifts its boundary", () => {
+  const log = TraceLog.create(options);
+  assert.equal(log.finishComparison(), false);
+  assert(log.mark());
+  log.network(request, "start");
+  assert.equal(log.mark(), false);
+  assert(log.finishComparison());
+  assert.deepEqual(log.comparison.rows[0].after, [1]);
+  assert.equal(log.finishComparison(), false);
+  for (let i=0; i<200; i++) log.signal({api:"fetch", script:""});
+  assert.equal(log.comparison, null);
+  assert.equal(log.marked, false);
+  assert.equal(log.mark(), false);
+  log.clear();
+  assert(log.mark());
+  log.clear();
+  assert.equal(log.marked, false);
+  assert.equal(log.finishComparison(), false);
+  assert(log.mark());
+  assert(log.finishComparison());
+  assert.deepEqual(log.comparison.rows, []);
+  log.clear();
+  assert.equal(log.comparison, null);
+});
+
 test("page hooks are reversible and observe only email category reads, never values or arguments", () => {
   const source = readFileSync(new URL("../extension/trace-page.js", import.meta.url),"utf8");
   const target = new EventTarget();
@@ -76,9 +154,15 @@ test("page hooks are reversible and observe only email category reads, never val
     get value(){return "private value"}
   }
   class Canvas { toDataURL(){return "private drawing"} }
+  class AudioBuffer {
+    getChannelData() { return "private sound"; }
+    copyFromChannel() {}
+  }
+  const sound = new AudioBuffer();
+  const originalAudio = AudioBuffer.prototype.getChannelData;
   const get=()=>Object.getOwnPropertyDescriptor(Input.prototype,"value").get;
   const before=get();
-  const world={crypto,CustomEvent,document:target, HTMLInputElement:Input,HTMLCanvasElement:Canvas,
+  const world={crypto,CustomEvent,document:target, HTMLInputElement:Input,HTMLCanvasElement:Canvas,AudioBuffer,
     CanvasRenderingContext2D:class{}, navigator:{},Navigator:class{}, XMLHttpRequest:class{},
     URL,fetch:()=>5,setTimeout,clearTimeout,addEventListener:target.addEventListener.bind(target)};
   world.top=world.window=world;
@@ -90,6 +174,7 @@ test("page hooks are reversible and observe only email category reads, never val
   target.dispatchEvent(new CustomEvent("te:watch",{detail:"email"}));
   assert.equal(get(),before);
   send("canvas");
+  assert.equal(AudioBuffer.prototype.getChannelData, originalAudio);
   assert.equal(get(),before);
   const canvas=new Canvas();
   assert.equal(canvas.toDataURL(),"private drawing");
@@ -106,6 +191,12 @@ test("page hooks are reversible and observe only email category reads, never val
   assert.equal(Object.getOwnPropertyDescriptor(Input.prototype,"value").set,newerSetter);
   assert.equal(get(),before);
   assert.equal(input.value,"private value");
-  assert.deepEqual(messages.map(m=>m.split("|")[0]),["toDataURL","email","fetch"]);
+  send("audio");
+  assert.equal(get(),before);
+  assert.equal(sound.getChannelData(0),"private sound");
+  sound.copyFromChannel("private");
+  send("stop");
+  assert.equal(AudioBuffer.prototype.getChannelData, originalAudio);
+  assert.deepEqual(messages.map(m=>m.split("|")[0]),["toDataURL","email","fetch","getChannelData","copyFromChannel"]);
   assert.doesNotMatch(JSON.stringify(messages),/secret|private|@/);
 });

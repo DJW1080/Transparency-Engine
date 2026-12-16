@@ -5,7 +5,7 @@ import base64
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Event, Lock, Thread
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 
 PIXEL = base64.b64decode(
@@ -43,7 +43,26 @@ and makes an unrelated request for a counter. The address stays here.</p>
 <input type="email" id="demoEmail" readonly value="trace-example@test.invalid" aria-label="Synthetic email">
 <button id="testEmail">Read test email and fetch counter</button>
 <output id="testResult" aria-live="polite"></output>
+<h2>Compare a confirmed delivery</h2>
+<p>Enable the optional URL check in Trace. This button sends only the fixed test
+address to the local server. The server checks the address without logging it.</p>
+<button id="sendExample">Send the example to the local receiver</button>
+<output id="deliveryResult" aria-live="polite"></output>
+<button id="readAudio">Read a silent audio buffer</button>
+<output id="audioResult" aria-live="polite"></output>
 <script>
+document.getElementById("readAudio").onclick = () => {
+  const samples = new AudioBuffer({numberOfChannels:1, length:16, sampleRate:44100}).getChannelData(0);
+  document.getElementById("audioResult").textContent = "Read " + samples.length + " silent samples locally.";
+};
+document.getElementById("sendExample").onclick = async () => {
+  if (location.hostname !== "localhost") return;
+  const value = document.getElementById("demoEmail").value;
+  if (value !== "trace-example@test.invalid") return;
+  const answer = await fetch('/delivery?probe=' + encodeURIComponent(value),
+    {cache:'no-store', credentials:'omit', redirect:'error', referrerPolicy:'no-referrer'});
+  document.getElementById("deliveryResult").textContent = await answer.text();
+};
 document.getElementById("testEmail").onclick = async () => {
   void document.getElementById("demoEmail").value;
   const counter = await fetch('/hits', {cache:'no-store'});
@@ -103,6 +122,10 @@ class Handler(BaseHTTPRequestHandler):
         destinations = ("127.0.0.1", "media.test", "sub.media.test")
         if host in {f"{name}:{port}" for name in pages} and path == "/":
             mime, data = "text/html; charset=utf-8", PAGE
+        elif host == f"localhost:{port}" and path == "/delivery":
+            if parse_qs(urlsplit(self.path).query) != {"probe":["trace-example@test.invalid"]}:
+                return self.send_error(400)
+            mime, data = "text/plain", b"Receiver confirmed the exact synthetic address."
         elif host in {f"127.0.0.1:{port}", f"localhost:{port}"} and path == "/hits":
             with self.server.lock:
                 mime, data = "text/plain", str(self.server.hits).encode()

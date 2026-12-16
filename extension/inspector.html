@@ -19,31 +19,60 @@
         </svg>
         Transparency Engine <span>Request inspector</span>
       </div>
-      <button type="button" id="open">Open signed JSON</button>
+      <div class="controls">
+        <button id="showHistory" aria-expanded="false" aria-controls="historyPanel" hidden>Local history</button>
+        <button type="button" id="open">Open signed JSON</button>
+      </div>
       <input id="file" type="file" accept=".json,application/json" hidden>
     </div>
   </header>
   <main class="wrap">
     <p id="notice" role="alert" hidden></p>
+    <p id="historyStatus" role="status"></p>
+    <section id="historyPanel" aria-labelledby="historyTitle" hidden>
+      <div class="line">
+        <h2 id="historyTitle" tabindex="-1">Local history</h2>
+        <button id="clearHistory" hidden>Clear history</button>
+      </div>
+      <p>Only snapshots you save here appear. Activity between saves can be missing.
+        Missing numbers can mean expiry or deletion. The signature checks each snapshot
+        against its included key. It cannot establish a complete history.</p>
+      <p id="historyCount"></p>
+      <ol id="historyList"></ol>
+    </section>
     <section id="empty">
       <span class="label">Receipt analysis</span>
       <h1>Which destinations did the browser record?</h1>
-      <p>Open a signed JSON receipt from the Firefox or Chrome pilot to group requests by destination, check the signature and explore likely uses.</p>
+      <p>Open a signed JSON receipt from Firefox, Chrome or Microsoft Edge to group requests by destination, check the signature and explore likely uses.</p>
       <p>Analysis runs on your device. Only opening a reference link visits an external site.</p>
     </section>
     <div id="report" hidden>
       <section aria-labelledby="site">
         <div class="line"><span id="meta" class="label"></span><span id="origin"></span></div>
-        <h1 id="site"></h1>
+        <h1 id="site" tabindex="-1"></h1>
         <p id="story"></p>
         <p id="gaps" hidden></p>
+        <div id="keep" hidden>
+          <div class="line">
+            <strong>Keep this signed snapshot?</strong>
+            <div class="controls">
+              <label for="retention">Keep for</label>
+              <select id="retention" autocomplete="off">
+                <option value="1">1 day</option><option value="7">7 days</option><option value="30">30 days</option>
+              </select>
+              <button id="saveHistory" aria-describedby="historyPrivacy">Save to history</button>
+            </div>
+          </div>
+          <p id="historyPrivacy">Anyone using this browser profile can read saved sites, times and request details.
+            Live traces stay separate. Expired copies are removed when history is open or next used.</p>
+        </div>
         <div id="bar" aria-hidden="true"></div>
         <div id="outcomes" aria-label="Filter by browser outcome"></div>
         <details id="limits">
           <summary>How to interpret these entries</summary>
           <p id="coverage"></p>
-          <p>A redirect can be another step in the same request. Linked steps share a page-local number. Only observed hosts appear. Older receipts lack these links, initiating hosts and redirect cache flags. A cached response can avoid a new transfer. “Completed” can include HTTP errors. “Allow” records a policy choice. A cancellation cannot establish contact. A Chrome failure alone cannot identify the cause.</p>
-          <p>An image request can act as a measurement pixel. “Image” describes what the browser asked for. It says nothing about uploading a photo. HTTP 204 means there was no response body. A beacon sends a background POST. Chrome’s “ping” can also describe a link click notification. Fetch and XMLHttpRequest both appear as “xmlhttprequest”.</p>
+          <p>A redirect can be another step in the same request. Linked steps share a page-local number. Only observed hosts appear. Older receipts lack these links, initiating hosts and redirect cache flags. A cached response can avoid a new transfer. “Completed” can include HTTP errors. “Allow” records a policy choice. A cancellation cannot establish contact. A failure alone cannot identify the cause.</p>
+          <p>An image request can act as a measurement pixel. “Image” describes what the browser asked for. It says nothing about uploading a photo. HTTP 204 means there was no response body. A beacon sends a background POST. A “ping” in Chrome or Edge can also describe a link click notification. Fetch and XMLHttpRequest both appear as “xmlhttprequest”.</p>
           <p>These entries cannot identify the calling script, data sent, consent or server use. Two rows with the same time are insufficient to establish a connection between them. An endpoint match means the host, request type and path matched a reviewed pattern. A known host can have other uses. A document host gives context when the initiating origin is unavailable. Select a host to check its evidence.</p>
           <p id="trust"></p>
           <p><a href="https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest" target="_blank" rel="noopener noreferrer">Firefox request events ↗</a> · <a href="https://developer.chrome.com/docs/extensions/reference/api/webRequest" target="_blank" rel="noopener noreferrer">Chrome request events ↗</a> · <a href="https://developer.mozilla.org/en-US/docs/Web/API/Navigator/sendBeacon" target="_blank" rel="noopener noreferrer">Beacon API ↗</a></p>
@@ -76,9 +105,18 @@
     </div>
     <footer>Analysis stays on this device. References open external websites. Service labels are interpretations and do not change your protection settings.</footer>
   </main>
+  <dialog id="deleteDialog" aria-labelledby="deleteTitle" aria-describedby="deleteText">
+    <h2 id="deleteTitle"></h2>
+    <p id="deleteText">This permanently removes the selected local copies. Downloads and copies open elsewhere may remain.</p>
+    <div class="line">
+      <button id="cancelDelete" autofocus>Cancel</button>
+      <button id="confirmDelete">Delete</button>
+    </div>
+  </dialog>
   <script src="receipts.js"></script>
   <script src="policy.js"></script>
   <script src="identify.js"></script>
+  <script src="history.js"></script>
   <script src="inspector.js"></script>
 </body>
 </html>

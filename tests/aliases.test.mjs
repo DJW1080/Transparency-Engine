@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import "../extension/policy.js";
+import "../extension/identify.js";
+import "../extension/receipts.js";
 import "../extension/alias-store.js";
 
-// Use real Web Crypto and key cloning. Model the single IndexedDB record.
+// Use real Web Crypto and key cloning. The book and signing key have separate IDs.
 function storage(t) {
   const data = new Map();
   const db = {
@@ -21,6 +24,7 @@ function storage(t) {
             return request;
           },
           put(value, id) { data.set(id, structuredClone(value)); },
+          add(value, id) { data.set(id, structuredClone(value)); },
           delete(id) { data.delete(id); }
         })
       };
@@ -126,5 +130,74 @@ test("concurrent first registrations preserve one key and never overwrite unrela
   assert.equal(snapshot.rows.length, results.filter(result => result.status === "fulfilled").length);
   for (const row of snapshot.rows) {
     assert.equal((await AliasBook.check(row.site === site ? address : "second@example.com")).site, row.site);
+  }
+});
+
+test("sender history follows the dates of the notes, stays scoped to this alias and can be updated", async t => {
+  storage(t);
+  await AliasBook.save(site, address);
+  await AliasBook.save("other.example", "other@relay.example");
+  await AliasBook.addNote(await AliasBook.check("other@relay.example"), "mail.example", "2020-01-01");
+  let match = await AliasBook.check(address);
+  for (const [sender, date] of [["mail.example", "2025-05-03"], ["post.example", "2025-01-02"],
+    ["mail.example", "2025-01-01"], ["mail.example", "2025-03-01"]]) {
+    match = await AliasBook.addNote(match, sender, date);
+  }
+  assert.deepEqual(match.senders, [
+    { sender:"mail.example", first:"2025-01-01", last:"2025-05-03", count:3 },
+    { sender:"post.example", first:"2025-01-02", last:"2025-01-02", count:1 }
+  ]);
+  assert.deepEqual(match, await AliasBook.check(address));
+  assert.doesNotMatch(JSON.stringify(match), /Unique|relay|tag|other|2020/);
+});
+
+const asFile = record => new Blob([JSON.stringify(record)], {type:"application/json"});
+const request = {
+  kind:"request", host:"mailer.example", method:"GET", type:"image",
+  time:"2025-02-02T00:00:00.000Z", outcome:"completed"
+};
+
+test("receipt review counts only exact sender destinations and omits unrelated data", async t => {
+  const vault = storage(t);
+  await AliasBook.save(site, address);
+  await AliasBook.addNote(await AliasBook.check(address), "mailer.example", "2025-04-30");
+  const match = await AliasBook.check(address);
+  const receipt = await Receipts.create({site, partial:true, events:[
+    { ...request, host:"sub.mailer.example" },
+    { ...request, host:"mailer.example.unrelated.test" },
+    { ...request, host:"private.test", initiator:"mailer.example" },
+    { ...request, host:"MAILER.EXAMPLE.", outcome:"failed", time:"2025-01-01T00:00:00.000Z" },
+    { ...request, extra:address },
+    { ...request, outcome:"cached" },
+    { kind:"canvas", host:"mailer.example" }
+  ]});
+  const before = JSON.stringify([...vault]);
+  const result = await AliasBook.compareReceipt(match, asFile(receipt));
+  assert.equal(result.gaps, true);
+  assert.deepEqual(result.matches, [{
+    sender:"mailer.example", noteDate:"2025-04-30", firstRequest:"2025-01-01T00:00:00.000Z",
+    rows:[4,5,6], outcomes:{failed:1, completed:1, cached:1}
+  }]);
+  assert.doesNotMatch(JSON.stringify(result), /private|unrelated|Unique|relay|signature|publicKey/);
+  assert.equal(JSON.stringify([...vault]), before);
+  const empty = await Receipts.create({site, events:[{...request, host:"other.example"}]});
+  assert.deepEqual(await AliasBook.compareReceipt(match, asFile(empty)), {gaps:false, matches:[]});
+  await AliasBook.remove(site, match.version, 0);
+  await assert.rejects(AliasBook.compareReceipt(match, asFile(receipt)), /changed/);
+});
+
+test("wrong site, invalid JSON, changed signatures and malformed signed records refuse comparison", async t => {
+  storage(t);
+  await AliasBook.save(site, address);
+  await AliasBook.addNote(await AliasBook.check(address), "mailer.example", "2025-04-30");
+  const match = await AliasBook.check(address);
+  const wrong = await Receipts.create({site:"shop.example.invalid", events:[request]});
+  await assert.rejects(AliasBook.compareReceipt(match, asFile(wrong)), /site/);
+  const badDate = await Receipts.create({site, events:[{...request,time:"private"}]});
+  const changed = await Receipts.create({site, events:[request]});
+  changed.snapshot.events[0].host = "other.example";
+  for (const file of [asFile(changed), asFile(badDate), new Blob([address]), new Blob(["a".repeat(2_000_001)])]) {
+    await assert.rejects(AliasBook.compareReceipt(match, file), error =>
+      error instanceof AliasBook.BookError && !/Unique|private/.test(error.message));
   }
 });

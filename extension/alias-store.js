@@ -55,13 +55,17 @@
         const tx = db.transaction("aliases", write ? "readwrite" : "readonly");
         const store = tx.objectStore("aliases");
         const read = store.get("book");
+        let revision;
         read.onsuccess = () => {
           if (!write) return;
           if (read.result?.version !== write.version) return reject(changed());
           if (!write.rows.length) store.delete("book");
-          else store.put({ ...write, version: crypto.randomUUID() }, "book");
+          else {
+            revision = crypto.randomUUID();
+            store.put({ ...write, version: revision }, "book");
+          }
         };
-        tx.oncomplete = () => resolve(read.result);
+        tx.oncomplete = () => resolve(write ? revision : read.result);
         tx.onabort = () => reject(tx.error);
       });
     } finally {
@@ -90,13 +94,56 @@
     return site;
   }
 
+  function summary({ site, saved, notes }, version) {
+    const senders = new Map();
+    for (const { sender, date } of [...notes].sort((a,b) => a.date.localeCompare(b.date))) {
+      if (!senders.has(sender)) senders.set(sender, { sender, first:date, count:0 });
+      const group = senders.get(sender);
+      group.last = date;
+      group.count++;
+    }
+    return { site, saved, version, senders:[...senders.values()] };
+  }
+
   async function check(address) {
     const email = normalise(address);
     const book = await transact();
     if (!book) return null;
     const tag = await tagFor(book.key, email);
     const row = book.rows.find(r => r.tag === tag);
-    return row ? { site: row.site, saved: row.saved, version: book.version } : null;
+    return row ? summary(row, book.version) : null;
+  }
+
+  // Verify before using the local notes. A shared hostname says nothing about
+  // whether a request contained the alias. Keep only dates, counts and row numbers.
+  async function compareReceipt(match, file) {
+    let snapshot, groups;
+    try {
+      if (file.size > 2_000_000) throw new Error();
+      const record = JSON.parse(await file.text());
+      snapshot = record.snapshot;
+      if (!Array.isArray(snapshot?.events) || snapshot.events.length > 200) throw new Error();
+      await Receipts.verify(record);
+      const report = RequestInspector.summarise(snapshot);
+      if (report.requests.some(e => new Date(e.time).toISOString() !== e.time)) throw new Error();
+      groups = new Map(report.groups.map(group => [group.host, group.events]));
+    } catch {
+      throw new BookError("Could not verify this receipt. Choose an original signed JSON file up to 2 MB.");
+    }
+    if (snapshot.site.toLowerCase().replace(/\.$/, "") !== match.site) {
+      throw new BookError("This receipt covers a different site. Choose the exact hostname saved for this alias.");
+    }
+    if ((await transact())?.version !== match.version) throw changed();
+    const matches = [];
+    for (const { sender, first } of match.senders) {
+      const events = groups.get(sender);
+      if (!events) continue;
+      matches.push({
+        sender, noteDate:first, firstRequest:events.map(e => e.time).sort()[0],
+        rows:events.map(e => e.row), outcomes:Object.fromEntries(RequestInspector.count(events, "outcome"))
+      });
+    }
+    return { gaps:Boolean(snapshot.partial || snapshot.dropped), matches };
   }
 
   async function update(site, version, change) {
@@ -104,7 +151,8 @@
     const row = book?.rows.find(r => r.site === site);
     if (!row || book.version !== version) throw changed();
     change(row, book);
-    await transact(book);
+    const revision = await transact(book);
+    if (book.rows.includes(row)) return summary(row, revision);
   }
 
   async function addNote(match, senderName, date) {
@@ -114,7 +162,7 @@
         new Date(timestamp).toISOString().slice(0, 10) !== date || date > today()) {
       throw new BookError("Enter a valid date on or before today.");
     }
-    await update(match.site, match.version, row => {
+    return update(match.site, match.version, row => {
       if (row.notes.some(note => note.sender === sender && note.date === date)) {
         throw new BookError("This sender and date are already recorded.");
       }
@@ -131,5 +179,5 @@
   }
 
   const clear = version => transact({ version, rows: [] }).then(() => {});
-  globalThis.AliasBook = Object.freeze({ BookError, today, list, save, check, addNote, remove, clear });
+  globalThis.AliasBook = Object.freeze({ BookError, today, list, save, check, addNote, remove, clear, compareReceipt });
 })();

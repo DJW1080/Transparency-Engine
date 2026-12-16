@@ -52,7 +52,10 @@
     <p id="notice" role="alert" hidden></p>
     <p id="status" role="status"></p>
     <section id="result" aria-labelledby="match" hidden>
-      <h2 id="match" tabindex="-1"></h2>
+      <div class="line">
+        <h2 id="match" tabindex="-1"></h2>
+        <button id="dismiss">Close review</button>
+      </div>
       <p>This matches your own record. A mail service may act for the site. This match cannot establish who shared, sold or accessed the address.</p>
       <form id="note" autocomplete="off" novalidate>
         <div>
@@ -65,6 +68,19 @@
         </div>
         <button id="addNote">Save note</button>
       </form>
+      <div id="review" hidden>
+        <h3>Sender history</h3>
+        <ul id="chronology"></ul>
+        <h3>Did the browser request anything from these hosts?</h3>
+        <p>Choose a signed receipt for the saved site. We compare each sender hostname to the exact destinations in that file. This tab processes it locally without uploading or saving a copy.</p>
+        <input type="file" id="aliasReceipt" accept=".json,application/json" autocomplete="off" hidden>
+        <div class="controls">
+          <button id="compareReceipt">Choose signed JSON</button>
+          <button id="forgetReceipt" hidden>Clear comparison</button>
+        </div>
+        <div id="receiptReview" role="status" aria-atomic="true"></div>
+        <p><strong>If the sender is unfamiliar,</strong> check the authenticated sender domain with your mail provider. Ask the site which provider it used and compare its explanation with the permissions you gave.</p>
+      </div>
     </section>
     <section id="saved" aria-labelledby="heading">
       <div class="line">
@@ -84,6 +100,9 @@
       <button id="confirm">Remove</button>
     </div>
   </dialog>
+  <script src="policy.js"></script>
+  <script src="identify.js"></script>
+  <script src="receipts.js"></script>
   <script src="alias-store.js"></script>
   <script src="aliases.js"></script>
 </body>

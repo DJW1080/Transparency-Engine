@@ -1,6 +1,10 @@
-# Trace my data · Stage 4
+# Trace my data
 
-Version 0.4.0 adds three local tools to the [Firefox and Chrome pilots](../README.md). Click the shield on a regular website, then choose **Trace ↗**. Check the site shown before starting. You can use **Flow lab** and **Check an alias** without starting a watch.
+In **0.6.0**, try the [two local email cases](stage-6.md#try-the-two-email-cases). Trace can check request URLs for email-shaped query values in memory without saving the values. This is separate from email field monitoring. It also supports optional audio buffer reports and shows when the browser prepared to send. All three additions stay out of signed snapshots and local history.
+
+Version 0.4.0 introduced three local tools to the [Firefox and Chrome pilots](../README.md). Click the shield on a regular website, then choose **Trace ↗**. Check the site shown before starting. You can use **Flow lab** and **Check an alias** without starting a watch.
+
+In version 0.5.0, all three tools are also available in [Microsoft Edge](edge.md). You can [compare requests before and after one action](stage-5.md) during a watch in all three browsers. The marker and comparison stay in the trace tab and clear with the live rows.
 
 ## Try it with a test address
 
@@ -16,6 +20,8 @@ Version 0.4.0 adds three local tools to the [Firefox and Chrome pilots](../READM
 | --- | --- |
 | Email field read | A page script reportedly accessed the value getter of an input whose type was email. The trace never logs its value or watches keystrokes. Custom controls, autofill, form serialisation and reads through other paths can be missed. |
 | Canvas read | A page reported a call to `toDataURL`, `toBlob` or `getImageData`. Many legitimate graphics operations use these methods. No pixels are collected. |
+| Audio read | A page reported a call to `getChannelData` or `copyFromChannel`. Ordinary audio processing can trigger these calls. No sample values or microphone access are requested. |
+| Possible email in URL | An optional in-memory check found a whole query value resembling an email address. It never compares it with a form, saves the address or confirms receipt. [Read the limits](stage-6.md#2-choose-what-to-monitor-and-allow). |
 | Script call | A page reported a call to `fetch`, `XMLHttpRequest.send` or `sendBeacon`. The hook leaves arguments and return values alone. A call need not result in a network transfer. |
 | Possible script host | The first recognised web hostname on a reported JavaScript stack. Bundles, wrappers and inline code can all point to the same host. Page reports can be forged, missed or suppressed. A hostname identifies neither an individual nor the actual owner of remote code. |
 | Browser request | The existing permissions allow a separate listener to observe request metadata in the selected tab. It checks the main frame and the document ID when available. Redirects use browser request IDs held only in memory. Cached, failed, redirected and completed outcomes have the [same limits as the inspector](receipts.md). |
@@ -33,6 +39,8 @@ The other cases cover a SHA-256 digest, a synthetic POST body, a copy used witho
 
 ## Check an alias
 
+After a match, record a sender and date. **Choose signed JSON** compares the observed sender hostnames with a signed snapshot from the same site. [Review the comparison](stage-6.md#4-investigate-a-later-message) before attributing a message to anyone.
+
 Use an existing working forwarding address you control, unique to one site. Enter a hostname and the alias, then choose **Save in this browser**. Keep the actual address separately with your forwarding provider. This tool cannot create aliases or recover an address. It accepts ordinary unquoted ASCII addresses and preserves case, dots and plus tags before the @ sign.
 
 If mail arrives, manually check the **recipient** alias in the same profile. A match shows which site you registered for that address. Optionally record the sender hostname and date. A mail provider may send on a site's behalf. A different sender cannot establish resale or identify who accessed a database. No incoming mail does not rule out other use.
@@ -47,6 +55,6 @@ Use a trusted development machine with Python 3.9+, Firefox, Node.js 22+ and [Pl
 python3 -B tests/flow_probe.py
 ```
 
-The runner also accepts `--browser firefox` or `--browser chromium`. It uses disposable profiles, the Firefox automation driver described in the [development guide](../README.md#firefox-development), and a separate observer restricted to loopback hosts. Eight cases across three passes yield 24 cases and 21 receiver observations per browser. An extra listener requests body access on one random local route for the synthetic POST only. This observer is excluded from the packages. The test compares the actual receiver, URL and POST observations against both lab settings. It checks that values and hashes are excluded from the result.
+The default runs Firefox and Chromium. With Microsoft Edge installed, use `--browser all` for all three or `--browser edge` for Edge alone. The runner also accepts `--browser firefox` or `--browser chromium`. It uses disposable profiles, the Firefox automation driver described in the [development guide](../README.md#firefox-development), and a separate observer restricted to loopback hosts. Eight cases across three passes yield 24 cases and 21 receiver observations per browser. An extra listener requests body access on one random local route for the synthetic POST only. This observer is excluded from the packages. The test compares the actual receiver, URL and POST observations against both lab settings. It checks that values and hashes are excluded from the result.
 
 The design draws on [Leaky Forms](https://www.usenix.org/conference/usenixsecurity22/presentation/senol) for distinguishing reads from transmissions, [Agrigento](https://conand.me/publication/continella-17-agrigento/) for changing one input under controlled conditions and [CanaryTrap](https://petsymposium.org/popets/2020/popets-2020-0076.php) for investigating later use of distinctive addresses. Following every transformation inside JavaScript would require deeper instrumentation like [Foxhound](https://github.com/SAP/project-foxhound). Browser-side evidence cannot reveal later internal access at a recipient.

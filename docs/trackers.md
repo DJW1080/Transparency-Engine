@@ -4,7 +4,8 @@ The extension ships a short, manually reviewed list in [policy.js](../extension/
 Firefox supplies [the third-party flag](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onBeforeRequest)
 for each covered request. Standard mode blocks a listed third-party destination unless the user
 grants an exception. Strict mode also blocks unlisted third-party destinations. An explicit site
-rule takes priority over either mode, and a matching one-time allowance takes priority over the rule.
+rule takes priority over either mode, and a matching one-time allowance takes priority over the saved rule.
+From 0.6.0 a [tab block](stage-6.md#2-choose-what-to-monitor-and-allow) has the highest priority.
 
 ## Sources
 

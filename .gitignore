@@ -4,6 +4,8 @@ node_modules/
 web-ext-artifacts/
 /output/chrome/
 /output/.previous-chrome-*/
+/output/edge/
+/output/.previous-edge-*/
 .DS_Store
 
 # Local project brief, draft proposal and design reference

@@ -20,7 +20,7 @@
     }
     const body = table.createTBody();
     const reasons = new Map([["tracker", "list"], ["once", "one use"], ["site", "site rule"],
-      ["strict", "strict"], ["default", "default"]]);
+      ["tab", "tab block"], ["strict", "strict"], ["default", "default"]]);
     for (const e of events) {
       const tr = body.insertRow();
       const cell = (text, ...lines) => {
@@ -39,6 +39,9 @@
       cell(RequestInspector.outcome(e), linked && ("Chain " + e.chain + " · Step " + e.hop));
     }
     const wrap = make("div", undefined, "table");
+    wrap.tabIndex = 0;
+    wrap.setAttribute("role", "region");
+    wrap.setAttribute("aria-label", "Request details for " + events[0].host);
     wrap.append(table);
     return wrap;
   }
@@ -166,8 +169,8 @@
     if (!snapshot.identificationVersion) warnings.push("Earlier receipt. Initiating hosts, endpoint matches and chain links were not recorded.");
     if (snapshot.partial || snapshot.fullHostAccess === false) warnings.push("Coverage was limited.");
     if (snapshot.instrumented === false) warnings.push("Page signals were unavailable.");
-    if (snapshot.dropped) warnings.push(snapshot.dropped + " older entries were omitted.");
-    if (signals) warnings.push(signals + " canvas entries are excluded. The receipt cannot tie them to a request.");
+    if (snapshot.dropped) warnings.push("Older entries omitted · " + snapshot.dropped + ".");
+    if (signals) warnings.push("Canvas signals appear separately (" + signals + "). The receipt cannot tie them to a request.");
     $("gaps").textContent = warnings.join(" ");
     $("gaps").hidden = !warnings.length;
     $("bar").replaceChildren();
@@ -195,21 +198,41 @@
   $("search").oninput = $("filter").onchange = filter;
   $("reset").onclick = reset;
   $("open").onclick = () => $("file").click();
-  async function load(read) {
-    $("open").disabled = true;
+  let fresh, openedId, expiryTimer, busy = false;
+
+  function setBusy(value) {
+    busy = $("open").disabled = $("showHistory").disabled = $("saveHistory").disabled = value;
+    $("historyPanel").inert = value;
+  }
+
+  async function load(read, live = false, historyId) {
+    if (busy) return;
+    setBusy(true);
+    fresh = openedId = null;
+    $("keep").hidden = true;
+    $("historyStatus").textContent = "";
     $("report").hidden = $("empty").hidden = $("notice").hidden = true;
     try {
       const record = await read();
       if (!Array.isArray(record?.snapshot?.events) || record.snapshot.events.length > 200) throw new Error();
       await Receipts.verify(record);
       display(record.snapshot, record.issuedAt);
+      if (live) {
+        fresh = record;
+        $("keep").hidden = false;
+      }
+      if (historyId) {
+        openedId = historyId;
+        $("origin").textContent = "Local history #" + historyId + " · Signature matches the included key";
+        $("site").focus();
+      }
     } catch {
       report = null;
       $("groups").replaceChildren();
       $("notice").textContent = "This preview has expired or the receipt could not be verified. Reopen the inspector from the extension or select the original signed JSON (up to 2 MB).";
       $("notice").hidden = $("empty").hidden = false;
     } finally {
-      $("open").disabled = false;
+      setBusy(false);
     }
   }
 
@@ -223,13 +246,125 @@
     });
   };
 
-  if (location.hash && ["moz-extension:", "chrome-extension:"].includes(location.protocol)) {
+  // No access from the standalone file viewer. An arbitrary signed upload
+  // can be inspected but never acquires the live session's save action.
+  if (!SnapshotHistory.extension(location.protocol)) return;
+
+  function showHistory(visible) {
+    $("showHistory").setAttribute("aria-expanded", String(visible));
+    $("historyPanel").hidden = !visible;
+    clearTimeout(expiryTimer);
+    if (visible) return;
+    $("historyList").replaceChildren();
+    $("historyCount").textContent = "";
+    $("clearHistory").hidden = true;
+    $("clearHistory").onclick = null;
+  }
+
+  function confirmRemoval(ids, title) {
+    $("deleteTitle").textContent = title;
+    $("confirmDelete").onclick = () => {
+      $("deleteDialog").close();
+      refresh(() => SnapshotHistory.remove(ids), "Removed from local history.");
+    };
+    $("deleteDialog").showModal();
+  }
+
+  function historyRow({id, site, expires, issuedAt, gaps}) {
+    const row = make("li", "", "line");
+    const label = make("div");
+    label.append(make("strong", "#" + id + " · " + (site || "Could not verify this snapshot")));
+    const expiry = new Date(expires).toLocaleString("en-AU");
+    label.append(make("small", (site ? "Signed " + new Date(issuedAt).toLocaleString("en-AU") + " · " : "") +
+      "Expires " + expiry));
+    if (gaps) label.append(make("small", gaps, "historyGap"));
+    const controls = make("div", "", "controls");
+    if (site) {
+      const open = make("button", "Open", "openHistory");
+      open.setAttribute("aria-label", "Open snapshot " + id + " for " + site);
+      open.onclick = () => load(() => SnapshotHistory.read(id), false, id);
+      controls.append(open);
+    }
+    const remove = make("button", "Delete", "removeHistory");
+    remove.setAttribute("aria-label", "Delete snapshot " + id);
+    remove.onclick = () => confirmRemoval([id], "Delete snapshot #" + id + "?");
+    controls.append(remove);
+    row.append(label, controls);
+    return row;
+  }
+
+  async function refresh(change, message = "") {
+    if (busy) return;
+    setBusy(true);
+    $("historyStatus").textContent = "";
+    showHistory(true);
+    try {
+      if (change) {
+        try { await change(); }
+        catch (error) {
+          if (!(error instanceof SnapshotHistory.HistoryError)) throw error;
+          // Even at capacity, show the list so the user can free up space.
+          message = error.message;
+        }
+      }
+      const rows = await SnapshotHistory.list();
+      $("historyCount").textContent = rows.length ? rows.length + " of 30 saved · Newest first" :
+        "No saved snapshots. Choose Inspect from the shield to save one.";
+      $("historyList").replaceChildren(...rows.map(historyRow));
+      if (openedId && !rows.some(r => r.id === openedId && r.site)) {
+        openedId = report = null;
+        $("report").hidden = true;
+        $("groups").replaceChildren();
+        $("empty").hidden = false;
+      }
+      $("clearHistory").hidden = !rows.length;
+      $("clearHistory").onclick = null;
+      if (rows.length) {
+        $("clearHistory").onclick = () => confirmRemoval(rows.map(r => r.id), "Delete all listed snapshots?");
+        const next = Math.min(...rows.map(r => r.expires)) - Date.now();
+        const expire = () => {
+          if (busy || $("deleteDialog").open) expiryTimer = setTimeout(expire, 500);
+          else refresh();
+        };
+        expiryTimer = setTimeout(expire, Math.min(86400000, Math.max(100, next)));
+      }
+      $("historyStatus").textContent = message;
+    } catch (error) {
+      showHistory(false);
+      $("historyStatus").textContent = error instanceof SnapshotHistory.HistoryError ? error.message :
+        "Could not update local history. Check storage access and reopen history.";
+    } finally {
+      setBusy(false);
+      if (change && !$("historyPanel").hidden) $("historyTitle").focus();
+    }
+  }
+
+  $("showHistory").hidden = false;
+  $("showHistory").onclick = () => {
+    if (busy) return;
+    $("historyStatus").textContent = "";
+    if ($("historyPanel").hidden) refresh();
+    else showHistory(false);
+  };
+  $("cancelDelete").onclick = () => $("deleteDialog").close();
+  $("saveHistory").onclick = () => {
+    if (!fresh) return;
+    refresh(async () => {
+      openedId = await SnapshotHistory.save(fresh, Number($("retention").value));
+      fresh = null;
+      $("keep").hidden = true;
+    }, "Saved this snapshot in this browser profile.");
+  };
+
+  const {protocol, hash} = location;
+  if (hash === "#history") refresh();
+  else if (hash) {
     load(async () => {
       const session = (globalThis.browser ?? globalThis.chrome).storage.session;
-      const key = "inspect:" + location.hash.slice(1);
+      const key = "inspect:" + hash.slice(1);
       const { [key]: record } = await session.get(key);
       await session.remove(key);
       return record;
-    });
+    }, SnapshotHistory.live(protocol, hash));
   }
 })();

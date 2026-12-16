@@ -1,5 +1,6 @@
-// Run a packaged Chrome pilot in a disposable Chromium profile.
+// Run a packaged Chrome or Microsoft Edge pilot in a disposable profile.
 // node tests/chrome.mjs --rounds 100 --screenshots /tmp/te-chrome
+// node tests/chrome.mjs --edge --rounds 100 --screenshots /tmp/te-edge
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -13,20 +14,23 @@ import { parseArgs } from "node:util";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const { values } = parseArgs({ options: {
-  addon: { type: "string", default: "output/chrome" },
+  edge: { type: "boolean", default: false },
+  addon: { type: "string" },
   rounds: { type: "string", default: "1" },
   screenshots: { type: "string" }
 } });
 const rounds = Number(values.rounds);
 assert(Number.isSafeInteger(rounds) && rounds > 0, "Supply a positive --rounds value");
-const source = resolve(values.addon);
+const target = values.edge ? "edge" : "chrome";
+const browserName = values.edge ? "Microsoft Edge" : "Chrome";
+const source = resolve(values.addon ?? join("output", target));
 const manifest = JSON.parse(await readFile(join(source, "manifest.json"), "utf8"));
 assert(!manifest.permissions.some(p => ["webRequestBlocking", "declarativeNetRequestFeedback", "debugger"].includes(p)));
 const output = values.screenshots;
 if (output) await mkdir(output, { recursive: true });
-const temporary = await mkdtemp(join(tmpdir(), "te-chrome-"));
+const temporary = await mkdtemp(join(tmpdir(), "te-" + target + "-"));
 const profile = join(temporary, "profile");
-const addon = join(temporary, "chrome");
+const addon = join(temporary, target);
 const failures = [];
 
 async function until(fn, description) {
@@ -40,12 +44,15 @@ async function until(fn, description) {
 }
 
 async function screenshot(page, name) {
-  if (output) await page.locator("body").screenshot({ path: join(output, "chrome-" + name + ".png") });
+  if (output) await page.locator("body").screenshot({ path: join(output, target + "-" + name + ".png") });
 }
 
 async function launch() {
+  // Use the same unpacked directory across restarts. Reinstalling the
+  // extension would discard the dynamic rule whose persistence we test.
   const ctx = await chromium.launchPersistentContext(profile, {
-    channel: "chromium", executablePath: process.env.CHROMIUM,
+    channel: values.edge ? "msedge" : "chromium",
+    executablePath: values.edge ? process.env.MSEDGE : process.env.CHROMIUM,
     headless: true, acceptDownloads: true,
     args: ["--disable-extensions-except=" + addon, "--load-extension=" + addon,
       "--host-resolver-rules=MAP *.test 127.0.0.1", "--no-proxy-server"]
@@ -56,7 +63,9 @@ async function launch() {
 }
 
 async function openPopup(ctx, page) {
-  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent("serviceworker");
+  if (values.edge) assert.match(await page.evaluate(() => navigator.userAgent), /Edg\//, "Expected Microsoft Edge");
+  const predicate = w => w.url().endsWith("/" + manifest.background.service_worker);
+  const worker = ctx.serviceWorkers().find(predicate) || await ctx.waitForEvent("serviceworker", { predicate });
   const tabId = await worker.evaluate(async url =>
     (await chrome.tabs.query({})).find(tab => tab.url === url)?.id, page.url());
   assert(Number.isInteger(tabId), "Fixture tab does not have host access");
@@ -138,7 +147,7 @@ function checkIdentification(snapshot) {
   }
 }
 
-async function checkReceipt(popup, ctx) {
+async function checkReceipt(popup) {
   await popup.click("#export");
   const fingerprint = await popup.textContent("#fingerprint");
   const checkpoint = await popup.textContent("#checkpoint");
@@ -149,7 +158,8 @@ async function checkReceipt(popup, ctx) {
   assert.doesNotMatch(text, /fixture-private|pixel\.png|data:image/);
   const { snapshot } = JSON.parse(text);
   checkIdentification(snapshot);
-  assert.equal(snapshot.browser, "Chrome");
+  assert.equal(snapshot.browser, browserName);
+  assert.equal(snapshot.policyVersion, target + "-1");
   assert.equal(snapshot.version, manifest.version);
   assert.equal(snapshot.mode, "strict");
   assert(!("matches" in snapshot));
@@ -158,8 +168,9 @@ async function checkReceipt(popup, ctx) {
   assert.equal(images.filter(e => e.outcome === "completed").length, 3);
   assert(!images.some(e => e.outcome === "cancelled" || e.action === "block"),
     "A failed request cannot be attributed to this extension");
-  const [print] = await Promise.all([ctx.waitForEvent("page"), popup.click("#print")]);
+  const print = await openTool(popup, "#print", "receipt.html");
   await print.locator("main:not([hidden])").waitFor();
+  assert((await print.innerText("#meta")).includes(browserName));
   assert.equal(await print.textContent("#checkpoint"), checkpoint);
   assert.equal(await print.textContent("#fingerprint"), fingerprint);
   assert.equal(await print.locator("tbody tr").count(), snapshot.events.length);
@@ -169,7 +180,7 @@ async function checkReceipt(popup, ctx) {
   const failed = snapshot.events.filter(e => e.outcome === "failed").length;
   assert((await print.textContent("#counts")).includes(" · " + failed + " failed"));
   await screenshot(print, "receipt");
-  const pdf = await print.pdf({ format: "A4", path: output && join(output, "chrome-print.pdf") });
+  const pdf = await print.pdf({ format: "A4", path: output && join(output, target + "-print.pdf") });
   assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
   await print.close();
 
@@ -183,8 +194,10 @@ async function checkReceipt(popup, ctx) {
     "--fingerprint", fingerprint, "--checkpoint", checkpoint], { stdio: "pipe" });
   verify(file);
   await checkFile(file, /Valid receipt signature/i);
-  const [review] = await Promise.all([ctx.waitForEvent("page"), popup.click("#inspectSaved")]);
+  const review = await openTool(popup, "#inspectSaved", "inspector.html");
   await review.locator("#report").waitFor();
+  assert(await review.isHidden("#saveHistory"), "An imported JSON cannot become a local history entry");
+  assert((await review.innerText("#meta")).includes(browserName));
   assert.equal(await review.locator("tbody tr").count(), snapshot.events.filter(e => e.kind === "request").length);
   assert(!await review.evaluate(async () =>
     Object.keys(await chrome.storage.session.get(null)).some(k => k.startsWith("inspect:"))));
@@ -215,11 +228,11 @@ async function checkReceipt(popup, ctx) {
   assert.throws(() => verify(altered), /checkpoint/i);
   await checkFile(altered, /Verification failed/i);
   await popup.click("#back");
-  console.log("Verified the signed download in Chromium and Node, rejected an edit and printed the matching receipt.");
+  console.log("Verified the signed download in " + browserName + " and Node, rejected an edit and printed the matching receipt.");
 }
 
 async function checkInspector(popup) {
-  const [report] = await Promise.all([popup.context().waitForEvent("page"), popup.click("#inspect")]);
+  const report = await openTool(popup, "#inspect", "inspector.html");
   await report.locator("#report").waitFor();
   assert.equal(new URL(report.url()).protocol, "chrome-extension:");
   assert.equal(new URL(report.url()).host, new URL(popup.url()).host);
@@ -231,6 +244,8 @@ async function checkInspector(popup) {
   if (!await card.evaluate(el => el.open)) await card.locator("summary").click();
   const rows = card.locator("tbody tr");
   await rows.first().waitFor();
+  const scroller = card.getByRole("region", {name:/Request details for 127\.0\.0\.1/});
+  assert.equal(await scroller.evaluate(el => el.tabIndex), 0);
   assert.equal(await rows.count(), 2);
   for (const [index, status] of [307, 200].entries()) {
     const row = await rows.nth(index).innerText();
@@ -238,15 +253,37 @@ async function checkInspector(popup) {
   }
   assert.doesNotMatch(await report.innerText("#report"), /fixture-private|pixel\.png|target\.png/);
   await screenshot(report, "inspector");
+  assert(await report.isVisible("#saveHistory"), "Fresh snapshot should offer opt-in history");
+  assert.equal(await report.locator("#historyList li").count(), 0);
+  await report.selectOption("#retention", "7");
+  await report.click("#saveHistory");
+  await report.locator("#historyList .openHistory").waitFor();
+  await screenshot(report, "history");
+  await report.reload();
+  await report.click("#showHistory");
+  await report.locator("#historyList .openHistory").click();
+  await report.locator("#origin").filter({hasText:/Local history/}).waitFor();
+  assert.equal(await report.textContent("#site"), "localhost");
+  assert(await report.isHidden("#saveHistory"));
+  if (await report.isHidden("#historyPanel")) await report.click("#showHistory");
+  await report.locator("#historyList .removeHistory").click();
+  await report.click("#confirmDelete");
+  await report.locator("#historyCount").filter({hasText:/No saved snapshots/}).waitFor();
   await report.close();
 }
 
 async function openTool(parent, selector, file) {
-  const [tool] = await Promise.all([parent.context().waitForEvent("page"), parent.click(selector)]);
+  // A newly opened tab can also belong to the browser itself. Wait for
+  // the requested extension page, including when it starts at about:blank.
+  const ctx = parent.context();
+  const previous = new Set(ctx.pages());
   const expected = new URL(file, parent.url());
-  await tool.waitForURL(url => url.protocol === "chrome-extension:" &&
-    url.host === expected.host && url.pathname === expected.pathname);
-  return tool;
+  await parent.click(selector);
+  return until(() => ctx.pages().find(page => {
+    if (previous.has(page) || !page.url()) return false;
+    const url = new URL(page.url());
+    return url.protocol === "chrome-extension:" && url.host === expected.host && url.pathname === expected.pathname;
+  }), file);
 }
 
 async function checkTraceTools(trace) {
@@ -283,8 +320,21 @@ async function checkTraceTools(trace) {
   await aliases.fill("#sender", "mailer.test");
   await aliases.click("#addNote");
   await saved.filter({ hasText: "mailer.test" }).waitFor();
+  await aliases.locator("#chronology").filter({hasText:"mailer.test"}).waitFor();
+  const sample = await aliases.evaluate(() => Receipts.create({site:"shop.test",
+    events:[{kind:"request",host:"mailer.test",method:"GET",type:"image",
+      time:new Date().toISOString(),outcome:"completed"}]}));
+  const compare = () => aliases.setInputFiles("#aliasReceipt", {name:"sample.json",
+    mimeType:"application/json", buffer:Buffer.from(JSON.stringify(sample))});
+  await compare();
+  await aliases.locator("#receiptReview").filter({hasText:/Signature verified.*1 exact sender match/}).waitFor();
   assert.doesNotMatch(await aliases.innerText("body"), /fixture-private/);
   await screenshot(aliases, "alias");
+  await aliases.click("#forgetReceipt");
+  assert.equal(await aliases.textContent("#receiptReview"), "");
+  sample.snapshot.events[0].host = "changed.test";
+  await compare();
+  await aliases.locator("#receiptReview").filter({hasText:/Could not verify/}).waitFor();
   await aliases.click("#clear");
   await aliases.click("#confirm");
   await aliases.locator("#empty").waitFor();
@@ -322,17 +372,25 @@ async function checkTrace(page, popup, change) {
   });
   await restored();
   await screenshot(trace, "trace-start");
+  assert(!await trace.isChecked("#query"));
+  assert(!await trace.isChecked("#audio"));
+  await trace.check("#query");
+  await trace.check("#audio");
   await trace.check("#email");
   await trace.click("#start");
   await trace.locator("#stop").waitFor();
   await trace.click("#return");
-  await page.click("#testEmail");
   await page.click("#read");
   const event = (kind, text) => trace.locator("#events button." + kind).filter({ hasText: text });
   const email = event("read", "Email field read");
   const request = event("request", "localhost");
-  await email.filter({ hasText: "localhost" }).waitFor();
   await event("read", /canvas|toDataURL/i).waitFor();
+  // A page report alone must leave the baseline request count at zero.
+  const rows = trace.locator("#comparison tbody tr");
+  assert(await trace.isVisible("#mark"), "Live trace should offer a comparison marker");
+  await trace.click("#mark");
+  await page.click("#testEmail");
+  await email.filter({ hasText: "localhost" }).waitFor();
   await event("call", /fetch/i).waitFor();
   await request.filter({ hasText: "HTTP 200" }).click();
   const details = trace.locator("#details");
@@ -347,24 +405,76 @@ async function checkTrace(page, popup, change) {
   await trace.selectOption("#filter", "request");
   assert.equal(await email.count(), 0);
   assert.equal(await request.count(), 1);
+  // A filter hiding network activity must not affect the comparison.
+  await trace.selectOption("#filter", "read");
+  assert.equal(await request.count(), 0);
+  await trace.click("#finish");
+  await rows.waitFor();
+  const header = await rows.locator("th").innerText();
+  assert.match(header, /localhost/);
+  assert.match(header, /GET/);
+  assert.deepEqual(await rows.locator("td").allInnerTexts(), ["0", "1"]);
+  await rows.locator("td button").click();
+  assert.equal(await trace.inputValue("#filter"), "all");
+  assert.match(await details.innerText(), /GET.*localhost/);
+  assert.match(await details.innerText(), /contents unknown/i);
+  assert.doesNotMatch(await trace.innerText("#comparison"), /trace-example|fixture-private|\/hits|https?:\/\//);
+  await screenshot(trace, "comparison");
+  assert.match(await details.innerText(), /No single query value/);
+  await page.click("#readAudio");
+  await event("read", /Audio read/).waitFor();
+  await page.click("#sendExample");
+  await page.locator("#deliveryResult").filter({hasText:"Receiver confirmed"}).waitFor();
+  await request.filter({hasText:"Possible email in URL"}).filter({hasText:"HTTP 200"}).click();
+  assert.match(await details.innerText(), /query value looked like an email/i);
+  assert.match(await details.innerText(), /prepared to send/i);
+  assert.match(await details.innerText(), /2 retained/);
+  assert.doesNotMatch(await trace.innerText("#live"), /trace-example|test.invalid|%40|\/delivery/);
+  await screenshot(trace, "evidence");
+  await trace.selectOption("#filter", "possibleEmail");
+  assert.equal(await request.count(), 1);
+  assert.match(await request.innerText(), /Possible email in URL/);
+  const stored = await trace.evaluate(async () => [await chrome.storage.session.get(null), await chrome.storage.local.get(null)]);
+  assert.doesNotMatch(JSON.stringify(stored), /queryHint|sendStage|trace-example|test\.invalid|\/delivery|getChannelData/);
   const { snapshot } = await change("receipt");
   assert(snapshot.events.every(e => e.kind === "request" || e.kind === "canvas"));
-  assert.doesNotMatch(JSON.stringify(snapshot), /trace-example|fixture-private|\/hits/);
+  assert.doesNotMatch(JSON.stringify(snapshot), /trace-example|fixture-private|\/hits|"comparison":|queryHint|sendStage|\/delivery|test.invalid|getChannelData/);
 
   await trace.click("#stop");
   await trace.locator("#start").waitFor();
   assert.equal(await trace.locator("#events button").count(), 0);
+  assert.equal(await rows.count(), 0);
   assert.equal(await details.textContent(), "");
   await restored();
   assert.equal(await trace.inputValue("#filter"), "all");
   assert(!await trace.isChecked("#email"));
+  assert(!await trace.isChecked("#query"));
+  assert(!await trace.isChecked("#audio"));
+
+  // URL review can run alone without any instrumented reads or script calls.
+  await trace.uncheck("#canvas");
+  await trace.check("#query");
+  await trace.click("#start");
+  await trace.locator("#stop").waitFor();
+  await page.click("#sendExample");
+  await request.filter({hasText:"Possible email in URL"}).waitFor();
+  assert.equal(await trace.locator("#events .read, #events .call").count(), 0);
+  await restored();
+  await trace.click("#stop");
+  await trace.locator("#start").waitFor();
 
   // Advance only this throwaway extension page's clock. The watched document
   // must restore its methods on disconnect, even if its own clock hasn't moved.
   await trace.click("#start");
   await trace.locator("#stop").waitFor();
+  await page.click("#testEmail");
+  await request.waitFor();
+  await trace.click("#mark");
   await page.click("#read");
   await event("read", /canvas/i).waitFor();
+  await trace.click("#finish");
+  await rows.waitFor();
+  assert.deepEqual(await rows.locator("td").allInnerTexts(), ["1", "0"]);
   await trace.evaluate(() => {
     window.originalNow = Date.now;
     Date.now = () => window.originalNow() + 301000;
@@ -372,6 +482,7 @@ async function checkTrace(page, popup, change) {
   await trace.locator("#message").filter({hasText:/elapsed/}).waitFor();
   await trace.evaluate(() => { Date.now = window.originalNow; delete window.originalNow; });
   assert.equal(await trace.locator("#events button").count(), 0);
+  assert.equal(await rows.count(), 0);
   await restored();
   await trace.click("#start");
   await trace.locator("#stop").waitFor();
@@ -383,16 +494,42 @@ async function checkTrace(page, popup, change) {
   await trace.click("#start");
   await trace.locator("#stop").waitFor();
   await trace.selectOption("#filter", "all");
+  await trace.click("#mark");
   await page.click("#testEmail");
   await event("call", /fetch/i).waitFor();
   await request.waitFor();
   assert.equal(await email.count(), 0, "Email reads must stay off unless explicitly selected");
+  await trace.click("#finish");
+  await rows.waitFor();
+  await trace.click("#resetComparison");
+  assert.equal(await rows.count(), 0);
+  assert.equal(await request.count(), 1, "Resetting the comparison must preserve live events");
+  await page.click("#sendExample");
+  await request.nth(1).waitFor();
+  assert.equal(await request.filter({hasText:"Possible email in URL"}).count(),0);
+  // A long destination must wrap inside its own column at narrow widths.
+  // The test resolver points *.test at the loopback fixture, which rejects
+  // unrecognised hosts. A failed image is still a browser observation.
+  await trace.click("#clear");
+  await trace.click("#mark");
+  const longHost = "quite-a-long-synthetic-destination-for-this-test.example.test";
+  await page.evaluate(host => window.imageRequest(host), longHost);
+  await event("request", longHost).waitFor();
+  await trace.click("#finish");
+  await rows.waitFor();
+  assert.deepEqual(await rows.locator("td").allInnerTexts(), ["0", "1"]);
+  const size = trace.viewportSize();
+  await trace.setViewportSize({width:360, height:740});
+  const fits = await rows.locator("th").evaluate(cell => cell.scrollWidth <= cell.clientWidth + 1);
+  assert(fits, "A long hostname overflows the request counts");
+  await trace.setViewportSize(size);
   await page.reload();
   await trace.locator("#stop").waitFor({ state: "hidden" });
   assert.equal(await trace.locator("#events button").count(), 0);
+  assert.equal(await rows.count(), 0);
   await checkTraceTools(trace);
   await trace.close();
-  console.log("Verified opt-in trace, stop, navigation cleanup, synthetic flow cases and alias lifecycle.");
+  console.log("Verified opt-in trace, request comparison, stop, navigation cleanup, synthetic flow cases and alias lifecycle.");
 }
 
 async function exercise(ctx, url) {
@@ -483,7 +620,7 @@ async function exercise(ctx, url) {
   await screenshot(popup, "matches");
   console.log("Tab matches:", (await popup.innerText("#rules [role=status]")).replaceAll("\n", " "));
   await popup.click("#activityTab");
-  await checkReceipt(popup, ctx);
+  await checkReceipt(popup);
   for (let round = 1; round < rounds; round++) {
     await images(1, 0);
     await allow();
@@ -539,7 +676,7 @@ async function exercise(ctx, url) {
       await checkInspector(popup);
     } else {
       await popup.click("#export");
-      const [print] = await Promise.all([ctx.waitForEvent("page"), popup.click("#print")]);
+      const print = await openTool(popup, "#print", "receipt.html");
       await print.locator("#chains").waitFor();
       assert.match(await print.innerText("#chains"), /127\.0\.0\.1/);
       const table = await print.innerText("tbody");
@@ -552,6 +689,24 @@ async function exercise(ctx, url) {
   }
   console.log("Inspector and signed 307 → 200 chains verified with two cold and zero warm server hits.");
   await checkTrace(page, popup, change);
+  await images(1, 1);
+  await popup.locator('#activity .event[data-host="127.0.0.1"]').first().click();
+  await popup.click("#blockMatch");
+  await screenshot(popup, "block-confirm");
+  await popup.click("#confirmBlockMatch");
+  await until(async () => (await state()).blocks.length === 1, "tab block");
+  await images(1, 0);
+  await stopWorker(ctx, popup);
+  await images(1, 0);
+  await expectHits(1, () => page.evaluate(() =>
+    fetch("http://127.0.0.1:" + location.port + "/pixel.png", {mode:"no-cors"}).then(() => true)),
+    "a fetch to the same host stays outside the image block");
+  await popup.click("#tabBlocks");
+  await popup.click("#removeBlock-0");
+  await until(async () => !(await state()).blocks.length, "block removal");
+  await images(1, 1);
+  await popup.reload();
+  console.log("Verified opt-in URL and audio signals, history, alias review and tab block at the receiver.");
 
   // A separate site and a DNS-style destination allow testing both exact
   // hostname matching and the documented subdomain scope on the top frame.
@@ -603,7 +758,7 @@ try {
   // Let Chromium create and cache its compiled rules in a scratch copy.
   await cp(source, addon, { recursive: true, filter: path => basename(path) !== "_metadata" });
   browser = await launch();
-  console.log("Chromium", browser.browser().version(), "extension", manifest.version);
+  console.log(values.edge ? browserName : "Chromium", browser.browser().version(), "extension", manifest.version);
   await exercise(browser, url);
   await browser.close();
   browser = await launch();

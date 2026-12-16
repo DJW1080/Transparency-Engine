@@ -9,7 +9,8 @@
     return node;
   };
   const reason = { default: "Default policy", site: "Site rule", once: "One-time exception",
-    tracker: "Tracker list", strict: "Strict mode" };
+    tracker: "Tracker list", strict: "Strict mode", tab: "Tab block" };
+  const tabControls = PopupInsights.tabControls({show, button, actions, back, change, subdomains:false});
   const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const content = $("content");
   let tabId, state, sequence = 0, lastFocus, expiry, pendingDetail;
@@ -128,15 +129,16 @@
       return;
     }
     const saved = state.rules.find(r => r.host === e.host);
-    paragraph(content, "Future requests on " + state.site, "Rules cover this host across paths and ports. Blocking can break features.");
+    paragraph(content, "Future requests on " + state.site, "Block here and Always allow here apply across tabs to all resource types and methods on this destination, even after a restart. Tab blocks take priority. Blocking may break features.");
     const buttons = [];
-    if (e.outcome === "cancelled" && e.method === "GET") {
-      buttons.push(button("once", "Allow once", () => change("once", { eventId: e.id }), true));
+    const blocked = tabControls.addButton(buttons, state, e);
+    if (!blocked && e.outcome === "cancelled" && e.method === "GET") {
+      buttons.unshift(button("once", "Allow once", () => change("once", { eventId: e.id }), true));
       paragraph(content, "", "Allow once covers the next matching GET of this type in this tab for 60 seconds. Retry without reloading.");
     }
     for (const [rule, title] of [["block", "Block here"], ["allow", "Always allow here"]]) {
-      if (saved?.rule !== rule) buttons.push(button(rule, title,
-        () => change("rule", { host: e.host, rule }), buttons.length === 0));
+      if (saved?.rule !== rule && !(blocked && rule === "allow")) buttons.push(button(rule, title,
+        () => change("rule", { host: e.host, rule })));
     }
     if (saved) buttons.push(button("resetRule", "Remove rule", () => change("rule", { host: e.host, rule: null })));
     actions(...buttons);
@@ -194,6 +196,7 @@
     $("notice").textContent = warnings.join(" ");
     $("notice").hidden = !warnings.length;
     $("accessPanel").hidden = access;
+    tabControls.render(state);
     clearTimeout(expiry);
     $("grant").hidden = !grant;
     if (grant) {
@@ -236,15 +239,15 @@
   function settings() {
     show("Settings and privacy");
     paragraph(content, "Protection on all sites", "Standard blocks listed third-party trackers. Strict blocks all covered third-party resources. Site rules override both modes. The selector on the main screen changes the default for all sites.");
-    paragraph(content, "Saved rules", state.ruleCount + " saved across all websites. Rules remain on this device until removed. Top-level visits are never blocked.");
+    paragraph(content, "Saved rules", state.ruleCount + " saved across all websites. Rules remain on this device until removed. Top-level visits are never blocked. Separate tab blocks take priority until removed or the tab closes.");
     if (state.ruleCount) actions(button("resetAll", "Remove all site rules", () => {
       show("Remove all site rules?");
-      paragraph(content, "", "This removes saved blocks and allowances for every website. Your protection mode stays the same.");
+      paragraph(content, "", "This removes saved blocks and allowances for every website. Your protection mode and temporary tab blocks stay the same.");
       actions(button("confirmReset", "Remove all rules", () => change("resetAll"), true), button("cancel", "Cancel", back));
     }));
     paragraph(content, "Private by default", "Activity stays in memory for this page, up to 200 entries. New pages and closed tabs discard it. The extension sends no history to Technification. Exports can contain sensitive hostnames.");
     paragraph(content, "What gets recorded", PopupInsights.privacy);
-    paragraph(content, "Trace tools", "Optional live traces stay in memory and clear when stopped. Alias checks save sites, keyed matches and optional notes on this device until you delete them. Both stay out of receipts.");
+    PopupInsights.privacyTools(content, button, paragraph);
     paragraph(content, "Coverage", "Firefox limits access on some pages. Permissions, caching and other extensions can affect what appears. Canvas signals can be imitated or missed. Request contents are excluded.");
     paragraph(content, "Verify a receipt", "Check a saved JSON file locally. Compare the key fingerprint or checkpoint with a copy saved separately.");
     const file = el("input");
@@ -337,7 +340,7 @@
   $("export").onclick = () => review().catch(fail);
   $("clear").onclick = () => {
     show("Clear this timeline?");
-    paragraph(content, state.site, "This stops any live trace and removes the current page’s activity and any one-time allowance. Saved site rules and exported files stay unchanged.");
+    paragraph(content, state.site, "This stops any live trace and removes the current page’s activity and any one-time allowance. Tab blocks, saved site rules and exported files stay unchanged.");
     actions(button("confirmClear", "Clear activity", async () => { await PopupInsights.stopTrace(tabId); await change("clear"); }, true), button("cancel", "Cancel", back));
   };
   document.addEventListener("keydown", e => {

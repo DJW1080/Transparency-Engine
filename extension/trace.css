@@ -10,6 +10,9 @@ legend {font-weight:700;margin-bottom:10px;padding:0}
 label {cursor:pointer;display:flex;align-items:center;gap:7px}
 input {margin:0;width:17px;height:17px;accent-color:var(--blue)}
 #options p {margin:15px 0 18px;color:#364d67}
+.queryOption {border-top:1px solid #ccdef2;padding-top:16px;font-weight:650}
+#options #queryInfo {margin-top:6px}
+#options input {flex:none}
 .controls span,.subtle,#none,#details p,.tools span {font-size:14px;color:var(--muted)}
 button {font-weight:600}
 button:hover {background:#edf6ff}
@@ -18,6 +21,24 @@ button:disabled {opacity:.55;cursor:default}
 #start:hover {background:#004388}
 #stop {color:#9e3519;border-color:#d3aa9d}
 #clock {font-variant-numeric:tabular-nums;color:#087359}
+#live {margin-top:16px}
+#compareBox {padding:16px 20px;border-radius:10px;border:1px solid #ccdef2;background:#f6faff;margin-bottom:26px}
+#compareTitle {font-size:18px;letter-spacing:-.02em}
+#compareHint {margin:4px 0 0}
+#mark,#finish {background:var(--blue);color:white;border-color:transparent}
+#mark:hover,#finish:hover {background:#004388}
+.compareScroll {max-height:32vh;overflow:auto;margin:14px 0 10px;border:1px solid var(--line);border-radius:7px}
+#comparison table {min-width:0;table-layout:fixed;white-space:normal;background:white;font-size:14px}
+#comparison thead th {position:sticky;top:0;border-top:0}
+#comparison thead th:first-child {width:58%}
+#comparison :is(th,td):not(:first-child) {text-align:center}
+#comparison :is(th,td) {vertical-align:middle;overflow-wrap:anywhere;padding:7px 14px}
+#comparison small {font-weight:450;color:var(--muted);font-size:13px;margin-left:10px}
+#comparison tbody th {background:white;color:var(--ink)}
+#comparison th span {display:inline-block;margin-left:12px;font-size:12px;color:#126555}
+#comparison td {color:var(--muted)}
+#comparison td button {min-width:40px;color:var(--blue);border-color:#bfd4ed;padding:5px 10px}
+#comparison .subtle {font-size:13px;margin:0}
 .tools {display:grid;grid-template-columns:repeat(2,1fr);gap:18px;margin-top:18px}
 .tools a {display:grid;gap:6px;border:1px solid var(--line);padding:18px 20px;border-radius:10px}
 .tools a:hover {background:#f7fbff;text-decoration:none;border-color:#9cb9d7}
@@ -36,12 +57,22 @@ button:disabled {opacity:.55;cursor:default}
 #details {border-radius:10px;padding:20px;background:var(--soft);overflow-wrap:anywhere}
 #details h3 {line-height:1.3;font-size:20px;margin:6px 0 12px}
 #details h4 {margin:18px 0 4px}
+.observation {border-left:3px solid var(--blue);padding:10px 14px;background:white;border-radius:0 6px 6px 0}
+.observation p {margin-bottom:0}
+.attention {display:block;color:#864209}
+#events .attention {font-size:13px}
+#details small {color:var(--muted)}
 #details button {display:block;width:100%;text-align:left;margin-top:6px;overflow-wrap:anywhere}
 #details b {display:block;margin:12px 0 4px}
 footer {margin:28px 0;padding-top:16px;border-top:1px solid var(--line)}
 @media(max-width:740px) {
+  #compareBox {padding:13px}
+  #comparison thead th:first-child {width:46%}
+  #comparison :is(th,td) {padding:8px 5px}
+  #comparison small,#comparison th span {display:block;margin:2px 0 0;font-size:12px}
   .layout,.tools {grid-template-columns:minmax(0,1fr);gap:14px}
   #options {padding:16px}
   #events {max-height:35vh}
+  .filters select {width:100%}
   #events button {grid-template-columns:62px minmax(0,1fr);gap:1px 5px}
 }

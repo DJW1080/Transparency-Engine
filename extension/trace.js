@@ -18,37 +18,106 @@
   function name(e) {
     if (e.kind === "request") return e.method + " · " + e.host;
     if (e.kind === "call") return e.api + " called";
+    if (TraceLog.isAudio(e.api)) return "Audio read · " + e.api;
     return e.api === "email" ? "Email field read" : "Canvas read · " + e.api;
   }
   function script(e) {
     return e.script ? "Possible script host · " + e.script : "Script host unavailable";
+  }
+  const resource = type => type === "xmlhttprequest" ? "fetch or XHR" : type;
+
+  function comparisonRow(group) {
+    const {host, method, type, before, after} = group;
+    const row = document.createElement("tr");
+    const heading = make("th", host);
+    heading.scope = "row";
+    heading.append(make("small", method + " · " + resource(type)));
+    if (!before.length || !after.length) {
+      heading.append(make("span", before.length ? "Only before" : "Only after"));
+    }
+    row.append(heading);
+    for (const [period, ids] of [["before", before], ["after", after]]) {
+      const cell = document.createElement("td");
+      if (ids.length) {
+        const link = make("button", String(ids.length));
+        link.setAttribute("aria-label", ids.length + " " + period + " the mark. Inspect latest " +
+          method + " · " + host + " · " + resource(type));
+        link.onclick = () => {
+          select(ids.at(-1));
+          $("details").focus();
+        };
+        cell.append(link);
+      } else cell.textContent = "0";
+      row.append(cell);
+    }
+    return row;
+  }
+  function showComparison(log) {
+    const result = log.comparison;
+    $("mark").hidden = log.marked || Boolean(log.dropped);
+    $("finish").hidden = !log.marked || Boolean(result);
+    $("resetComparison").hidden = !log.marked;
+    $("resetComparison").textContent = result ? "Reset comparison" : "Cancel";
+    $("compareTitle").textContent = result ? "Before and after the mark" :
+      log.marked ? "Watching after the mark" : "Compare requests";
+    $("comparison").hidden = !result;
+    $("comparisonRows").replaceChildren();
+    $("beforeTime").textContent = $("afterTime").textContent = "";
+    const hint = $("compareHint");
+    if (log.dropped) {
+      hint.textContent = "Earlier rows were lost. Clear rows to start a fresh comparison.";
+    } else if (!result) {
+      hint.textContent = log.marked ?
+        "Do one thing on the page, then return here to compare." :
+        "Before includes requests since Start or Clear rows. Mark just before one action.";
+    } else {
+      const duration = ms => ms < 100 ? "under 0.1 s" : (ms / 1000).toFixed(1) + " s";
+      $("beforeTime").textContent = duration(result.beforeMs);
+      $("afterTime").textContent = duration(result.afterMs);
+      hint.textContent = result.rows.length ?
+        "Counts stay fixed as the trace continues. Select a count to inspect its latest request." :
+        "No browser requests were observed in either period. Some activity can be missed.";
+      const change = row => row.after.length - row.before.length;
+      const rows = [...result.rows].sort((a,b) => change(b) - change(a));
+      $("comparisonRows").replaceChildren(...rows.map(comparisonRow));
+    }
   }
   function showDetails(log) {
     const panel = $("details");
     const event = log.events.find(e => e.id === selected);
     panel.replaceChildren();
     if (!event) {
-      panel.append(make("h3","Follow a request"),
-        make("p","Select a browser request to inspect its destination and outcome, then review nearby page reports."));
+      panel.append(make("h3","What left this page?"),
+        make("p","Select a request to check its destination, possible contents and outcome. Select a read to see what the page reported."));
       return;
     }
     const request = event.kind === "request";
+    const info = TraceLog.explain(event, log.events);
     const label = make("div",(request ? "Browser observation" : "Page report") + " · " + clock.format(event.time));
     label.className = "label";
     panel.append(label, make("h3",name(event)));
     if (request) {
-      const service = RequestInspector.describe(event);
-      panel.append(make("b",RequestInspector.outcome(event)),make("p",RequestInspector.context(event)),
-        make("b",service.name + " · " + service.basis), make("p",service.note));
+      const {service} = info;
+      const outcome = make("div","");
+      outcome.className = "observation";
+      outcome.append(make("strong", RequestInspector.outcome(event) + " · " + resource(event.type)),
+        make("p", (event.sendStage && event.outcome !== "unconfirmed" ? "The browser prepared to send. " : "") + info.delivery));
+      panel.append(outcome, make("p",RequestInspector.context(event)),
+        make("p",info.frequency + " retained " + (info.frequency === 1 ? "request" : "requests") + " with this host, method and type."));
       const path = RequestInspector.chain(event, log.events);
       if (path) panel.append(make("p","Redirect chain · " + path));
-      panel.append(make("b","Request contents unknown"),
-        make("p","An observed request cannot establish what reached the server or which value a script used."));
+      const flagged = event.queryHint === "possibleEmail";
+      const heading = make("h4",flagged ? "Possible email in URL" : "Request contents unknown");
+      if (flagged) heading.className = "attention";
+      panel.append(heading, make("p",info.data), make("p",info.limit),
+        make("h4", service.name + " · " + service.basis), make("p",service.note), make("p",service.possible));
+      if (service.source) panel.append(make("small","Reference · " + service.source));
+      panel.append(make("h4","What you can do"), make("p",info.advice),
+        make("p","To limit future requests, select the request in the shield and review its block options. Blocking may interrupt the site."));
     } else {
-      panel.append(make("b",script(event)),make("p",event.kind === "call" ?
-        "A page script called this API. Its arguments and destination were not inspected." :
-        "The page reported a read. The value was not recorded. It may have been used entirely on this page."),
-        make("p","A script host comes from a reported call stack. A site can change or suppress this information."));
+      panel.append(make("b",script(event)), make("p",info.data),
+        make("p",info.frequency + " retained " + (info.frequency === 1 ? "report" : "reports") + " for this API."),
+        make("p",info.limit));
     }
     // Show context on both sides of the selection. The two channels can
     // arrive out of order. No inferred edges or links enter a receipt.
@@ -77,13 +146,15 @@
     if (partial) alerts.push("Some page hooks or document identifiers were unavailable.");
     if (limited) alerts.push("The 1,000 page report limit was reached. Further page reports are omitted.");
     if (log.dropped) alerts.push(log.dropped + " older entries were discarded.");
+    if (log.dropped && (!$("mark").hidden || !$("resetComparison").hidden)) showComparison(log);
     $("gaps").hidden = !alerts.length;
     $("gaps").textContent = alerts.join(" ");
     $("counts").textContent = ["read","call","request"].map(kind => {
       const n = log.events.filter(e => e.kind === kind).length;
       return n + " " + kind + (n === 1 ? "" : "s");
     }).join(" · ");
-    const visible = log.events.filter(e => $("filter").value === "all" || e.kind === $("filter").value);
+    const filter = $("filter").value;
+    const visible = log.events.filter(e => filter === "all" || e.kind === filter || e.queryHint === filter);
     $("none").hidden = visible.length > 0;
     $("none").textContent = log.events.length ? "No matching events yet." :
       "No events yet. Return to the watched page and interact with it.";
@@ -97,11 +168,15 @@
         row.className = e.kind;
         row.dataset.id = e.id;
         row.append(make("time",clock.format(e.time)),make("span",name(e)),make("small",""));
+        if (e.queryHint === "possibleEmail") {
+          const flag = make("strong","Possible email in URL");
+          flag.className = "attention";
+          row.children[1].append(flag);
+        }
         row.onclick = () => { selected = e.id; render(); };
       }
       row.setAttribute("aria-pressed",String(selected === e.id));
-      const type = e.type === "xmlhttprequest" ? "fetch or XHR" : e.type;
-      row.lastChild.textContent = e.kind === "request" ? RequestInspector.outcome(e) + " · " + type : script(e);
+      row.lastChild.textContent = e.kind === "request" ? RequestInspector.outcome(e) + " · " + resource(e.type) : script(e);
       if (cursor !== row) list.insertBefore(row,cursor);
       cursor = row.nextElementSibling;
     }
@@ -118,16 +193,18 @@
     for (const off of prior.cleanup) off();
     prior.port?.disconnect();
     prior.log?.clear();
+    if (prior.log) showComparison(prior.log);
     clearTimeout(timer);
     timer = selected = null;
     $("live").hidden = $("running").hidden = true;
     $("events").replaceChildren();
     $("details").replaceChildren();
     $("filter").value = "all";
-    $("email").checked = false;
+    $("email").checked = $("audio").checked = $("query").checked = false;
     $("canvas").checked = true;
     $("counts").textContent = $("gaps").textContent = "";
     $("label").textContent = "Watch off";
+    $("message").hidden = false;
     $("message").textContent = message;
     $("more").hidden = false;
     $("options").hidden = false;
@@ -137,7 +214,7 @@
   }
   const ended = () => stop("The page disconnected or changed. This trace was erased.");
   function update() {
-    $("start").disabled = Boolean(watch) || (!$("canvas").checked && !$("email").checked);
+    $("start").disabled = Boolean(watch) || !["canvas","audio","email","query"].some(id => $(id).checked);
   }
   async function info() {
     if (!target) return null;
@@ -161,6 +238,9 @@
   async function start() {
     if (watch || $("start").disabled) return;
     const email = $("email").checked, canvas = $("canvas").checked;
+    const audio = $("audio").checked, query = $("query").checked;
+    const reads = canvas && email ? "both" : canvas ? "canvas" : email ? "email" : "";
+    const mode = [reads, audio && "audio"].filter(Boolean).join("+") || "network";
     const session = watch = {cleanup: [], until:Date.now()+300000};
     update();
     const listen = (event, fn, ...args) => {
@@ -184,7 +264,7 @@
           from.frameId !== 0 || !Policy.host(from.url)) return;
       session.port = port;
       const { documentId } = from;
-      const log = session.log = TraceLog.create({tabId, documentId, email, canvas, browser:browserName});
+      const log = session.log = TraceLog.create({tabId, documentId, email, canvas, audio, query, browser:browserName});
       listen(port.onDisconnect, ended);
       listen(port.onMessage, msg => {
         if (watch !== session) return;
@@ -192,10 +272,12 @@
         if (msg.type === "started") {
           clearTimeout(timeout);
           session.partial = msg.partial || !documentId;
-          $("label").textContent = "Watching · " + [canvas && "Canvas", email && "Email fields"].filter(Boolean).join(" + ");
+          $("label").textContent = "Watching · " + [canvas && "Canvas", audio && "Audio",
+            email && "Email fields", query && "URL check"].filter(Boolean).join(" + ");
           $("options").hidden = $("more").hidden = true;
           $("live").hidden = $("running").hidden = false;
-          $("message").textContent = "Use the watched tab, then return here to explore the reports.";
+          $("message").hidden = true;
+          showComparison(log);
           tick();
           render();
         } else if (msg.type === "limit") { session.limited = true; schedule(); }
@@ -203,7 +285,7 @@
       });
       try {
         const filter = {urls:["http://*/*","https://*/*"], tabId};
-        for (const [event,phase] of [["onBeforeRequest","start"],["onCompleted","complete"],
+        for (const [event,phase] of [["onBeforeRequest","start"],["onSendHeaders","send"],["onCompleted","complete"],
           ["onBeforeRedirect","redirect"],["onErrorOccurred","error"]]) {
           listen(api.webRequest[event], d => {
             if (watch !== session || d.tabId !== tabId) return;
@@ -217,7 +299,7 @@
         listen(api.permissions.onRemoved, ended);
         const interval = setInterval(tick, 1000);
         session.cleanup.push(() => clearInterval(interval));
-        port.postMessage({watch: email ? (canvas ? "both" : "email") : "canvas"});
+        port.postMessage({watch:mode});
       } catch { fail(); }
     });
     try {
@@ -226,12 +308,36 @@
     } catch { if (watch === session) fail(); }
   }
 
-  $("canvas").onchange = $("email").onchange = update;
+  for (const id of ["canvas","audio","email","query"]) $(id).onchange = update;
   $("start").onclick = start;
   $("stop").onclick = () => stop("Stopped and erased this trace.");
-  $("clear").onclick = () => { watch?.log?.clear(); selected = null; render(); };
+  $("clear").onclick = () => {
+    if (!watch?.log) return;
+    watch.log.clear();
+    selected = null;
+    showComparison(watch.log);
+    render();
+  };
   $("filter").onchange = () => { selected = null; render(); };
-  $("return").onclick = () => api.tabs.update(tabId,{active:true}).catch(ended);
+  const returnToPage = () => api.tabs.update(tabId,{active:true}).catch(ended);
+  $("return").onclick = returnToPage;
+  $("mark").onclick = () => {
+    if (!watch?.log?.mark()) return;
+    showComparison(watch.log);
+    $("finish").focus();
+    returnToPage();
+  };
+  $("finish").onclick = () => {
+    if (!watch?.log?.finishComparison()) return;
+    showComparison(watch.log);
+    $("resetComparison").focus();
+  };
+  $("resetComparison").onclick = () => {
+    if (!watch?.log) return;
+    watch.log.resetComparison();
+    showComparison(watch.log);
+    $("mark").focus();
+  };
   window.addEventListener("pagehide", ended);
   document.addEventListener("visibilitychange", () => {
     if (watch && Date.now() >= watch.until) stop("Five minutes elapsed. The live trace was erased.");

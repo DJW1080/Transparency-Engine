@@ -1,4 +1,4 @@
-"""Run with python3 -B tests/flow_probe.py [--browser firefox|chromium].
+"""Run with python3 -B tests/flow_probe.py [--browser firefox|chromium|edge|all].
 
 This controlled A/B/A experiment uses a read-only test field, two loopback hosts
 and a disposable Manifest V3 observer. It never loads the user's browser profile
@@ -170,12 +170,12 @@ def firefox_run(directory, addon, site):
         return read(site, "#result"), read(ff.popup_url, "#report")
 
 
-def chromium_run(directory, addon, site):
+def chromium_run(directory, addon, site, name):
     data = subprocess.check_output([
-        "node", str(FLOW / "chromium.cjs"), str(directory / "profile"), str(addon), site
+        "node", str(FLOW / "chromium.cjs"), str(directory / "profile"), str(addon), site, name
     ], timeout=60, text=True)
     result = json.loads(data)
-    print("Chromium", result["version"])
+    print("Microsoft Edge" if name == "edge" else "Chromium", result["version"])
     return result["passes"], result["report"]
 
 
@@ -242,14 +242,16 @@ def verify(name, passes, report, received):
 
 
 def run(name):
-    driver = firefox_run if name == "firefox" else chromium_run
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server, TemporaryDirectory() as temp:
         directory = Path(temp)
         addon, site = prepare(server, directory, name)
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            passes, report = driver(directory, addon, site)
+            if name == "firefox":
+                passes, report = firefox_run(directory, addon, site)
+            else:
+                passes, report = chromium_run(directory, addon, site, name)
         finally:
             server.shutdown()
             thread.join()
@@ -260,10 +262,12 @@ def run(name):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Test A/B/A data flows on loopback only")
-    parser.add_argument("--browser", choices=["firefox", "chromium", "both"], default="both")
+    browsers = ("firefox", "chromium", "edge")
+    parser.add_argument("--browser", choices=[*browsers, "both", "all"], default="both",
+                        help="The default 'both' runs Firefox and Chromium. 'all' adds Microsoft Edge.")
     args = parser.parse_args()
     if not __debug__:
         parser.error("Run without -O so validation checks are active.")
     print("Synthetic field A / B / A. Separate copy always A. A missing match is inconclusive.")
-    for choice in ("firefox", "chromium") if args.browser == "both" else [args.browser]:
+    for choice in {"both": browsers[:2], "all": browsers}.get(args.browser, [args.browser]):
         run(choice)

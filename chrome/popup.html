@@ -28,13 +28,13 @@
   </svg>
   <header>
     <img src="shield.svg" width="25" height="25" alt="">
-    <strong>Transparency Engine</strong>
+    <h1>Transparency Engine</h1>
     <button id="settings" title="Settings and privacy" aria-label="Settings and privacy" disabled><svg><use href="#gear"/></svg></button>
   </header>
   <p id="error" role="alert" hidden></p>
   <main id="home">
     <div class="site-line">
-      <h1 id="site">Activity</h1>
+      <h2 id="site">Activity</h2>
       <label class="mode">All sites
         <select id="mode" aria-label="Protection mode for all sites" title="Protection for all sites" disabled>
           <option value="standard">Standard</option>
@@ -49,10 +49,11 @@
       <button id="revoke">Revoke</button>
     </div>
     <div class="callout" id="accessPanel" hidden>
-      <p>Chrome has limited website access. Some requests and signals may be missing.</p>
+      <p>Website access is limited. Some requests and signals may be missing.</p>
       <button id="access">Grant access</button>
     </div>
     <p id="notice" role="status" hidden></p>
+    <button id="tabBlocks" hidden></button>
     <div class="tabs" role="group" aria-label="Activity views">
       <button id="activityTab" aria-pressed="true" aria-controls="activity">Page activity</button>
       <button id="matches" aria-pressed="false" aria-controls="rules" disabled>Rule matches</button>

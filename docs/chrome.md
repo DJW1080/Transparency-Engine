@@ -1,23 +1,25 @@
-# Chrome pilot 0.4.0
+# Chrome pilot 0.6.0
 
 This is a local development build for desktop Chrome 145 or later. It uses Chrome's [declarative network rules](https://developer.chrome.com/docs/extensions/reference/api/declarativeNetRequest) for blocking. The browser can keep enforcing rules while the background worker sleeps.
 
 ## Load the extension
 
-1. Extract the [Chrome ZIP](../output/transparency-engine-0.4.0-chrome.zip) into an empty folder. If you built from source, use the generated `output/chrome` folder directly. The source folder named `chrome` needs the packaging step below.
+1. Extract the [Chrome ZIP](../output/transparency-engine-0.6.0-chrome.zip) into an empty folder. If you built from source, use the generated `output/chrome` folder directly. The source folder named `chrome` needs the packaging step below.
 2. In a separate desktop Chrome profile, go to `chrome://extensions` and enable **Developer mode**. Click **Load unpacked** and select the folder containing the extracted manifest.
 3. Pin the shield from the Extensions menu. Allow website access for the sites you want to test. Open or reload a normal HTTP or HTTPS page.
 4. Click the shield. Select an event for details. Use the gear to check a previously downloaded receipt. To uninstall, choose **Remove** on the extension card. Exported files stay on disk.
 
 ## What the controls mean
 
+- **Block in this tab** blocks future matching resources to the exact destination by HTTP method and type while visiting the selected site or its subdomains. It covers all HTTP(S) paths and ports. It overrides exceptions, removes matching temporary allowances and survives mode changes and clearing activity. Remove it in **Tab blocks**, close the tab or end the session.
+- **Stage 6** adds optional URL checks and audio signals, retained counts and advice, sender comparisons and opt-in [local history](receipts.md#local-history). Anyone using this profile can read saved snapshots. [Try the investigation](stage-6.md) and review the [test record](stage-6-validation.md).
 - **Standard** blocks covered third-party requests to the seven [listed domains](trackers.md) and their subdomains. Chrome classifies third parties relative to the origin making the request. An embedded frame can differ from the top page.
 - **Strict** blocks covered third-party HTTP and HTTPS subresources across all sites. Sign-in, video and payments can break. Both modes leave main page navigation open. Changing modes removes all tab exceptions.
 - **Allow in this tab** is available for eligible GET requests. Check the destination, resource type and site before confirming. Repeat matching requests may pass in the same tab while visiting the named site or its subdomains, including return visits. The destination hostname must match exactly. The rule covers HTTP and HTTPS, all paths and all ports. It never replays the request. Retry the action yourself.
 - **Revoke** removes that exception. So do clearing the page timeline, closing the tab, replacing its exception or ending the browser session. A browser restart preserves Strict and discards tab allowances.
 - **Page activity** shows completed, cached, failed, redirected or unconfirmed requests. A failure has no confirmed cause. A canvas read is a page report that can be imitated or suppressed. It cannot establish that a drawing was sent or a person identified.
 - **Rule matches** asks Chrome for recent counts on demand. Chrome can include earlier pages in the tab. Its [match summary](https://developer.chrome.com/docs/extensions/reference/api/declarativeNetRequest#type-MatchedRuleInfo) lacks a request ID. Counts can be unavailable, including if the extension was opened without a toolbar click. Clearing page activity does not erase Chrome's own match data.
-- **Trace ↗** opens the [Stage 4 tools](tracing.md). Start a temporary watch, explore the offline lab or check a forwarding alias you previously registered. Live trace events and alias matches stay out of signed receipts.
+- **Trace ↗** opens the [tracing tools](tracing.md). Start a temporary watch to [compare requests before and after an action](stage-5.md), explore the offline lab or check a forwarding alias you previously registered. Live trace events and alias matches stay out of signed receipts.
 - **Inspect** opens a signed snapshot in a separate tab. Find a service or requesting host, inspect endpoint evidence, and follow observed redirects. The [evidence guide](receipts.md) explains when a name is an estimate. Select **Inspect saved receipt** after verifying an earlier JSON file in Settings.
 - **Export receipt** signs the current page snapshot locally. Save the JSON and keep its fingerprint and checkpoint separately. The printed summary can be saved as PDF. The original JSON supports [offline verification](receipts.md). Tab-wide rule counts are excluded.
 
@@ -82,4 +84,4 @@ On Linux, the extracted 0.2.0 ZIP passed 100 cycles in Chrome for Testing 151.0.
 
 Opening the real toolbar programmatically verified the popup layout at two window heights. Chrome did not grant access to rule-match counts during automation. The unavailable state worked. A simulated API response tested the count display logic. A genuine toolbar click still needs verification.
 
-The next checks before general release include Windows, Chrome 145, a private Chrome Web Store installation, user testing and an independent privacy and security review.
+The [Stage 6 checklist](stage-6-validation.md) tracks remaining checks for general release.
