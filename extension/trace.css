@@ -12,10 +12,23 @@ input {margin:0;width:17px;height:17px;accent-color:var(--blue)}
 #options p {margin:15px 0 18px;color:#364d67}
 .queryOption {border-top:1px solid #ccdef2;padding-top:16px;font-weight:650}
 #options #queryInfo,#options #testInfo {margin-top:6px}
-#experiment {padding:16px 20px;margin-bottom:16px;border:1px solid #a4cac5;border-radius:10px;background:#f1faf8}
-#experiment h2 {font-size:18px;color:#064f49}
+.repeatIntro {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;border-bottom:1px solid #ccdef2;padding-bottom:18px;margin-bottom:18px}
+.repeatIntro div {flex:1 1 460px}
+#options .repeatIntro p {margin:6px 0 0;font-size:14px}
+#repeat,#startPass,#endPass {background:#086459;color:white;border-color:transparent}
+#repeat:hover,#startPass:enabled:hover,#endPass:enabled:hover {background:#064f49}
+#experiment,#repeatBox {padding:16px 20px;margin-bottom:16px;border:1px solid #a4cac5;border-radius:10px;background:#f1faf8}
+#experiment h2,#repeatBox h2,.repeatIntro h2 {font-size:18px;color:#064f49}
+#passActions .controls {margin:12px 0}
+#repeatResults {overflow-wrap:anywhere}
+#repeatResults article {margin:12px 0;background:white;border:1px solid var(--line);border-radius:8px;padding:12px 16px}
+#repeatResults h3 {font-size:17px;margin:6px 0}
+#repeatResults ol {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));list-style:none;padding:0;gap:10px;margin:12px 0 4px}
+#repeatResults li {font-size:14px;border-top:1px solid var(--line);padding-top:6px}
+#repeatResults li span {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
+#repeatResults button {color:var(--blue);padding:6px 10px}
 .addressLine {display:flex;flex-wrap:wrap;gap:9px;margin-top:10px}
-#testAddress {flex:1 1 420px;width:100%;min-width:0;height:auto;font:14px/1.5 ui-monospace,monospace}
+#testAddress,#repeatAddress {flex:1 1 420px;width:100%;min-width:0;height:auto;font:14px/1.5 ui-monospace,monospace}
 #testCount {font-size:14px;font-weight:550;color:#075e54;margin-bottom:0}
 #details .stages {font-weight:600;color:#075e54}
 #options input {flex:none}
@@ -71,6 +84,11 @@ button:disabled {opacity:.55;cursor:default}
 #details button {display:block;width:100%;text-align:left;margin-top:6px;overflow-wrap:anywhere}
 #details b {display:block;margin:12px 0 4px}
 footer {margin:28px 0;padding-top:16px;border-top:1px solid var(--line)}
+#tracePrintNotice {display:none}
+@media print {
+  nav,main > :not(#tracePrintNotice) {display:none !important}
+  #tracePrintNotice {display:block}
+}
 @media(max-width:740px) {
   #compareBox {padding:13px}
   #comparison thead th:first-child {width:46%}

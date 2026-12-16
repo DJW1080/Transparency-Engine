@@ -11,6 +11,7 @@
   <script defer src="policy.js"></script>
   <script defer src="identify.js"></script>
   <script defer src="evidence.js"></script>
+  <script defer src="repeat-test.js"></script>
   <script defer src="trace-log.js"></script>
   <script defer src="trace.js"></script>
 </head>
@@ -24,6 +25,7 @@
     </div>
   </header>
   <main class="wrap">
+    <p id="tracePrintNotice">Live Trace is hidden from print to protect test addresses and observations.</p>
     <section aria-labelledby="site">
       <div class="line">
         <div><div class="label" id="label">Selected page · Watch off</div><h1 id="site">Trace my data</h1></div>
@@ -33,6 +35,13 @@
       </div>
       <p id="message" role="status">Checking the selected page…</p>
       <div id="options" hidden>
+        <div class="repeatIntro">
+          <div>
+            <h2>Compare two fictional addresses</h2>
+            <p id="repeatInfo">Only use a test page you control. Repeat the same action three times in five minutes. Trace checks requests alone and ignores the options below. The page, clipboard or server can keep copies.</p>
+          </div>
+          <button id="repeat" aria-describedby="repeatInfo">Repeat a test</button>
+        </div>
         <fieldset>
           <legend>Which reads should the page report?</legend>
           <label><input id="canvas" type="checkbox" checked autocomplete="off"> Canvas images</label>
@@ -52,6 +61,23 @@
       </div>
     </section>
     <section id="live" hidden aria-labelledby="liveTitle">
+      <div id="repeatBox" hidden>
+        <h2><span id="passStatus" role="status"></span></h2>
+        <div id="passActions">
+          <p>Use a test page you control. Copy the address, choose <strong>Start pass</strong> and go to the watched tab. Paste the address and repeat the same action. Return here and choose <strong>End pass</strong>.</p>
+          <div class="addressLine">
+            <input id="repeatAddress" readonly autocomplete="off" aria-label="Address for this pass" aria-describedby="passStatus">
+            <button id="selectRepeat" disabled>Select address</button>
+          </div>
+          <div class="controls">
+            <button id="startPass" disabled>Start pass</button>
+            <button id="endPass" disabled>End pass</button>
+            <span>Address A → address B → the original A</span>
+          </div>
+        </div>
+        <div id="repeatResults" role="region" aria-label="Test results by destination pattern" tabindex="-1" hidden></div>
+        <p class="subtle">Trace never fills in or submits a form. Clear rows replaces both addresses without restarting the clock. The page, clipboard or server can keep copies.</p>
+      </div>
       <div id="experiment" hidden>
         <div class="line">
           <h2>Test address</h2>
@@ -99,7 +125,7 @@
         </div>
       </div>
       <p id="gaps" hidden></p>
-      <p class="subtle">Newest report first. Delivery order can differ from execution order. Page scripts can imitate or hide signals. Timing alone cannot show what a request carried.</p>
+      <p class="subtle" id="timelineHint">Newest report first. Delivery order can differ from execution order. Page scripts can imitate or hide signals. Timing alone cannot show what a request carried.</p>
       <div class="layout">
         <div>
           <div class="line filters"><strong id="counts"></strong>

@@ -26,6 +26,132 @@
   }
   const resource = type => type === "xmlhttprequest" ? "fetch or XHR" : type;
 
+  const matches = {
+    A:"Address A", B:"Address B", hA:"SHA-256 of A", hB:"SHA-256 of B",
+    mixed:"Multiple matches", none:"No match", skipped:"Check skipped"
+  };
+  const labels = {
+    literal:"Address followed the changes", sha256:"SHA-256 followed the changes",
+    fixed:"Same value each time", inconclusive:"Inconclusive"
+  };
+  function reason(log, group, gap) {
+    if (gap) return gap;
+    const [host, method] = group.key;
+    if (!Policy.canonicalHost(host)) return "The browser reported an unsupported hostname.";
+    if (method === "OTHER") return "The request method could not be identified.";
+    if (group.ids.some(ids => ids.length > 1)) return "More than one request matched this pattern in a pass.";
+    if (group.ids.some(ids => !ids.length)) return "This pattern was missing from at least one pass.";
+    const values = group.ids.map(([id]) => log.observation(id).category);
+    if (values.includes("skipped")) return "A URL exceeded 8,192 characters and could not be checked.";
+    if (values.includes("mixed")) return "A request had more than one matching query value.";
+    if (values.includes("none")) return "A query had no complete match. Other encodings and request bodies could hide a value.";
+    if (group.classification === "fixed") return matches[values[0]] + " matched in every pass, even when the test address changed.";
+    if (group.classification === "literal") return "Complete query values matched A, then B, then A.";
+    if (group.classification === "sha256") return "The hashes matched in order. The address itself may never have appeared in the URL.";
+    return "The values or their formats did not follow the test sequence.";
+  }
+  function showResults(session) {
+    const {log, partial, limited} = session;
+    session.shownDropped = log.dropped;
+    const gap = log.dropped ? "Earlier rows were discarded. Clear rows to start again." :
+      log.missingId ? "The browser could not identify the document for every request." :
+      log.timingGap ? "A request start arrived late or its timing was uncertain. Clear rows and repeat the test." :
+      partial || limited ? "Coverage was incomplete. Some requests may be missing." : "";
+    const results = $("repeatResults");
+    const groups = log.results(Boolean(gap));
+    results.replaceChildren();
+    if (!groups.length) {
+      results.append(make("h3",gap ? "Inconclusive" : "No request observed"),
+        make("p",gap || "Trace saw no requests during the three passes. Some activity can be missed."));
+    } else {
+      results.append(make("p","Different paths can share a pattern. Open a row to check browser stages, cache and outcome separately."));
+    }
+    for (const group of groups) {
+      const [host, method, type, endpoint, hop] = group.key;
+      const details = [host, method, resource(type), endpoint, "Step " + hop].filter(Boolean);
+      const article = document.createElement("article");
+      article.append(make("strong",details.join(" · ")), make("h3",labels[group.classification]),
+        make("p",reason(log, group, gap)));
+      const passes = document.createElement("ol");
+      group.ids.forEach((ids,i) => {
+        const pass = make("li","Pass " + (i+1) + (ids.length ? "" : " · No request"));
+        for (const id of ids) {
+          const row = make("span",matches[log.observation(id).category]);
+          const button = make("button","View row " + id);
+          button.onclick = () => {
+            if (!log.observation(id)) return showResults(session);
+            select(id);
+            $("details").focus();
+          };
+          row.append(button);
+          pass.append(row);
+        }
+        passes.append(pass);
+      });
+      article.append(passes);
+      results.append(article);
+    }
+    results.append(make("p","A URL match cannot identify a script or prove delivery, later access, retention or sale. Only the independent test receiver can confirm arrival."));
+    results.hidden = false;
+  }
+  function showPass(log) {
+    const pass = log?.pass;
+    $("repeatBox").hidden = !log;
+    $("passActions").hidden = Boolean(log?.finished);
+    $("repeatAddress").value = log?.currentAddress() || "";
+    $("selectRepeat").disabled = !pass;
+    $("startPass").disabled = !pass || log.open;
+    $("endPass").disabled = !pass || !log.open;
+    $("passStatus").textContent = !log ? "" : log.finished ? "Checking website access…" :
+      !pass ? "Preparing test addresses…" :
+      "Pass " + pass + " of 3 · " + (pass === 2 ? "B" : "A") + (log.open ? " · Recording" : " · Ready");
+    $("repeatResults").hidden = true;
+    $("repeatResults").replaceChildren();
+  }
+
+  const fullAccess = () => api.permissions.contains({origins:["http://*/*","https://*/*"]});
+  function current(session, generation) {
+    if (watch !== session || session.generation !== generation) return false;
+    if (Date.now() < session.until) return true;
+    stop("Five minutes elapsed. The live trace was erased.");
+    return false;
+  }
+  async function prepareRepeat(session) {
+    const generation = ++session.generation;
+    session.checked = false;
+    showPass(session.log);
+    try {
+      const access = await fullAccess();
+      if (!current(session, generation)) return;
+      if (session.access && !access) return ended();
+      session.partial ||= !access;
+      session.access = access;
+      if (!access) render();
+      const trial = await RepeatTest.prepare();
+      if (!current(session, generation)) return trial.erase();
+      session.log.attachTrial(trial);
+      showPass(session.log);
+      if (document.activeElement === document.body) $("selectRepeat").focus();
+    } catch {
+      if (current(session, generation)) stop("Could not prepare the test addresses. This trace was erased.");
+    }
+  }
+  async function checkResults(session) {
+    const {generation} = session;
+    try {
+      const [page, access] = await Promise.all([info(), fullAccess()]);
+      if (!current(session, generation)) return;
+      if (!page?.active || (session.access && !access)) return ended();
+      session.partial ||= !access;
+      session.checked = true;
+      $("passStatus").textContent = "All three passes complete";
+      showResults(session);
+      $("repeatResults").focus();
+    } catch {
+      if (current(session, generation)) ended();
+    }
+  }
+
   function comparisonRow(group) {
     const {host, method, type, before, after} = group;
     const row = document.createElement("tr");
@@ -88,12 +214,14 @@
     panel.replaceChildren();
     if (!event) {
       panel.append(make("h3","What left this page?"),
-        make("p","Select a request to check its destination, possible contents and outcome. Select a read to see what the page reported."));
+        make("p",watch.repeat ? "Select a row to check its query match and browser outcome." :
+          "Select a request to check its destination, possible contents and outcome. Select a read to see what the page reported."));
       return;
     }
     const request = event.kind === "request";
     const info = TraceLog.explain(event, log.events);
     const label = make("div",(request ? "Browser observation" : "Page report") + " · " + clock.format(event.time));
+    if (watch.repeat) label.textContent += " · Row " + event.id;
     label.className = "label";
     panel.append(label, make("h3",name(event)));
     if (request) {
@@ -114,7 +242,12 @@
       const flagged = event.queryHint === "possibleEmail";
       const heading = make("h4", exact ? "Test address matched" : flagged ? "Possible email in URL" : "Request contents unknown");
       if (flagged || exact) heading.className = "attention";
-      panel.append(heading, make("p",info.data), make("p",info.limit),
+      const observation = log.observation(event.id);
+      if (watch.repeat) heading.textContent = observation ?
+        "Pass " + observation.pass + " · " + matches[observation.category] : "No pass assigned";
+      panel.append(heading, make("p",watch.repeat ?
+        (observation ? "Only complete query values were checked. A match cannot identify the source script or confirm delivery." :
+          "This request was outside a pass or its start time was uncertain. Its query was not checked.") : info.data), make("p",info.limit),
         make("h4", service.name + " · " + service.basis), make("p",service.note), make("p",service.possible));
       if (service.source) panel.append(make("small","Reference · " + service.source));
       panel.append(make("h4", company ? "Associated company · " + company.name : "Company unknown"));
@@ -139,6 +272,7 @@
         make("p",info.frequency + " retained " + (info.frequency === 1 ? "report" : "reports") + " for this API."),
         make("p",info.limit));
     }
+    if (watch.repeat) return;
     // Show context on both sides of the selection. The two channels can
     // arrive out of order. No inferred edges or links enter a receipt.
     const context = log.events.filter(e => (e.kind === "request") !== request &&
@@ -173,16 +307,19 @@
   }
   function render() {
     if (!watch) return;
-    const { log, partial, limited } = watch;
+    const { log, partial, limited, repeat } = watch;
     showTest(log);
+    if (watch.checked && log.dropped !== watch.shownDropped) showResults(watch);
     const alerts = [];
-    if (partial) alerts.push("Some page hooks or document identifiers were unavailable.");
+    if (repeat && (partial || log.missingId)) alerts.push("Some website access or document identifiers were unavailable.");
+    else if (partial) alerts.push("Some page hooks or document identifiers were unavailable.");
+    if (log.timingGap) alerts.push("A request start arrived late or its timing was uncertain.");
     if (limited) alerts.push("The 1,000 page report limit was reached. Further page reports are omitted.");
     if (log.dropped) alerts.push(log.dropped + " older entries were discarded.");
-    if (log.dropped && (!$("mark").hidden || !$("resetComparison").hidden)) showComparison(log);
+    if (!repeat && log.dropped && (!$("mark").hidden || !$("resetComparison").hidden)) showComparison(log);
     $("gaps").hidden = !alerts.length;
     $("gaps").textContent = alerts.join(" ");
-    $("counts").textContent = ["read","call","request"].map(kind => {
+    $("counts").textContent = (repeat ? ["request"] : ["read","call","request"]).map(kind => {
       const n = log.events.filter(e => e.kind === kind).length;
       return n + " " + kind + (n === 1 ? "" : "s");
     }).join(" · ");
@@ -202,6 +339,7 @@
         row.className = e.kind;
         row.dataset.id = e.id;
         row.append(make("time",clock.format(e.time)),make("span",name(e)),make("small",""));
+        if (repeat) row.children[1].textContent = "Row " + e.id + " · " + name(e);
         if (e.testHint === "exact" || e.queryHint === "possibleEmail") {
           const flag = make("strong", e.testHint === "exact" ? "Test address matched" : "Possible email in URL");
           flag.className = "attention";
@@ -228,6 +366,7 @@
     prior.port?.disconnect();
     prior.log?.erase();
     showTest(null);
+    showPass(null);
     if (prior.log) showComparison(prior.log);
     clearTimeout(timer);
     timer = selected = null;
@@ -238,6 +377,7 @@
     $("email").checked = $("audio").checked = $("query").checked = $("test").checked = false;
     $("canvas").checked = true;
     $("counts").textContent = $("gaps").textContent = "";
+    $("clock").textContent = "";
     $("label").textContent = "Watch off";
     $("message").hidden = false;
     $("message").textContent = message;
@@ -251,6 +391,8 @@
   const options = ["canvas","audio","email","query","test"];
   function update() {
     $("start").disabled = Boolean(watch) || !options.some(id => $(id).checked);
+    $("repeat").disabled = Boolean(watch);
+    for (const id of options) $(id).disabled = Boolean(watch?.repeat);
   }
   async function info() {
     if (!target) return null;
@@ -271,13 +413,12 @@
     $("message").textContent = message || "Watch what scripts access and which requests the browser observes while you use this page.";
     update();
   }
-  async function start() {
-    if (watch || $("start").disabled) return;
-    const email = $("email").checked, canvas = $("canvas").checked;
-    const audio = $("audio").checked, query = $("query").checked, test = $("test").checked;
+  async function start(repeat) {
+    if (watch || (!repeat && $("start").disabled)) return;
+    const [canvas, audio, email, query, test] = options.map(id => !repeat && $(id).checked);
     const reads = canvas && email ? "both" : canvas ? "canvas" : email ? "email" : "";
     const mode = [reads, audio && "audio"].filter(Boolean).join("+") || "network";
-    const session = watch = {cleanup: [], until:Date.now()+300000};
+    const session = watch = {cleanup: [], until:Date.now()+300000, repeat, generation:0};
     update();
     const listen = (event, fn, ...args) => {
       event.addListener(fn, ...args);
@@ -300,23 +441,30 @@
           from.frameId !== 0 || !Policy.host(from.url)) return;
       session.port = port;
       const { documentId } = from;
-      const log = session.log = TraceLog.create({tabId, documentId, email, canvas, audio, query, test, browser:browserName});
+      const log = session.log = TraceLog.create({tabId, documentId, email, canvas, audio, query, test, repeat, browser:browserName});
       listen(port.onDisconnect, ended);
       listen(port.onMessage, msg => {
         if (watch !== session) return;
         if (Date.now() >= session.until) return tick();
-        if (msg.type === "started") {
+        if (msg.type === "started" && !session.started) {
+          session.started = true;
           clearTimeout(timeout);
           session.partial = msg.partial || !documentId;
-          $("label").textContent = "Watching · " + [canvas && "Canvas", audio && "Audio",
+          $("label").textContent = repeat ? "Watching · Repeat a test · Requests only" : "Watching · " + [canvas && "Canvas", audio && "Audio",
             email && "Email fields", query && "URL check", test && "Test address"].filter(Boolean).join(" + ");
           $("options").hidden = $("more").hidden = true;
           $("live").hidden = $("running").hidden = false;
           $("message").hidden = true;
-          showComparison(log);
+          $("compareBox").hidden = $("filter").hidden = $("timelineHint").hidden = repeat;
+          if (repeat) prepareRepeat(session);
+          else showComparison(log);
           tick();
           render();
-        } else if (msg.type === "limit") { session.limited = true; schedule(); }
+        } else if (msg.type === "limit") {
+          session.limited = true;
+          if (session.checked) showResults(session);
+          schedule();
+        }
         else if (msg.type === "signal" && log.signal(msg)) schedule();
       });
       try {
@@ -329,7 +477,15 @@
             if (watch !== session || d.tabId !== tabId) return;
             if (Date.now() >= session.until) return tick();
             if (phase === "start" && d.type === "main_frame") return ended();
-            if (log.network(d,phase)) schedule();
+            const hadGap = log.timingGap;
+            const added = log.network(d,phase);
+            const newGap = !hadGap && log.timingGap;
+            // A queued start can add a competing row even after the result
+            // was shown. Withdraw claims as soon as the gap is known.
+            if (session.checked && phase === "start" && (newGap ||
+                (added && log.observation(log.events.at(-1).id)) ||
+                (!session.shownDropped && log.dropped))) showResults(session);
+            if (added || newGap) schedule();
           }, filter);
         }
         listen(api.tabs.onRemoved, id => { if (id === tabId) ended(); });
@@ -359,14 +515,31 @@
     render();
     $("details").focus();
   };
-  $("start").onclick = start;
+  $("start").onclick = () => start(false);
+  $("repeat").onclick = () => start(true);
+  $("selectRepeat").onclick = () => {
+    $("repeatAddress").focus();
+    $("repeatAddress").select();
+  };
+  $("startPass").onclick = () => {
+    if (!watch?.repeat || !watch.log?.beginPass()) return;
+    showPass(watch.log);
+    $("return").focus();
+  };
+  $("endPass").onclick = () => {
+    if (!watch?.repeat || !watch.log?.endPass()) return;
+    showPass(watch.log);
+    if (watch.log.finished) checkResults(watch);
+    else $("selectRepeat").focus();
+  };
   $("stop").onclick = () => stop("Stopped and erased this trace.");
   $("clear").onclick = () => {
     if (!watch?.log) return;
     watch.log.clear();
     selected = null;
     $("filter").value = "all";
-    showComparison(watch.log);
+    if (watch.repeat) prepareRepeat(watch);
+    else showComparison(watch.log);
     render();
   };
   $("filter").onchange = () => { selected = null; render(); };

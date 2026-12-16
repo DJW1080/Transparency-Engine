@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en-AU">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Repeat a test · Transparency Engine</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#eff4f5;color:#153444;font:1rem/1.55 system-ui,sans-serif}
+  main{max-width:44rem;margin:5vh auto;padding:clamp(1rem,5vw,3rem);background:white;border-top:5px solid #006b63}
+  h1{line-height:1.15;margin:.6rem 0 1.2rem;letter-spacing:-.03em}
+  strong{color:#00635c}
+  details{border-block:1px solid #cedcdc;padding:1rem 0;margin:1.5rem 0}
+  summary,button{cursor:pointer;font-weight:650}
+  label:not([hidden]),output{display:block;margin-top:1rem;font-weight:600}
+  input,select,button{font:inherit;padding:.6rem .75rem;border:1px solid #70888e;border-radius:.4rem;max-width:100%}
+  input,select{width:100%;margin:.4rem 0}
+  input{font:.9rem/1.7 monospace}
+  button{margin-top:1rem;background:#00665f;color:white;font-weight:650;border-color:transparent}
+  button:disabled{background:#647078}
+  #resetExample{background:#e3f3f0;color:#104d49}
+  :focus-visible{outline:3px solid #275bd0;outline-offset:3px}
+</style>
+<main>
+  <strong>Transparency Engine · Local exercise</strong>
+  <h1>Repeat a test</h1>
+  <p>Use only fictional addresses from Trace. This exercise can send test values to a receiver on this computer. The page and your clipboard may retain copies.</p>
+  <details>
+    <summary>Facilitator controls</summary>
+    <label for="example">Example</label>
+    <select id="example" autocomplete="off">
+      <option value="query">Address in query</option>
+      <option value="digest">SHA-256 in query</option>
+      <option value="noRead">Send separate copy without reading the test field</option>
+      <option value="independent">Read and send first copy</option>
+      <option value="readOnly">Read only</option>
+      <option value="unrelated">Request an unrelated counter</option>
+      <option value="post">Address in POST body</option>
+      <option value="otherEncoding">Base64 in query</option>
+    </select>
+    <label id="copy" hidden>Separate copy of A
+      <input id="fixed" autocomplete="off" spellcheck="false">
+    </label>
+    <button id="resetExample">Reset example</button>
+  </details>
+  <p>Start a pass in Trace and paste the displayed address here. Perform the action once, wait for the result and end the pass in Trace. Repeat for all three passes.</p>
+  <label for="sample">Test address</label>
+  <input id="sample" type="email" autocomplete="off" spellcheck="false" maxlength="51">
+  <button id="perform">Perform action</button>
+  <output id="feedback" aria-live="polite"></output>
+</main>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const sample = el("sample"), fixed = el("fixed"), feedback = el("feedback");
+const example = el("example"), perform = el("perform"), reset = el("resetExample");
+const valid = value => /^te-[a-f0-9]{32}@example[.]invalid$/.test(value);
+let pass, first;
+function restart() {
+  first = sample.value = fixed.value = feedback.textContent = "";
+  pass = 0;
+  el("copy").hidden = example.value !== "noRead";
+  fixed.readOnly = perform.disabled = false;
+  feedback.removeAttribute("data-check");
+  feedback.removeAttribute("data-pass");
+  feedback.removeAttribute("data-ok");
+}
+async function sha(value) {
+  const hash = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2,"0")).join("");
+}
+restart();
+reset.onclick = example.onchange = restart;
+perform.onclick = async () => {
+  const mode = example.value;
+  const current = mode === "noRead" ? fixed.value : sample.value;
+  if (location.hostname !== "localhost" || !valid(current)) {
+    feedback.textContent = "Use localhost and paste a generated test address.";
+    return;
+  }
+  if (mode === "noRead") fixed.readOnly = true;
+  feedback.dataset.ok = "false";
+  feedback.textContent = "Checking…";
+  reset.disabled = perform.disabled = example.disabled = true;
+  sample.value = "";
+  try {
+    if (mode === "readOnly") {
+      feedback.textContent = "Action complete. No request made.";
+    } else {
+      if (!first && mode === "independent") first = current;
+      const sent = mode === "unrelated" ? "counter" : mode === "independent" ? first :
+        mode === "otherEncoding" ? btoa(current) : mode === "digest" ? await sha(current) : current;
+      const options = {cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"};
+      const result = mode === "post" ? await fetch("/probe",{...options,method:"POST",body:sent}) :
+        await fetch("/probe?probe=" + encodeURIComponent(sent), options);
+      const check = await result.text();
+      if (!result.ok || check !== await sha(sent)) throw new Error();
+      feedback.dataset.check = check;
+      feedback.textContent = "The local receiver confirmed the test payload.";
+    }
+    feedback.dataset.pass = String(++pass);
+    feedback.dataset.ok = "true";
+  } catch {
+    feedback.textContent = "No confirmation. Reset the example and clear Trace before retrying.";
+  } finally {
+    reset.disabled = example.disabled = false;
+    perform.disabled = pass >= 3 || feedback.dataset.ok !== "true";
+  }
+};
+</script>
+</html>

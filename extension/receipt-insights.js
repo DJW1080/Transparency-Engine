@@ -17,10 +17,10 @@
 
   function overview(record, browserName) {
     const snap = record.snapshot;
-    const requests = snap.events.filter(e => e.kind === "request");
-    const counts = RequestInspector.count(requests, "outcome");
+    const report = RequestInspector.summarise(snap);
+    const {requests, counts} = report;
+    const summary = RequestEvidence.pageSummary(snap, report);
     const signals = snap.events.reduce((total, e) => total + (e.kind === "canvas" ? e.count : 0), 0);
-    const hosts = new Set(requests.map(e => e.host));
     const issued = record.issuedAt.slice(0, 19).replace("T", " ") + " UTC";
     document.querySelector("h1").textContent = snap.site;
     $("meta").textContent = [issued, browserName, "Extension v" + snap.version,
@@ -28,19 +28,23 @@
       snap.identificationVersion && "Service labels v" + snap.identificationVersion,
       snap.mode + " mode at export"]
       .filter(Boolean).join(" · ");
+    $("gaps").textContent = summary.warnings.join(" ");
+    $("gaps").hidden = !summary.warnings.length;
+    $("story").textContent = summary.overview;
+    $("findings").hidden = !summary.findings.length;
+    for (const {text, limit, rows} of summary.findings) {
+      const item = make("li");
+      item.append(make("strong", text), " ", limit, " ", make("strong", RequestEvidence.sourceRows(rows)));
+      $("findings").append(item);
+    }
     $("counts").textContent = [
       entries(snap.events.length),
-      requests.length + (requests.length === 1 ? " request" : " requests"),
-      hosts.size + (hosts.size === 1 ? " host" : " hosts"),
       ...[...counts].map(([key, count]) => count + " " + key),
       !counts.has("failed") && browserName !== "Firefox" && "0 failed",
       signals + (signals === 1 ? " canvas read" : " canvas reads")
     ].filter(Boolean).join(" · ");
     $("signals").hidden = !signals;
     $("scope").textContent = snap.scope;
-    const gaps = RequestInspector.coverage(snap);
-    $("gaps").textContent = gaps.join(" ");
-    $("gaps").hidden = !gaps.length;
     return requests;
   }
 
@@ -62,7 +66,7 @@
     const groups = [...profiles.values()].sort((a, b) => b.events.length - a.events.length);
     for (const [index, { info, company, events, possibilities }] of groups.entries()) {
       const ref = "S" + (index + 1);
-      for (const event of events) references.set(event, ref);
+      for (const event of events) references.set(event.row, ref);
       const card = make("article");
       const heading = make("h3");
       heading.append(make("span", ref, "ref"), make("span", info.name));
@@ -134,7 +138,7 @@
         cell("Purpose unknown");
         continue;
       }
-      cell(refs.get(e) + " · " + e.host, RequestInspector.context(e));
+      cell(refs.get(index + 1) + " · " + e.host, RequestInspector.context(e));
       cell(...observation(e, requestType(e)));
       const step = linked.has(e.chain) && "Chain " + e.chain + " · Step " + e.hop;
       const [outcome, ...details] = RequestInspector.outcome(e).split(" · ");

@@ -68,17 +68,84 @@
       limit:"The trace skips message bodies and headers. What the service received, kept or used later remains unknown."};
   }
 
-  function create({ tabId, documentId, email, canvas, audio, query, test, browser }) {
+  function create({ tabId, documentId, email, canvas, audio, query, test, repeat, browser }) {
+    if (repeat) email = canvas = audio = query = test = false;
     const newAddress = () => test ? "te-" + crypto.randomUUID().replaceAll("-", "") + "@example.invalid" : "";
     let testAddress = newAddress();
     const events = [];
     let next = 1, dropped = 0;
+    // webRequest starts and the pass boundaries use epoch milliseconds.
+    // Callbacks can queue across either boundary. A late start still belongs
+    // to its original pass, but a timing disagreement rules out a conclusion.
+    const observations = new Map();
+    const intervals = [];
+    let trial, closed = 0, open = false, missingId = false, timingGap = false;
+    function attachTrial(prepared) {
+      if (!repeat || trial) return false;
+      trial = prepared;
+      return true;
+    }
+    function beginPass() {
+      if (!trial || open || closed === 3) return false;
+      const start = Date.now();
+      if (closed && start < intervals[closed - 1].end) timingGap = true;
+      intervals.push({start, end:Infinity, latest:start});
+      open = true;
+      return true;
+    }
+    function endPass() {
+      if (!open) return false;
+      const interval = intervals[closed];
+      interval.end = Date.now();
+      if (interval.end <= interval.latest) timingGap = true;
+      open = false;
+      closed++;
+      return true;
+    }
+    function passFor(timeStamp) {
+      if (!intervals.length) return 0;
+      // Browser timestamps may be fractional. A start in the same
+      // millisecond as a boundary cannot reliably be placed on either side.
+      const time = Math.floor(timeStamp);
+      if (!Number.isFinite(timeStamp) || time > Date.now() ||
+          intervals.some(({start,end}) => time === start || time === end)) {
+        timingGap = true;
+        return 0;
+      }
+      const pass = intervals.findIndex(({start,end}) => time > start && time < end) + 1;
+      if (pass !== (open ? closed + 1 : 0)) timingGap = true;
+      if (pass) {
+        const interval = intervals[pass - 1];
+        interval.latest = Math.max(interval.latest, time);
+      }
+      return pass;
+    }
+    function results(gap) {
+      if (closed !== 3) return [];
+      const groups = new Map();
+      for (const {id, host, method, type, endpoint, hop} of events) {
+        const observation = observations.get(id);
+        if (!observation) continue;
+        const key = [host, method, type, endpoint || null, hop];
+        const name = JSON.stringify(key);
+        if (!groups.has(name)) groups.set(name, {key, ids:[[],[],[]]});
+        groups.get(name).ids[observation.pass - 1].push(id);
+      }
+      for (const group of groups.values()) {
+        const [host, method] = group.key;
+        const incomplete = gap || dropped || !documentId || missingId || timingGap ||
+          !Policy.canonicalHost(host) || method === "OTHER";
+        const passes = group.ids.map(ids => ids.map(id => observations.get(id).category));
+        group.classification = RepeatTest.classify(passes, incomplete);
+      }
+      return [...groups.values()];
+    }
     let since = performance.now(), boundary = null, comparison = null;
     function resetComparison() {
       boundary = comparison = null;
     }
     function mark() {
-      if (boundary || dropped) return false;
+      if (repeat || boundary || dropped) return false;
       // Split on arrival order even when several starts share a timestamp.
       boundary = {id:next, time:performance.now()};
       return true;
@@ -103,7 +170,7 @@
     function add(row) {
       events.push({id: next++, time: Date.now(), ...row});
       if (events.length > 200) {
-        events.shift();
+        observations.delete(events.shift().id);
         dropped++;
         resetComparison();
       }
@@ -118,12 +185,18 @@
       return add({kind: read ? "read" : "call", api, script});
     }
     function network(d, phase) {
-      if (d.tabId !== tabId || d.incognito || d.frameId !== 0 || d.type === "main_frame" ||
-          (documentId && documentId !== d.documentId)) return false;
+      if (d.tabId !== tabId || d.incognito || d.frameId !== 0 || d.type === "main_frame") return false;
+      if (documentId && d.documentId && documentId !== d.documentId) return false;
       const host = Policy.host(d.url);
       if (!host) return false;
+      const pass = phase === "start" && repeat ? passFor(d.timeStamp) : 0;
+      if (documentId && !d.documentId) {
+        if (pass) missingId = true;
+        return false;
+      }
       if (phase === "start") {
         const fields = RequestInspector.capture({events, next}, d, host, browser);
+        if (pass) observations.set(next, {pass, category:trial.check(d.url)});
         return add({kind: "request", host, type: d.type, ...fields,
           ...checkQuery(d.url, query, testAddress),
           method: methods.has(d.method) ? d.method : "OTHER",
@@ -141,6 +214,11 @@
     }
     function clear() {
       if (testAddress) testAddress = newAddress();
+      trial?.erase();
+      trial = null;
+      closed = intervals.length = 0;
+      open = missingId = timingGap = false;
+      observations.clear();
       events.length = dropped = 0;
       since = performance.now();
       resetComparison();
@@ -151,6 +229,14 @@
       clear();
     }
     return {events, signal, network, clear, erase, mark, finishComparison, resetComparison,
+      attachTrial, beginPass, endPass, results,
+      observation: id => observations.get(id),
+      currentAddress: () => trial && closed < 3 ? trial.address(closed + 1) : "",
+      get pass() { return trial && closed < 3 ? closed + 1 : 0; },
+      get finished() { return closed === 3; },
+      get open() { return open; },
+      get missingId() { return missingId || !documentId; },
+      get timingGap() { return timingGap; },
       get testAddress() { return testAddress; },
       get marked() { return Boolean(boundary); },
       get comparison() { return comparison; },

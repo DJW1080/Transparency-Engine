@@ -18,6 +18,23 @@ Open the shield and select **Inspect** to view the current page as a signed snap
 
 The signed browser label identifies the build that created the receipt. The Edge build records **Microsoft Edge** and policy `edge-1`. The Chrome build records **Chrome** and policy `chrome-1`. The two builds share the same rules. Installing a ZIP in a different browser will still show the package label.
 
+### Follow a finding to the evidence
+
+Read the warnings first. Limited website access, omitted entries or missing page signals can leave gaps. Earlier receipts may lack initiating hosts and redirect links. **No requests observed in this snapshot** gives no assurance that the page was safe.
+
+The summary counts request entries and distinct destination hosts across the whole snapshot, even while you filter the tables. Attempts, cached responses and each redirect step count separately. A cached response may involve no new transfer. Unsupported hostnames count as observed destinations and stay unresolved. The summary counts each canvas batch separately from network requests. The printed timeline also shows how many reads the page reported in each batch.
+
+Inspect shows up to three findings, in this order when available.
+
+1. A Firefox cancellation needs both a block decision and a cancelled outcome on the same entry. **Tab block** applies only if every cited cancellation used that rule.
+2. **Failed, cause unknown** means the browser could not complete the request. A Chrome or Edge failure alone cannot identify a blocking rule.
+3. A documented endpoint match describes a request pattern. It cannot show which data arrived or how a service used it.
+4. An unresolved purpose means the local directory cannot explain what the request was for.
+
+One row can support multiple findings. Select **View row 2** or press Enter on the button to clear competing filters, open the matching destinations and focus the first cited row. Choose **Clear filters** to see every request again. Numbers follow the signed event list, including canvas batches. If a batch comes first, the first request is row 2. Printed receipts use the same numbers. A range such as **Rows 3–5** includes every row from 3 through 5.
+
+Inspect verifies current, saved and imported snapshots before showing the summary. Opening a file that fails verification clears the previous findings. The signature covers the recorded fields. The locally generated explanations and the printout remain unsigned.
+
 Select a browser outcome, filter for completed POSTs or search by provider. Expand a destination to see the original row numbers, request types, any recorded decisions, status codes and the evidence behind the label. Signal entries stay separate. Opening a reference link visits an external site. Analysis itself runs locally without uploading the receipt.
 
 The [service descriptions](../extension/identify.js) match exact hostnames, with a fallback to the [seven-domain directory](trackers.md). They describe possible uses of a service. A provider can use one host for many features, and even a first-party host can receive measurements. The wider descriptions have no effect on blocking. An unlisted host has no assurance of safety.

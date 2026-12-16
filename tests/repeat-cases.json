@@ -1,0 +1,10 @@
+{
+  "query": "Address followed the changes",
+  "digest": "SHA-256 followed the changes",
+  "noRead": "Same value each time",
+  "independent": "Same value each time",
+  "readOnly": "No request observed",
+  "unrelated": "Inconclusive",
+  "post": "Inconclusive",
+  "otherEncoding": "Inconclusive"
+}

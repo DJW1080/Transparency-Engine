@@ -78,6 +78,7 @@
       ["tab", "tab block"], ["strict", "strict"], ["default", "default"]]);
     for (const e of events) {
       const tr = body.insertRow();
+      tr.dataset.row = e.row;
       const cell = (text, ...lines) => {
         const td = tr.insertCell();
         td.textContent = text;
@@ -163,7 +164,9 @@
     return container;
   }
 
-  function filter() {
+  // The selection lasts for this render only. Changing any ordinary filter
+  // or loading a new receipt automatically returns to the full set of rows.
+  function filter(selected) {
     if (!report) return;
     const q = $("search").value.toLowerCase().trim();
     const choice = $("filter").value;
@@ -173,6 +176,7 @@
     for (const g of report.groups) {
       if (company && company !== (g.company?.name ?? "unknown")) continue;
       const rows = g.events.filter(e => {
+        if (selected && !selected.has(e.row)) return false;
         if (outcome && e.outcome !== outcome) return false;
         const description = RequestInspector.describe(e);
         if (q && ![g.host, g.company?.name, g.company?.organisation.text, e.initiator, description.name, description.area, description.note, description.basis]
@@ -193,12 +197,15 @@
       });
       if (!rows.length) continue;
       visible.push(...rows);
-      list.append(card(g, rows));
+      const details = card(g, rows);
+      if (selected) details.open = true;
+      list.append(details);
     }
     $("matches").textContent = (company ? companyLabel(company) + " · " : "") +
       plural(list.childElementCount, "host") + " · " +
       visible.length + " of " + report.requests.length + (report.requests.length === 1 ? " entry" : " entries") +
-      (list.childElementCount ? " · Expand a host for evidence and sources" : " · No matching entries");
+      (selected ? " · Supporting rows only. Clear filters to return to all entries." :
+        list.childElementCount ? " · Expand a host for evidence and sources" : " · No matching entries");
     const prepared = visible.filter(e => e.sendStage === true).length;
     const responses = visible.filter(e => e.responseStage === true).length;
     $("stageSummary").hidden = !visible.length;
@@ -206,43 +213,65 @@
       ? "Prepared to send · " + plural(prepared, "row") + ". Response started · " + plural(responses, "row") +
         ". Rows can show both. Responses can come from cache. Missing signals cannot rule out a transfer."
       : "These rows lack preparation and response signals. A transfer is still possible.";
-    $("reset").hidden = !outcome && !company && !q && choice === "all";
+    $("reset").hidden = !selected && !outcome && !company && !q && choice === "all";
     for (const button of $("outcomes").children) button.setAttribute("aria-pressed", String(button.value === outcome));
     for (const button of $("companies").children) button.setAttribute("aria-pressed", String(button.value === company));
   }
 
-  function reset() {
+  function clearFilters() {
     outcome = "";
     company = "";
     $("search").value = "";
     $("filter").value = "all";
-    filter();
+  }
+
+  function focusRows(rows) {
+    clearFilters();
+    filter(new Set(rows));
+    // Host order can differ from the order in the signed timeline.
+    const first = $("groups").querySelector('tr[data-row="' + rows[0] + '"]');
+    first.tabIndex = -1;
+    first.focus();
+  }
+
+  function discardReport() {
+    report = null;
+    $("report").hidden = true;
+    clearFilters();
+    $("reset").hidden = true;
+    for (const id of ["site", "meta", "origin", "gaps", "story", "findings", "coverage",
+      "groups", "companies", "companySummary", "matches", "stageSummary", "bar", "outcomes"]) {
+      $(id).replaceChildren();
+    }
   }
 
   function display(snapshot, issuedAt) {
     report = summarise(snapshot);
-    const browser = snapshot.browser || "Firefox";
+    const browser = snapshot.browser || "Browser not recorded";
     $("site").textContent = snapshot.site;
     $("meta").textContent = browser + " · Extension v" + snapshot.version + " · " + snapshot.mode + " at export · " + fmt(issuedAt) + " UTC";
     $("origin").textContent = "Signature matches the included key";
     $("trust").textContent = "The JSON passed an integrity check against its own key. Compare your separately saved fingerprint and checkpoint with the project verifier to detect a substituted file. Explanations are generated locally from the signed fields.";
-    const { requests, groups, counts, posts, postHosts, noStatus, signals } = report;
+    const { groups, counts, noStatus, signals } = report;
     companies(groups);
-    const story = ["The browser recorded " + requests.length + (requests.length === 1 ? " request entry" : " request entries") +
-      " across " + plural(groups.length, "host") + "."];
-    const matches = requests.filter(e => RequestInspector.describe(e).basis === "Endpoint match");
-    if (matches.length) story.push(plural(matches.length, "row") + " matched a documented endpoint pattern.");
-    if (posts) story.push(plural(posts, "POST") + " completed across " + plural(postHosts, "host") + ".");
-    if (counts.has("redirected") || counts.has("cached")) story.push("Redirects and cache hits can add rows without a new transfer.");
-    $("story").textContent = story.join(" ");
+    const {warnings, overview, findings} = RequestEvidence.pageSummary(snapshot, report);
+    $("gaps").textContent = warnings.join(" ");
+    $("gaps").hidden = !warnings.length;
+    $("story").textContent = overview;
+    $("findings").hidden = !findings.length;
+    for (const {text, limit, rows} of findings) {
+      const item = make("li");
+      const button = make("button", "View " + RequestEvidence.sourceRows(rows).toLowerCase());
+      button.setAttribute("aria-controls", "groups");
+      button.onclick = () => focusRows(rows);
+      const observation = make("p");
+      observation.append(make("strong", text), " ", make("span", limit));
+      item.append(observation, " ", button);
+      $("findings").append(item);
+    }
     $("coverage").textContent = (counts.has("redirected")
       ? "Redirects without a recorded HTTP status code · " + noStatus + " of " + counts.get("redirected") + ". " : "") +
       "A dash means the field was unavailable. Page signals are counted separately (" + signals + " entries).";
-    const warnings = RequestInspector.coverage(snapshot);
-    if (!snapshot.identificationVersion) warnings.push("Earlier receipt. Initiating hosts, endpoint matches and chain links were not recorded.");
-    if (signals) warnings.push("Canvas signals appear separately (" + signals + "). The receipt cannot tie them to a request.");
-    $("gaps").textContent = warnings.join(" ");
-    $("gaps").hidden = !warnings.length;
     $("bar").replaceChildren();
     $("outcomes").replaceChildren();
     for (const [key, label] of outcomes) {
@@ -262,11 +291,15 @@
     $("limits").open = false;
     $("report").hidden = false;
     $("notice").hidden = $("empty").hidden = true;
-    reset();
+    filter();
   }
 
-  $("search").oninput = $("filter").onchange = filter;
-  $("reset").onclick = reset;
+  $("search").oninput = $("filter").onchange = () => filter();
+  $("reset").onclick = () => {
+    clearFilters();
+    filter();
+    $("search").focus();
+  };
   $("open").onclick = () => $("file").click();
   let fresh, openedId, expiryTimer, busy = false;
 
@@ -281,7 +314,8 @@
     fresh = openedId = null;
     $("keep").hidden = true;
     $("historyStatus").textContent = "";
-    $("report").hidden = $("empty").hidden = $("notice").hidden = true;
+    discardReport();
+    $("empty").hidden = $("notice").hidden = true;
     let verified = false;
     try {
       const record = await read();
@@ -299,9 +333,7 @@
         $("site").focus();
       }
     } catch {
-      report = null;
-      $("groups").replaceChildren();
-      $("companies").replaceChildren();
+      discardReport();
       $("notice").textContent = verified
         ? "The signature matches, but this inspector cannot display the receipt’s data format."
         : "This preview has expired or the receipt could not be verified. Reopen the inspector from the extension or select the original signed JSON (up to 2 MB).";
@@ -387,10 +419,8 @@
         "No saved snapshots. Choose Inspect from the shield to save one.";
       $("historyList").replaceChildren(...rows.map(historyRow));
       if (openedId && !rows.some(r => r.id === openedId && r.site)) {
-        openedId = report = null;
-        $("report").hidden = true;
-        $("groups").replaceChildren();
-        $("companies").replaceChildren();
+        openedId = null;
+        discardReport();
         $("empty").hidden = false;
       }
       $("clearHistory").hidden = !rows.length;

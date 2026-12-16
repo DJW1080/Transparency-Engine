@@ -1,6 +1,7 @@
 // Run a packaged Chrome or Microsoft Edge pilot in a disposable profile.
 // node tests/chrome.mjs --rounds 100 --screenshots /tmp/te-chrome
 // node tests/chrome.mjs --edge --rounds 100 --screenshots /tmp/te-edge
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -15,6 +16,7 @@ import { parseArgs } from "node:util";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const { values } = parseArgs({ options: {
   edge: { type: "boolean", default: false },
+  repeat: { type: "boolean", default: false },
   restore: { type: "boolean", default: false },
   addon: { type: "string" },
   rounds: { type: "string", default: "1" },
@@ -46,6 +48,15 @@ async function until(fn, description) {
 
 async function screenshot(page, name) {
   if (output) await page.locator("body").screenshot({ path: join(output, target + "-" + name + ".png") });
+}
+
+async function storeShot(page, name) {
+  if (!output) return;
+  const size = page.viewportSize();
+  await page.setViewportSize({width:1280, height:800});
+  await page.evaluate(() => scrollTo(0,0));
+  await page.screenshot({path:join(output, target + "-" + name + ".png")});
+  await page.setViewportSize(size);
 }
 
 async function launch() {
@@ -294,6 +305,7 @@ async function checkInspector(popup) {
   }
   assert.doesNotMatch(await report.innerText("#report"), /fixture-private|pixel\.png|target\.png/);
   await screenshot(report, "inspector");
+  await storeShot(report, "inspect");
   assert(await report.isVisible("#saveHistory"), "Fresh snapshot should offer opt-in history");
   assert.equal(await report.locator("#historyList li").count(), 0);
   await report.selectOption("#retention", "7");
@@ -609,6 +621,226 @@ async function checkTrace(page, popup, change) {
   console.log("Verified opt-in trace, request comparison, stop, navigation cleanup, synthetic flow cases and alias lifecycle.");
 }
 
+async function checkRepeatedAddress(page, popup, change, url) {
+  const cases = JSON.parse(await readFile("tests/repeat-cases.json", "utf8"));
+  await page.goto(url + "repeat");
+  await popup.reload();
+  const trace = await openTool(popup, "#trace", "trace.html");
+  const address = trace.locator("#repeatAddress");
+  const sha = value => createHash("sha256").update(value).digest("hex");
+  const secrets = new Set();
+  function checkClean(value, stored = false) {
+    const data = JSON.stringify(value);
+    if (stored) assert(!/classification|"pass":|"category":|followed the changes|Same value each time/.test(data));
+    assert(!/te-[0-9a-f]{32}|example\.invalid|repeatAddress|testHint|queryHint|trialMatch|passNumber|\/probe\?/.test(data),
+      "Live test data escaped its scope");
+    for (const token of secrets) assert(!data.includes(token), "Generated marker or digest leaked");
+  }
+
+  await page.click("summary");
+  await trace.click("#repeat");
+  await address.waitFor();
+  await trace.emulateMedia({media:"print"});
+  assert(await trace.isHidden("#live") && await trace.isVisible("#tracePrintNotice"));
+  await trace.emulateMedia({media:"screen"});
+  assert(await trace.isHidden("#compareBox") && await trace.isHidden("#experiment"));
+  for (const [scenario, expected] of Object.entries(cases)) {
+    console.log("Testing", scenario);
+    await page.click("#resetExample");
+    await page.selectOption("#example",scenario);
+    assert.equal(await page.isVisible("#fixed"), scenario === "noRead");
+    let first;
+    for (let pass = 1; pass <= 3; pass++) {
+      await trace.locator("#passStatus").filter({hasText:"Pass " + pass + " of 3"}).waitFor();
+      await trace.locator("#startPass:enabled").waitFor();
+      const current = await address.inputValue();
+      assert(/^te-[0-9a-f]{32}@example\.invalid$/.test(current));
+      if (pass === 1) {
+        assert(!secrets.has(current), "Clear did not rotate test values");
+        first = current;
+        if (scenario === "noRead") await page.fill("#fixed",first);
+      } else assert.equal(first === current,pass === 3);
+      secrets.add(current);
+      secrets.add(sha(current));
+      await trace.press("#startPass","Enter");
+      await page.fill("#sample",current);
+      const fromReceiver = scenario === "readOnly" ? null :
+        page.waitForResponse(r => new URL(r.url()).pathname === "/probe");
+      await page.click("#perform");
+      await page.locator('#feedback[data-pass="' + pass + '"][data-ok="true"]').waitFor();
+      if (fromReceiver) {
+        const sent = ["noRead","independent"].includes(scenario) ? first :
+          scenario === "digest" ? sha(current) : scenario === "unrelated" ? "counter" :
+          scenario === "otherEncoding" ? Buffer.from(current).toString("base64") : current;
+        const response = await fromReceiver;
+        assert.equal(response.request().method(),scenario === "post" ? "POST" : "GET");
+        assert((await response.text()) === sha(sent), "Receiver payload mismatch for " + scenario);
+        await trace.locator("#events .request").nth(pass-1).filter({hasText:"HTTP 200"}).waitFor();
+      }
+      await trace.click("#endPass");
+    }
+    const verdicts = trace.locator("#repeatResults h3");
+    await verdicts.first().waitFor();
+    assert.deepEqual(await verdicts.allTextContents(),[expected],scenario);
+    if (scenario === "query") {
+      assert(!await address.inputValue(), "A completed test still displays an address");
+      await storeShot(trace, "repeat");
+      await trace.emulateMedia({media:"print"});
+      assert(await trace.isHidden("#repeatResults"));
+      await trace.emulateMedia({media:"screen"});
+      const size = trace.viewportSize();
+      await trace.setViewportSize({width:320,height:640});
+      await trace.emulateMedia({forcedColors:"active"});
+      assert(await trace.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await trace.emulateMedia({forcedColors:"none"});
+      await trace.setViewportSize(size);
+    }
+    assert.equal(await trace.locator("#events .request").count(),scenario === "readOnly" ? 0 : 3);
+    assert.equal(await trace.locator("#events .read,#events .call").count(),0);
+    if (scenario !== "readOnly") {
+      const rows = trace.locator("#repeatResults button");
+      assert.equal(await rows.count(),3);
+      await rows.nth(1).press("Enter");
+      await trace.locator("#details:focus").waitFor();
+      checkClean(await trace.innerText("#details"));
+    }
+    checkClean(await trace.innerText("#repeatResults"));
+    checkClean(await trace.evaluate(async () => [await chrome.storage.local.get(null), await chrome.storage.session.get(null)]), true);
+    const receipt = await change("receipt");
+    checkClean(receipt, true);
+    assert(receipt.snapshot.events.some(e=>e.type==="xmlhttprequest"));
+    if (scenario === "digest") {
+      const inspector = await openTool(popup,"#inspect","inspector.html");
+      await inspector.click("#saveHistory");
+      await inspector.locator("#historyList .openHistory").waitFor();
+      checkClean(await inspector.evaluate(async () => {
+        const [{id}] = await SnapshotHistory.list();
+        const copy = await SnapshotHistory.read(id);
+        await SnapshotHistory.remove([id]);
+        return copy;
+      }));
+      await inspector.close();
+      await popup.click("#export");
+      const print = await openTool(popup,"#print","receipt.html");
+      await print.locator("main:not([hidden])").waitFor();
+      checkClean(await print.innerText("main"));
+      await print.close();
+      await popup.click("#back");
+    }
+    if (scenario === "query") {
+      // After the verdict, enough unrelated rows must withdraw the positive finding.
+      await page.evaluate(async () => {
+        for (let i = 0; i < 20; i++)
+          await Promise.all(Array.from({length:10}, () => fetch("/hits", {cache:"no-store"}).then(r => r.text())));
+      });
+      await trace.locator("#repeatResults h3").filter({hasText:"Inconclusive"}).waitFor();
+      await trace.waitForFunction(() => document.querySelectorAll("#events .request").length === 200);
+      assert.equal(await trace.locator("#repeatResults button").count(),0);
+    }
+    await trace.click("#clear");
+    await trace.locator("#startPass:enabled").waitFor();
+    assert.equal(await trace.locator("#repeatResults h3,#events .request").count(),0);
+  }
+  await trace.click("#stop");
+  assert.equal(await address.inputValue(),"");
+  await trace.click("#repeat");
+  await address.waitFor();
+  await page.goto(url);
+  await trace.locator("#repeatBox").waitFor({state:"hidden"});
+  assert.equal(await address.inputValue(),"");
+  await trace.close();
+  console.log("Repeat a test passed 24 live observations, 21 receiver checks, signed evidence separation and erasure.");
+}
+
+async function checkPageSummary(popup) {
+  // Sign a local fixture. Canvas occupies row 1. Host sorting puts row 4 before row 2.
+  const record = await popup.evaluate(browser => {
+    const time = new Date().toISOString();
+    const image = {kind:"request", time, method:"GET", type:"image", mode:"standard", outcome:"completed"};
+    return Receipts.create({site:"summary.test", browser, version:chrome.runtime.getManifest().version,
+      identificationVersion:1, partial:true, mode:"standard", events:[
+        {kind:"canvas", time, host:"summary.test", api:"toBlob", count:5},
+        {...image, id:99, host:"z.test", outcome:"failed"},
+        {...image, host:"analytics.google.com", endpoint:"ga4-collect"},
+        {...image, host:"a.test"}
+      ]});
+  }, browserName);
+  async function open(view) {
+    const [page] = await Promise.all([popup.context().waitForEvent("page"),
+      popup.evaluate(([file, view]) => RequestInspector.open(file, true, view), [record, view])]);
+    await page.locator(view === "receipt" ? "main:not([hidden])" : "#report").waitFor();
+    return page;
+  }
+  const report = await open("inspector");
+  const labels = page => page.locator("#findings li").evaluateAll(items => items.map(el =>
+    el.textContent.replace("View row", "Row")));
+  const expected = await labels(report);
+  assert.equal(expected.length, 3);
+  assert.match(expected[0], /Failed, cause unknown.*Row 2/);
+  assert.match(expected[1], /Row 3/);
+  assert.match(expected[2], /Rows 2 and 4/);
+  assert.doesNotMatch(expected.join(" "), /blocked|tab block|test address|SHA-256|pass [AB]/i);
+  const print = await open("receipt");
+  await print.emulateMedia({media:"print"});
+  assert.deepEqual(await labels(print), expected);
+  assert.equal(await print.innerText("#story"), await report.innerText("#story"));
+  assert.match(await print.locator("tbody tr").nth(1).innerText(), /Row 2.*z\.test/s);
+  await print.close();
+
+  await report.bringToFront();
+  await report.evaluate(async () => chrome.tabs.setZoom((await chrome.tabs.getCurrent()).id, 2));
+  const jump = report.getByRole("button", {name:"View row 2", exact:true});
+  await report.click('#companies button[value="Google"]');
+  await report.fill("#search", "analytics.google.com");
+  await report.selectOption("#filter", "matches");
+  await report.click("#outcomes .completed");
+  assert.equal(await report.locator("tbody tr").count(), 1);
+  await jump.press("Enter");
+  assert.equal(await report.locator("tbody tr").count(), 1);
+  assert.match(await report.locator('details[open] tbody tr[tabindex="-1"]:focus').innerText(), /^#2 /);
+  assert(await report.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  if (output) {
+    // Capture the actual viewport. Element screenshots crop at 200% browser zoom.
+    const session = await report.context().newCDPSession(report);
+    const capture = await session.send("Page.captureScreenshot", {fromSurface:false});
+    await writeFile(join(output, target + "-summary-row.png"), Buffer.from(capture.data, "base64"));
+    await session.detach();
+  }
+  await report.locator("#reset").press("Enter");
+  assert.equal(await report.locator("tbody tr").count(), 3);
+  await report.getByRole("button", {name:"View rows 2 and 4"}).press("Enter");
+  assert.equal(await report.locator("details[open] tbody tr").count(), 2);
+  assert.match(await report.locator("tbody tr:focus").innerText(), /^#2 /);
+  await report.fill("#search", "analytics.google.com");
+  assert.match(await report.locator("tbody tr").textContent(), /^#3 /);
+  await report.evaluate(async () => chrome.tabs.setZoom((await chrome.tabs.getCurrent()).id, 1));
+
+  await report.click("#saveHistory");
+  await report.click("#historyList .openHistory");
+  await report.locator("#origin").filter({hasText:/Local history/}).waitFor();
+  assert.deepEqual(await labels(report), expected);
+  assert.equal(await report.locator("tbody tr").count(), 3);
+  await jump.press("Enter");
+  const upload = () => report.setInputFiles("#file", {name:"summary.json",
+    mimeType:"application/json", buffer:Buffer.from(JSON.stringify(record))});
+  await upload();
+  await report.locator("#origin").filter({hasText:/^Signature/}).waitFor();
+  assert.deepEqual(await labels(report), expected);
+  assert.equal(await report.locator("tbody tr").count(), 3);
+  await jump.press("Enter");
+  record.snapshot.events[1].host = "edited.test";
+  await upload();
+  await report.locator("#notice").waitFor();
+  assert(await report.isHidden("#report"));
+  assert.equal(await report.locator("#groups tr, #findings li").count(), 0);
+  assert.equal(await report.textContent("#story"), "");
+  await report.click("#historyList .removeHistory");
+  await report.click("#confirmDelete");
+  await report.locator("#historyCount").filter({hasText:/No saved snapshots/}).waitFor();
+  await report.close();
+  console.log("Verified summary row focus, filters, print, history, import and rejection of edited JSON.");
+}
+
 async function checkAuditRegressions(page, popup, state, change, url) {
   const loopback = url.replace("localhost", "127.0.0.1");
   await page.goto(url + "cacheable");
@@ -837,6 +1069,7 @@ async function exercise(ctx, url) {
   console.log("Tab matches:", (await popup.innerText("#rules [role=status]")).replaceAll("\n", " "));
   await popup.click("#activityTab");
   await checkReceipt(popup);
+  await checkPageSummary(popup);
   for (let round = 1; round < rounds; round++) {
     await images(1, 0);
     await allow();
@@ -909,6 +1142,7 @@ async function exercise(ctx, url) {
   await popup.locator('#activity .event[data-host="127.0.0.1"]').first().click();
   await popup.click("#blockMatch");
   await screenshot(popup, "block-confirm");
+  await storeShot(popup, "shield");
   await popup.click("#confirmBlockMatch");
   await until(async () => (await state()).blocks.length === 1, "tab block");
   await images(1, 0);
@@ -924,6 +1158,7 @@ async function exercise(ctx, url) {
   await popup.reload();
   console.log("Verified opt-in URL and audio signals, history, alias review and tab block at the receiver.");
   await checkAuditRegressions(page, popup, state, change, url);
+  await checkRepeatedAddress(page, popup, change, url);
 
   // A separate site and a DNS-style destination allow testing both exact
   // hostname matching and the documented subdomain scope on the top frame.
@@ -976,7 +1211,12 @@ try {
   await cp(source, addon, { recursive: true, filter: path => basename(path) !== "_metadata" });
   browser = await launch();
   console.log(values.edge ? browserName : "Chromium", browser.browser().version(), "extension", manifest.version);
-  if (values.restore) {
+  if (values.repeat) {
+    const page = browser.pages()[0];
+    await page.goto(url);
+    const {popup, change} = await openPopup(browser, page);
+    await checkRepeatedAddress(page, popup, change, url);
+  } else if (values.restore) {
     await checkRestores(browser, url);
   } else {
     await exercise(browser, url);

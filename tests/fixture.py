@@ -6,6 +6,7 @@ import hashlib
 import re
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from threading import Event, Lock, Thread
 from urllib.parse import parse_qs, urlsplit
 
@@ -148,6 +149,9 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def do_POST(self):
+        # Keep the negative method-scope check for image grants observable.
+        if urlsplit(self.path).path not in ("/probe", "/pixel.png"):
+            return self.send_error(405)
         self.do_GET()
 
     def do_GET(self):
@@ -190,6 +194,25 @@ class Handler(BaseHTTPRequestHandler):
             if parse_qs(urlsplit(self.path).query) != {"probe":["trace-example@test.invalid"]}:
                 return self.send_error(400)
             mime, data = "text/plain", b"Receiver confirmed the exact synthetic address."
+        elif host == f"localhost:{port}" and path == "/repeat" and self.command == "GET":
+            mime, data = "text/html; charset=utf-8", Path(__file__).with_name("repeat.html").read_bytes()
+        elif host == f"localhost:{port}" and path == "/probe":
+            # Test receiver only. Check the exact bytes independently, never log them.
+            if self.command == "POST":
+                length = self.headers.get("Content-Length", "")
+                if not re.fullmatch(r"[0-9]{1,3}", length) or not 0 < int(length) <= 100:
+                    return self.send_error(400)
+                raw = self.rfile.read(int(length))
+            else:
+                query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+                if set(query) != {"probe"} or len(query["probe"]) != 1:
+                    return self.send_error(400)
+                raw = query["probe"][0].encode()
+            marker = rb"te-[a-f0-9]{32}@example[.]invalid"
+            if not (raw == b"counter" or re.fullmatch(marker, raw) or re.fullmatch(rb"[0-9a-f]{64}", raw)):
+                if not re.fullmatch(rb"[a-zA-Z0-9+/]{68}", raw) or not re.fullmatch(marker, base64.b64decode(raw)):
+                    return self.send_error(400)
+            mime, data = "text/plain", hashlib.sha256(raw).hexdigest().encode()
         elif host == f"localhost:{port}" and path == "/marker":
             query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
             if (set(query) != {"probe"} or len(query["probe"]) != 1
