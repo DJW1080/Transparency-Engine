@@ -1,0 +1,128 @@
+:root {
+  --ink: #0a203a;
+  --blue: #005bc9;
+  --teal: #007767;
+  --muted: #516177;
+  --line: #d8e2ee;
+  --ice: #eaf3ff;
+  --amber: #994208;
+  font: 14px/1.45 "Segoe UI", system-ui, sans-serif;
+  color: var(--ink);
+  background: white;
+  color-scheme: light;
+}
+[hidden] { display: none !important }
+* { box-sizing: border-box }
+body { width: 424px; max-height: 588px; display: flex; flex-direction: column; margin: 0; font: inherit }
+/* On short screens a root scrollbar can make Chrome expand the popup to 800px.
+ * Keep scrolling inside the visible panel during native size negotiation. */
+:root:has(body:not(.standalone)) { width: 424px; overflow: hidden }
+body:not(.standalone) { max-height: 500px }
+body.standalone { max-width: 100vw }
+h1, h2, h3, p, dl, dd { margin: 0; overflow-wrap: anywhere }
+h1 { font-size: 28px; font-weight: 740; letter-spacing: -.95px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+h1.long { font-size: 20px; letter-spacing: -.45px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical }
+h2 { font-size: 22px; letter-spacing: -.65px; line-height: 1.2 }
+h3 { font-size: 14px; font-weight: 700; letter-spacing: -.1px }
+svg { width: 19px; height: 19px; stroke-width: 2; stroke: currentColor; fill: none; stroke-linecap: round; stroke-linejoin: round; flex: none; pointer-events: none }
+header, .site-line, .tabs, button, footer, .actions, .callout { display: flex; align-items: center }
+header { flex: none; height: 49px; padding: 0 14px 0 18px; gap: 10px; font-size: 16px; letter-spacing: -.45px; background: var(--ice) }
+button, select {
+  cursor: pointer;
+  color: #324967;
+  background: white;
+  border-radius: 8px;
+  border: 1px solid #a4b4c9;
+  padding: 9px 15px;
+  font: inherit;
+  font-weight: 650;
+  line-height: 1.35;
+  gap: 8px;
+  justify-content: center;
+}
+button:disabled, select:disabled { cursor: default; opacity: .5 }
+button:enabled:hover, select:enabled:hover { background: #f2f7fe }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px }
+.primary { background: var(--blue); border-color: var(--blue); color: white }
+.primary:enabled:hover { background: #004ba7 }
+.primary:focus-visible { outline-color: white; outline-offset: -4px }
+#settings, #back { background: transparent; border: none; color: var(--blue); padding: 7px }
+#settings { margin-left: auto; color: var(--ink) }
+#settings svg { width: 21px; height: 21px; stroke-width: 1.8 }
+#settings:enabled:hover { background: #d8e9fd }
+main { padding-inline: 18px; overflow-y: auto; scrollbar-width: thin }
+#home { display: flex; flex-direction: column }
+#home > :not(.panel) { flex: none }
+.site-line { gap: 12px; justify-content: space-between; margin-top: 15px }
+.mode { position: relative; display: grid; flex: none; gap: 3px; color: var(--muted); font-size: 12px; font-weight: 550 }
+.mode svg { position: absolute; bottom: 7px; right: 8px; width: 17px; height: 17px; stroke-width: 2.5; color: var(--blue) }
+select { appearance: none; border: none; border-radius: 6px; font-size: 14px; padding: 6px 30px 6px 10px; color: var(--blue); background: #e2efff }
+select:enabled:hover { background: #d5e8ff }
+select option { color: var(--ink); background: white }
+#counts { color: var(--muted); margin-top: 4px; font-size: 14px; font-variant-numeric: tabular-nums; white-space: pre-wrap }
+.callout, #error, #notice { border-radius: 7px; font-size: 12.5px; margin-top: 9px; padding: 8px 10px; background: #fff4e1; color: #72430d; overflow-wrap: anywhere }
+.callout { gap: 10px; justify-content: space-between }
+.callout button { flex: none; padding: 7px 10px }
+#grant { background: #e2f6f3; color: #035d54 }
+#grant button { color: #06685d; border-color: #93bab9 }
+#grantMessage { max-height: 65px; overflow-y: auto }
+#notice { background: #f1f5fa; color: #3c506b }
+#notice.warning, #error { color: #8d3212; background: #fff1e8 }
+#error { margin: 8px 18px; max-height: 76px; overflow-y: auto }
+.tabs { margin-top: 10px; gap: 14px; border-bottom: 1px solid var(--line) }
+.tabs button { padding: 10px 7px; border: none; border-radius: 0; font-size: 14.5px; color: var(--muted); border-bottom: 3px solid transparent }
+.tabs button[aria-pressed=true] { color: var(--blue); border-color: var(--blue) }
+.panel { min-height: 95px; max-height: 304px; overflow-y: auto; padding-block: 7px 9px; scrollbar-width: thin; overscroll-behavior: contain }
+.event {
+  display: grid;
+  grid-template-columns: 65px 20px minmax(0,1fr) 16px;
+  gap: 12px;
+  padding: 0 2px;
+  width: 100%;
+  height: 57px;
+  text-align: left;
+  border: none;
+  font-weight: 400;
+  color: var(--ink);
+}
+.event time { color: var(--muted); font: 13px/1.2 "Cascadia Mono", ui-monospace, "Liberation Mono", monospace; letter-spacing: -.25px }
+.mark { width: 20px; height: 20px; display: grid; place-items: center; background: var(--accent); border-radius: 50%; position: relative }
+.mark svg { width: 15px; height: 15px; color: white; stroke-width: 3 }
+.event:not(:last-child) .mark::after { content: ""; position: absolute; top: 100%; width: 2px; height: 37px; background: #dce6f2 }
+.event-title, .event-subtitle { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.event-title { font-size: 15.5px; font-weight: 700; line-height: 21px; letter-spacing: -.18px }
+.event-subtitle { font-size: 13px; line-height: 19px; color: var(--muted) }
+.event { --accent: var(--blue) }
+.event[data-outcome="completed"] { --accent: var(--teal) }
+.event[data-outcome="failed"] { --accent: var(--amber) }
+.event[data-outcome="canvas"] { --accent: #73429f }
+.event[data-outcome="unconfirmed"] { --accent: #63748a }
+.event[data-outcome="failed"] .event-subtitle, .event[data-outcome="canvas"] .event-subtitle { color: var(--accent) }
+.chevron { width: 16px; color: #58708a }
+footer { border-top: 1px solid var(--line); padding-block: 14px 16px; gap: 10px; justify-content: space-between }
+footer button { padding-inline: 17px; font-size: 15px }
+#back { padding-inline: 2px; margin-block: 8px; gap: 3px }
+#back svg { transform: rotate(180deg); width: 16px }
+#content, #rules { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; padding-bottom: 18px }
+#rules { padding-top: 16px; max-height: 352px }
+#content p, .panel p { margin-top: 3px; color: var(--muted); font-size: 13.5px }
+.empty { padding: 20px 4px }
+dl { display: grid; grid-template-columns: 99px minmax(0,1fr); gap: 6px 8px; border-block: 1px solid var(--line); padding-block: 12px; font-size: 13.5px }
+dt { color: var(--muted) }
+dd { font-weight: 600 }
+#rules dl { grid-template-columns: 1fr auto }
+.actions { flex-wrap: wrap; gap: 8px }
+#content .actions { position: sticky; bottom: 0; padding-block: 10px 14px; border-top: 1px solid var(--line); background: white }
+#content:has(.actions:last-child) { padding-bottom: 0 }
+details { font-size: 13px; overflow-wrap: anywhere }
+summary { color: var(--blue); cursor: pointer; font-weight: 600 }
+details[open] summary { margin-bottom: 8px }
+pre, code { font: 12px/1.5 ui-monospace, "Liberation Mono", monospace; overflow-wrap: anywhere; color: #374e69 }
+pre { white-space: pre-wrap; padding: 8px; background: #f3f7fb; border-radius: 6px; max-height: 200px; overflow-y: auto }
+code { display: block; user-select: all }
+input { max-width: 100%; font: inherit; font-size: 13px }
+@media (max-width: 370px) {
+  body.standalone .event { grid-template-columns: 59px 20px minmax(0,1fr) 14px; gap: 6px }
+  body.standalone .event time { font-size: 12px }
+  body.standalone footer button { padding-inline: 9px; font-size: 14px }
+}

@@ -4,7 +4,7 @@ import argparse
 import base64
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from urllib.parse import urlsplit
 
 
@@ -34,10 +34,12 @@ The drawing and its pixels stay in the page.</p>
 <p>Each attempt requests a fixed one-pixel image from 127.0.0.1, a different
 host on the same computer. The terminal counts requests that reach the server.</p>
 <button id="request">Request the image</button>
+<button id="pair">Request two images together</button>
 <output id="result" aria-live="polite">No attempts yet</output>
 <script>
 const result = document.querySelector('#result')
 const button = document.querySelector('#request')
+const pair = document.querySelector('#pair')
 let reads = 0, attempts = 0
 function readDrawing() {
   const drawing = document.createElement('canvas')
@@ -47,17 +49,25 @@ function readDrawing() {
 }
 document.querySelector('#read').onclick = readDrawing
 readDrawing()
-button.onclick = () => {
-  button.disabled = true
-  result.textContent = 'Request pending'
-  const image = new Image()
-  image.onload = image.onerror = event => {
-    const label = event.type === 'load' ? 'image received' : 'image unavailable'
-    result.textContent = 'Attempt ' + attempts + ': ' + label
-    button.disabled = false
-  }
-  image.src = 'http://127.0.0.1:' + location.port + '/pixel.png?__MARKER__=' + ++attempts
+function imageRequest(host = '127.0.0.1') {
+  return new Promise(resolve => {
+    const image = new Image()
+    image.onload = image.onerror = event => resolve(event.type === 'load')
+    image.src = 'http://' + host + ':' + location.port + '/pixel.png?__MARKER__=' + ++attempts
+  })
 }
+async function request(count) {
+  button.disabled = pair.disabled = true
+  result.textContent = 'Request pending'
+  const results = await Promise.all(Array.from({length: count}, () => imageRequest()))
+  const label = results[0] ? 'image received' : 'image unavailable'
+  result.textContent = count === 1 ? 'Attempt ' + attempts + ': ' + label :
+    results.filter(Boolean).length + ' of 2 images received'
+  button.disabled = pair.disabled = false
+  return results
+}
+button.onclick = () => request(1)
+pair.onclick = () => request(2)
 </script>
 </html>""".replace("__MARKER__", MARKER).encode()
 
@@ -66,17 +76,27 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
+    def do_POST(self):
+        self.do_GET()
+
     def do_GET(self):
         host = self.headers.get("Host", "")
         port = self.server.server_port
         path = urlsplit(self.path).path
-        if host == f"localhost:{port}" and path == "/":
+        # The Chrome runner maps only these reserved .test names to loopback.
+        pages = ("localhost", "shop.test", "child.shop.test", "other.test")
+        destinations = ("127.0.0.1", "media.test", "sub.media.test")
+        if host in {f"{name}:{port}" for name in pages} and path == "/":
             mime, data = "text/html; charset=utf-8", PAGE
-        elif host == f"127.0.0.1:{port}" and path == "/pixel.png":
+        elif host == f"127.0.0.1:{port}" and path == "/hits":
+            with self.server.lock:
+                mime, data = "text/plain", str(self.server.hits).encode()
+        elif host in {f"{name}:{port}" for name in destinations} and path == "/pixel.png":
             mime, data = "image/png", PIXEL
-            self.server.hits += 1
-            if self.server.verbose:
-                print(f"Image requests received: {self.server.hits}", flush=True)
+            with self.server.lock:
+                self.server.hits += 1
+                if self.server.verbose:
+                    print(f"Image requests received: {self.server.hits}", flush=True)
         else:
             return self.send_error(404)
         self.send_response(200)
@@ -91,6 +111,7 @@ class Handler(BaseHTTPRequestHandler):
 def serve(port=0, verbose=False):
     with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
         server.hits = 0
+        server.lock = Lock()
         server.verbose = verbose
         server.url = f"http://localhost:{server.server_port}/"
         worker = Thread(target=server.serve_forever, daemon=True)
@@ -106,7 +127,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
     with serve(parser.parse_args().port, verbose=True) as server:
-        print(f"Open {server.url} in Firefox. Press Ctrl+C here to stop.", flush=True)
+        print(f"Open {server.url} in a browser. Press Ctrl+C here to stop.", flush=True)
         try:
             Event().wait()
         except KeyboardInterrupt:

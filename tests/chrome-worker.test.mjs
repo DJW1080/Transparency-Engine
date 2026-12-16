@@ -1,0 +1,167 @@
+// Simulate API failures and permission transitions without changing an actual
+// browser profile. Exercise the worker's public message and event interfaces.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import "../extension/policy.js";
+import "../chrome/rules.js";
+import "../chrome/engine.js";
+
+const source = readFileSync(new URL("../chrome/background.js", import.meta.url), "utf8");
+const tab = { id: 12, url: "https://shop.test/private-path" };
+const popup = { id: "pilot", url: "chrome-extension://pilot/popup.html" };
+const script = { id: "pilot", tab, frameId: 0, documentId: "page1", url: tab.url };
+
+function createWorker(options = {}) {
+  const event = () => ({ addListener(fn) { this.fire = fn; } });
+  const stored = {};
+  let session = [], dynamic = [ChromeRules.strict()];
+  const dnr = {
+    DYNAMIC_RULESET_ID: "_dynamic", SESSION_RULESET_ID: "_session",
+    getEnabledRulesets: async () => ["standard"],
+    getDynamicRules: async () => dynamic,
+    getSessionRules: async () => session,
+    getMatchedRules: async () => { throw new Error("No activeTab"); },
+    async updateSessionRules({ removeRuleIds, addRules }) {
+      if (options.rejectSession) throw new Error("Chrome refused the edit");
+      session = session.filter(r => !removeRuleIds.includes(r.id)).concat(addRules);
+    },
+    async updateDynamicRules({ addRules }) {
+      if (options.rejectMode) throw new Error("Chrome refused the edit");
+      dynamic = addRules;
+    }
+  };
+  const chrome = {
+    declarativeNetRequest: dnr,
+    tabs: {
+      query: async () => [tab], get: async () => tab, onRemoved: event(), onUpdated: event(),
+      sendMessage: async (id, _, target) => id === tab.id && target.documentId === script.documentId &&
+        target.frameId === 0 && !options.stale
+    },
+    webRequest: { onBeforeRequest: event(), onBeforeRedirect: event(), onCompleted: event(), onErrorOccurred: event() },
+    storage: { session: {
+      async get() {
+        if (options.readFailure) throw new Error("Storage unavailable");
+        return structuredClone(stored);
+      },
+      async set(data) {
+        if (options.writeFailure) throw new Error("Storage full");
+        Object.assign(stored, structuredClone(data));
+      },
+      remove: async keys => keys.forEach(key => delete stored[key])
+    }},
+    runtime: {
+      id: "pilot", getURL: name => "chrome-extension://pilot/" + name,
+      onMessage: event(), onInstalled: event(), getManifest: () => ({ version: "0.2.0" })
+    },
+    permissions: { contains: async () => !options.denied, onRemoved: event(), onAdded: event() }
+  };
+  const context = vm.createContext({
+    chrome, setTimeout, clearTimeout, crypto, importScripts() {}, Policy, ChromeRules, ChromeEngine,
+    Receipts: { create: snapshot => ({ snapshot }) }
+  });
+  vm.runInContext(source, context);
+  const send = (type, fields = {}) => new Promise(resolve => {
+    const async = chrome.runtime.onMessage.fire({ type, tabId: tab.id, ...fields }, popup, resolve);
+    assert.equal(async, true);
+  });
+  const state = async () => {
+    const result = await send("state");
+    assert(result.ok, result.error);
+    return result.value;
+  };
+  const change = async (type, fields = {}) => {
+    const { pageId, site } = await state();
+    return send(type, { pageId, site, eventId: 2, ...fields });
+  };
+  chrome.webRequest.onBeforeRequest.fire({ tabId: tab.id, url: tab.url, type: "main_frame", method: "GET", requestId: "1" });
+  chrome.runtime.onMessage.fire({ type: "page" }, script, () => {});
+  const image = { tabId: tab.id, frameId: 0, url: "https://media.test/a?secret", type: "image",
+    method: "GET", documentId: script.documentId, requestId: "2" };
+  chrome.webRequest.onBeforeRequest.fire(image);
+  chrome.webRequest.onErrorOccurred.fire({ ...image, error: "unrelated failure" });
+  return { chrome, dnr, state, change, stored };
+}
+
+test("Chrome worker rejects page control messages and stale grants", async () => {
+  const options = {};
+  const { chrome, state, change } = createWorker(options);
+  assert.equal((await state()).events.at(-1).canAllow, true);
+  assert.equal(chrome.runtime.onMessage.fire({ type: "mode", mode: "standard", tabId: tab.id }, script,
+    () => assert.fail("Command should be ignored")), undefined);
+  assert.equal((await state()).mode, "strict");
+  assert(!(await change("allow", { pageId: "another" })).ok);
+  options.stale = true;
+  assert(!(await change("allow")).ok);
+  assert.equal((await state()).grant, null);
+});
+
+test("failed changes preserve installed Chrome controls and give the caller an error", async () => {
+  const options = { rejectSession: true };
+  const { state, change } = createWorker(options);
+  assert(!(await change("allow")).ok);
+  assert.equal((await state()).grant, null);
+  options.rejectSession = false;
+  assert((await change("allow")).ok);
+  options.rejectSession = true;
+  assert(!(await change("revoke")).ok);
+  assert(!(await change("clear")).ok);
+  assert.equal((await state()).grant.host, "media.test");
+  options.rejectSession = false;
+  options.rejectMode = true;
+  assert(!(await change("mode", { mode: "standard" })).ok);
+  assert.equal((await state()).mode, "strict");
+  assert.equal((await state()).grant, null);
+});
+
+test("website access gaps survive restoration and remain in exported metadata", async () => {
+  const options = {};
+  const { chrome, state, change } = createWorker(options);
+  assert((await change("allow")).ok);
+  options.denied = true;
+  chrome.permissions.onRemoved.fire();
+  assert.equal((await state()).access, false);
+  assert.equal((await state()).grant, null);
+  options.denied = false;
+  chrome.permissions.onAdded.fire();
+  const { snapshot } = (await change("receipt")).value;
+  assert(snapshot.partial && snapshot.fullHostAccess);
+  assert.doesNotMatch(JSON.stringify(snapshot), /secret|private-path|_request|pageId|canAllow/);
+});
+
+test("storage failure cannot disable the Chrome rule engine", async () => {
+  const { state, change } = createWorker({ readFailure: true, writeFailure: true });
+  const result = await state();
+  assert.equal(result.mode, "strict");
+  assert(result.partial && result.storageWarning);
+  assert((await change("allow")).ok);
+  assert((await change("clear")).ok);
+  assert.equal((await state()).events.length, 0);
+  assert.equal((await state()).grant, null);
+});
+
+test("a late Chrome completion cannot restore an entry after Clear", async () => {
+  const { chrome, state, change } = createWorker();
+  const request = { tabId: tab.id, frameId: 0, documentId: script.documentId,
+    requestId: "slow", method: "GET", type: "image", url: "https://slow.test/pixel" };
+  chrome.webRequest.onBeforeRequest.fire(request);
+  assert.equal((await state()).events.at(-1).host, "slow.test");
+  assert((await change("clear")).ok);
+  chrome.webRequest.onCompleted.fire(request);
+  assert.equal((await state()).events.length, 0);
+});
+
+test("rule feedback stays separate from observed events, including when unavailable", async () => {
+  const { dnr, change, state } = createWorker();
+  assert(!(await change("matches")).ok);
+  dnr.getMatchedRules = async ({ tabId }) => {
+    assert.equal(tabId, tab.id);
+    return { rulesMatchedInfo: ["standard", "_dynamic", "_dynamic", "_session"].map(rulesetId =>
+      ({ tabId, rule: { rulesetId, ruleId: 1 }, timeStamp: Date.now() })) };
+  };
+  const counts = (await change("matches")).value;
+  assert.deepEqual({ ...counts }, { standard: 1, strict: 2, allow: 1 });
+  assert.equal((await state()).events[1].outcome, "failed");
+  assert.equal((await change("receipt")).value.snapshot.events.length, 2);
+});

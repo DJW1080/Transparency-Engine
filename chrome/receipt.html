@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Transparency Engine · Activity receipt</title>
+  <link rel="stylesheet" href="receipt.css">
+  <script defer src="receipts.js"></script>
+  <script defer src="receipt-view.js"></script>
+</head>
+<body>
+  <header>
+    <img src="shield.svg" width="25" height="25" alt="">
+    Transparency Engine
+    <button id="print" hidden>Print / Save PDF</button>
+  </header>
+  <p role="status" id="status">Checking the signed snapshot…</p>
+  <main hidden>
+    <p class="label">Page activity receipt</p>
+    <h1></h1>
+    <p id="meta"></p>
+    <p id="counts"></p>
+    <p id="scope"></p>
+    <p id="gaps" hidden></p>
+    <table>
+      <thead><tr><th>Time (UTC)</th><th>Destination / frame</th><th>Observation</th><th>Outcome</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <section>
+      <h2>Receipt references</h2>
+      <p>This is a readable summary. Use the original signed JSON for verification. Save these values separately. A valid signature cannot establish full coverage or what a server received.</p>
+      <strong>Signing key fingerprint</strong><code id="fingerprint"></code>
+      <strong>Snapshot checkpoint</strong><code id="checkpoint"></code>
+    </section>
+  </main>
+</body>
+</html>

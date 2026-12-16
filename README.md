@@ -1,8 +1,22 @@
-# Transparency Engine for Firefox
+# Transparency Engine
+
+Open the shield to see a page's network activity and canvas signals, change protection and save a signed receipt. Both desktop pilots run locally without an account. Each browser has its own controls and signing key.
+
+## Chrome 0.2.0
+
+[Download the Chrome 0.2.0 test ZIP](https://github.com/DJW1080/Transparency-Engine/raw/refs/heads/main/output/transparency-engine-0.2.0-chrome.zip) for desktop Chrome 145 or later. Use a separate test profile. This pilot is distributed through GitHub and requires Developer mode.
+
+1. Extract the Chrome ZIP into a folder you can leave in place. If you built the project locally, the ready-to-load folder is `output/chrome`.
+2. Go to `chrome://extensions`, turn on **Developer mode** and click **Load unpacked**. Select the folder containing the extracted `manifest.json`.
+3. Pin **Transparency Engine** in the Extensions menu. Open or reload a regular website, then click the shield. Check website access if the timeline reports gaps.
+
+Standard blocks listed third-party destinations. Strict expands protection across all sites. **Allow in this tab** can let multiple matching requests through until you revoke it. See the [Chrome guide](docs/chrome.md) for the exact scope, the local test, build steps, and how to interpret failures.
+
+## Firefox 0.1.0
 
 Version 0.1.0 is a local pilot for Firefox desktop 140 or later. Open the toolbar shield to see the current page’s network requests, inspect possible canvas fingerprinting signals, set blocking rules and save a signed activity receipt. No build, account or external service is required.
 
-## Load the pilot
+### Load the Firefox pilot
 
 [Download the Firefox test ZIP](https://github.com/DJW1080/Transparency-Engine/raw/refs/heads/main/output/transparency-engine-0.1.0-firefox.zip) and leave it compressed. If you cloned the repository, the same ZIP is in the `output` directory.
 
@@ -15,7 +29,7 @@ The ZIP is unsigned. Firefox unloads [temporary extensions](https://extensionwor
 
 Version 0.1.0 was submitted to Mozilla for signing and public distribution under the [MIT License](https://spdx.org/licenses/MIT.html). Once Mozilla publishes the signed version, you can install it from [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/transparency-engine/).
 
-## Try a controlled example
+### Try a controlled example in Firefox
 
 From the project directory, run the local fixture with Python 3.9 or later.
 
@@ -32,7 +46,7 @@ On Windows, `py -3 tests/fixture.py` also works if the Python launcher is instal
 5. Open **Export receipt**, review the preview and choose **Save JSON**. Save the fingerprint and checkpoint separately. Use **Print / PDF** on the same screen for a readable copy. The gear menu can check the downloaded JSON offline.
 6. Return to **Standard** when finished. Stop the test server with Ctrl+C.
 
-## Controls and evidence
+### Firefox controls and evidence
 
 | Control | Effect on future requests |
 | --- | --- |
@@ -46,7 +60,7 @@ On Windows, `py -3 tests/fixture.py` also works if the Python launcher is instal
 
 A **Canvas read** is a page-reported call to `toDataURL`, `toBlob` or `getImageData`. Reports are batched for about 180 ms per frame, with counts capped at 10,000 per API per batch. Page code can imitate or suppress them. Event times reflect observation on the device. Timing cannot establish that a site sent image data or intended to identify someone.
 
-## Privacy and limits
+### Firefox privacy and limits
 
 - Firefox supplies [request events](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest) and destination metadata for permitted sites. Broad HTTP and HTTPS access is necessary to see requests from the page to other hosts. The extension uses blocking permission to cancel covered requests before they proceed. It never substitutes fabricated device values.
 - The extension makes no network calls of its own. It has no analytics, server, membership check, public reporting or automatic bypass. It discards full URLs, query strings and paths from records. It does not request headers, cookies, form contents, message bodies or image pixels.
@@ -55,7 +69,7 @@ A **Canvas read** is a page-reported call to `toDataURL`, `toBlob` or `getImageD
 - The signature protects a snapshot at export. The PDF is a readable summary. Use the original JSON and separately saved references to verify integrity. See [offline verification and its limits](docs/receipts.md).
 - Scope excludes top-level blocking, private windows, Firefox restricted pages, unsupported protocols, traffic without a tab, other apps and server-side transfers. Standard mode uses a deliberately short list. Audio, hardware probing and other fingerprinting techniques are outside this pilot. No claim of full device protection is made.
 
-## Development
+### Firefox development
 
 Firefox loads the files in [extension](extension/) directly. The background event page applies [policy](extension/policy.js), correlates request outcomes through the [engine](extension/engine.js), and signs exports through [receipts](extension/receipts.js). Page signals cross an isolated content script. Only the extension popup can issue commands. The popup and print view use local HTML, CSS and JavaScript.
 

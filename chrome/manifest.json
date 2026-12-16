@@ -1,0 +1,48 @@
+{
+  "manifest_version": 3,
+  "name": "Transparency Engine",
+  "version": "0.2.0",
+  "minimum_chrome_version": "145",
+  "description": "Inspect requests and canvas signals, block third-party resources and save signed activity receipts locally in Chrome.",
+  "incognito": "not_allowed",
+  "permissions": ["storage", "webRequest", "declarativeNetRequestWithHostAccess", "activeTab"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "declarative_net_request": {
+    "rule_resources": [
+      { "id": "standard", "enabled": true, "path": "standard.json" }
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["signals.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["canvas.js"],
+      "world": "MAIN",
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ],
+  "icons": {
+    "16": "shield-16.png",
+    "32": "shield-32.png",
+    "48": "shield-48.png",
+    "128": "shield-128.png"
+  },
+  "action": {
+    "default_title": "Transparency Engine",
+    "default_icon": {
+      "16": "shield-16.png",
+      "32": "shield-32.png",
+      "48": "shield-48.png"
+    },
+    "default_popup": "popup.html"
+  }
+}

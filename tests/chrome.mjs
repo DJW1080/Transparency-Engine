@@ -1,0 +1,357 @@
+// Run a packaged Chrome pilot in a disposable Chromium profile.
+// node tests/chrome.mjs --rounds 100 --screenshots /tmp/te-chrome
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { basename, join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { setTimeout as delay } from "node:timers/promises";
+import { parseArgs } from "node:util";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const { values } = parseArgs({ options: {
+  addon: { type: "string", default: "output/chrome" },
+  rounds: { type: "string", default: "1" },
+  screenshots: { type: "string" }
+} });
+const rounds = Number(values.rounds);
+assert(Number.isSafeInteger(rounds) && rounds > 0, "Supply a positive --rounds value");
+const source = resolve(values.addon);
+const manifest = JSON.parse(await readFile(join(source, "manifest.json"), "utf8"));
+assert(!manifest.permissions.some(p => ["webRequestBlocking", "declarativeNetRequestFeedback", "debugger"].includes(p)));
+const output = values.screenshots;
+if (output) await mkdir(output, { recursive: true });
+const temporary = await mkdtemp(join(tmpdir(), "te-chrome-"));
+const profile = join(temporary, "profile");
+const addon = join(temporary, "chrome");
+const failures = [];
+
+async function until(fn, description) {
+  const end = Date.now() + 10000;
+  do {
+    const value = await fn();
+    if (value) return value;
+    await delay(30);
+  } while (Date.now() < end);
+  throw new Error("Timed out waiting for " + description);
+}
+
+async function screenshot(page, name) {
+  if (output) await page.locator("body").screenshot({ path: join(output, "chrome-" + name + ".png") });
+}
+
+async function launch() {
+  const ctx = await chromium.launchPersistentContext(profile, {
+    channel: "chromium", executablePath: process.env.CHROMIUM,
+    headless: true, acceptDownloads: true,
+    args: ["--disable-extensions-except=" + addon, "--load-extension=" + addon,
+      "--host-resolver-rules=MAP *.test 127.0.0.1", "--no-proxy-server"]
+  });
+  ctx.setDefaultTimeout(10000);
+  ctx.on("weberror", e => failures.push(e.error().message));
+  return ctx;
+}
+
+async function openPopup(ctx, page) {
+  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent("serviceworker");
+  const tabId = await worker.evaluate(async url =>
+    (await chrome.tabs.query({})).find(tab => tab.url === url)?.id, page.url());
+  assert(Number.isInteger(tabId), "Fixture tab does not have host access");
+  const popup = await ctx.newPage();
+  const url = new URL("popup.html?tabId=" + tabId, worker.url());
+  await popup.goto(url.href);
+  assert.match(await popup.title(), /Transparency Engine/);
+  const command = async (type = "state", args = {}) => {
+    const reply = await popup.evaluate(msg => chrome.runtime.sendMessage(msg), { tabId, type, ...args });
+    if (!reply?.ok) throw new Error(type + " failed: " + JSON.stringify(reply));
+    return reply.value;
+  };
+  const state = async () => command();
+  const installed = () => popup.evaluate(() => chrome.declarativeNetRequest.getSessionRules());
+  const change = async (type, data) => {
+    const { site, pageId } = await state();
+    return command(type, { site, pageId, ...data });
+  };
+  return { popup, tabId, state, change, installed };
+}
+
+async function stopWorker(ctx, popup) {
+  // An attached debugger can prevent idle shutdown. Stop the isolated
+  // extension worker explicitly and verify a cold start on the next request.
+  const session = await ctx.newCDPSession(popup);
+  const scope = new URL(popup.url()).host;
+  let version;
+  session.on("ServiceWorker.workerVersionUpdated", ({ versions }) => {
+    for (const item of versions) if (new URL(item.scriptURL).host === scope) version = item;
+  });
+  try {
+    await session.send("ServiceWorker.enable");
+    await until(() => version?.runningStatus === "running", "extension worker");
+    await session.send("ServiceWorker.stopWorker", { versionId: version.versionId });
+    await until(() => version?.runningStatus === "stopped", "worker termination");
+  } finally {
+    await session.detach();
+  }
+}
+
+async function checkStandardRules(popup) {
+  // Unpacked-build diagnostics only. These are hypothetical requests evaluated
+  // by Chromium. No connection to any real service domain is made.
+  const [rule] = JSON.parse(await readFile(join(addon, "standard.json"), "utf8"));
+  const domains = rule.condition.requestDomains;
+  assert.equal(rule.action.type, "block");
+  assert.equal(new Set(domains).size, 7);
+  const cases = domains.flatMap(host => [
+    [host, "image", "shop.test", true],
+    ["sub." + host, "script", "shop.test", true],
+    [host, "image", host, false],
+    ["lookalike-" + host, "image", "shop.test", false],
+    [host + ".other.test", "image", "shop.test", false],
+    [host, "main_frame", "shop.test", false]
+  ]);
+  const matches = await popup.evaluate(rows => Promise.all(rows.map(async ([host, type, origin]) => {
+    const result = await chrome.declarativeNetRequest.testMatchOutcome({
+      url: "https://" + host + "/", initiator: "https://" + origin + "/", type
+    });
+    return result.matchedRules;
+  })), cases);
+  cases.forEach(([host, type, origin, blocked], i) => {
+    const expected = blocked ? [{ rulesetId: "standard", ruleId: rule.id }] : [];
+    assert.deepEqual(matches[i], expected, [type, origin, host].join(" / "));
+  });
+  console.log("Standard rules passed", cases.length, "synthetic checks across seven domains.");
+}
+
+async function checkReceipt(popup, ctx) {
+  await popup.click("#export");
+  const fingerprint = await popup.textContent("#fingerprint");
+  const checkpoint = await popup.textContent("#checkpoint");
+  await screenshot(popup, "export");
+  const [download] = await Promise.all([popup.waitForEvent("download"), popup.click("#save")]);
+  const file = await download.path();
+  const text = await readFile(file, "utf8");
+  assert.doesNotMatch(text, /fixture-private|pixel\.png|data:image/);
+  const { snapshot } = JSON.parse(text);
+  assert.equal(snapshot.browser, "Chrome");
+  assert.equal(snapshot.version, manifest.version);
+  assert.equal(snapshot.mode, "strict");
+  assert(!("matches" in snapshot));
+  assert(snapshot.events.some(e => e.kind === "canvas"));
+  const images = snapshot.events.filter(e => e.host === "127.0.0.1" && e.type === "image");
+  assert.equal(images.filter(e => e.outcome === "completed").length, 3);
+  assert(!images.some(e => e.outcome === "cancelled" || e.action === "block"),
+    "A failed request cannot be attributed to this extension");
+  const [print] = await Promise.all([ctx.waitForEvent("page"), popup.click("#print")]);
+  await print.locator("main:not([hidden])").waitFor();
+  assert.equal(await print.textContent("#checkpoint"), checkpoint);
+  assert.equal(await print.textContent("#fingerprint"), fingerprint);
+  assert.equal(await print.locator("tbody tr").count(), snapshot.events.length);
+  assert.doesNotMatch(await print.innerText("body"), /fixture-private|pixel\.png|data:image/);
+  assert.doesNotMatch(await print.innerText("tbody"), /\b(Block|Allow)(ed)?\b/i);
+  const failed = snapshot.events.filter(e => e.outcome === "failed").length;
+  assert((await print.textContent("#counts")).includes(" · " + failed + " failed"));
+  await screenshot(print, "receipt");
+  const pdf = await print.pdf({ format: "A4", path: output && join(output, "chrome-print.pdf") });
+  assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
+  await print.close();
+
+  async function checkFile(path, expected) {
+    await popup.click("#back");
+    await popup.click("#settings");
+    await popup.setInputFiles("#verify", path);
+    await popup.getByRole("heading", { name: expected }).waitFor();
+  }
+  const verify = path => execFileSync(process.execPath, ["tools/verify.mjs", path,
+    "--fingerprint", fingerprint, "--checkpoint", checkpoint], { stdio: "pipe" });
+  verify(file);
+  await checkFile(file, /Valid receipt signature/i);
+  const tampered = JSON.parse(text);
+  tampered.snapshot.events[0].host = "changed.test";
+  const altered = join(temporary, "altered.json");
+  await writeFile(altered, JSON.stringify(tampered));
+  assert.throws(() => verify(altered), /checkpoint/i);
+  await checkFile(altered, /Verification failed/i);
+  await popup.click("#back");
+  console.log("Verified the signed download in Chromium and Node, rejected an edit and printed the matching receipt.");
+}
+
+async function exercise(ctx, url) {
+  const page = ctx.pages()[0];
+  const host = name => url.replace("localhost", name);
+  const hits = async () => {
+    const response = await fetch(host("127.0.0.1") + "hits");
+    assert(response.ok, "Cannot obtain independent request count");
+    return Number(await response.text());
+  };
+  // Server receipts are independent of the extension and browser event stream.
+  const expectHits = async (expected, run, label) => {
+    const before = await hits();
+    await run();
+    assert.equal(await hits() - before, expected, label);
+  };
+  const images = (count, expected, tab = page) => expectHits(expected, async () => {
+    // Use the actual fixture buttons and wait for all image handlers.
+    const result = await tab.evaluate(n => {
+      const button = document.querySelector(n === 1 ? "#request" : "#pair");
+      return button.onclick();
+    }, count);
+    assert.equal(result.filter(Boolean).length, expected);
+  }, "image arrivals");
+  await page.goto(url);
+  const { popup, tabId, state, change, installed } = await openPopup(ctx, page);
+  await until(async () => (await state()).events.some(e => e.kind === "canvas"), "canvas signal");
+  const initial = await state();
+  assert.equal(initial.mode, "standard");
+  assert(initial.access && initial.instrumented);
+  await checkStandardRules(popup);
+  assert.equal(await hits(), 0);
+  await popup.locator("#activity").getByText(/Canvas read/).first().waitFor();
+  const setMode = async mode => {
+    await popup.selectOption("#mode", mode);
+    await until(async () => (await state()).mode === mode, mode);
+  };
+  const imageEvents = async () => (await state()).events.filter(e =>
+    e.host === "127.0.0.1" && e.type === "image");
+  const allow = async () => change("allow", { eventId: (await imageEvents()).at(-1).id });
+  const waitGrant = async active => {
+    await until(async () => Boolean((await state()).grant) === active, "allowance update");
+    const scoped = (await installed()).filter(r => r.condition.tabIds?.includes(tabId));
+    assert.equal(scoped.length, Number(active));
+  };
+
+  await images(1, 1);
+  await until(async () => (await imageEvents()).some(e => e.outcome === "completed"), "baseline image");
+  await setMode("strict");
+  await images(1, 0);
+  await popup.locator('#activity .event[data-host="127.0.0.1"]').first().click();
+  await popup.click("#allow");
+  await screenshot(popup, "confirm");
+  await popup.click("#confirmAllow");
+  await waitGrant(true);
+  await screenshot(popup, "allowed");
+  await images(2, 2);
+  const other = await ctx.newPage();
+  await other.goto(url);
+  await images(1, 0, other);
+  await other.close();
+  for (const method of ["GET", "POST"]) {
+    await expectHits(0, () => page.evaluate(async method => {
+      try {
+        await fetch("http://127.0.0.1:" + location.port + "/pixel.png?fixture-private=1", {
+          mode: "no-cors", method, body: method === "POST" ? "fixture-private-body" : undefined
+        });
+      } catch { /* Inspect the independent server count. */ }
+    }, method), "different resource type or method");
+  }
+  await popup.click("#revoke");
+  await waitGrant(false);
+  await images(1, 0);
+  assert.equal(await hits(), 3);
+  await until(async () => (await imageEvents()).filter(e => e.outcome === "completed").length === 3,
+    "three completed image observations");
+  const observed = await imageEvents();
+  console.log("Standard / Strict / two allowed / revoked. Server 1 / 0 / 2 / 0. Browser image outcomes:",
+    observed.map(e => e.outcome).join(", "));
+  const stored = await popup.evaluate(async () =>
+    [await chrome.storage.session.get(null), await chrome.storage.local.get(null)]);
+  assert.doesNotMatch(JSON.stringify(stored), /fixture-private|pixel\.png|data:image/);
+  assert.doesNotMatch(JSON.stringify(stored[1]), /127\.0\.0\.1|localhost/);
+  await screenshot(popup, "activity");
+  await popup.click("#matches");
+  await popup.locator("#checkAgain").waitFor();
+  await screenshot(popup, "matches");
+  console.log("Tab matches:", (await popup.innerText("#rules [role=status]")).replaceAll("\n", " "));
+  await popup.click("#activityTab");
+  await checkReceipt(popup, ctx);
+  for (let round = 1; round < rounds; round++) {
+    await images(1, 0);
+    await allow();
+    await images(2, 2);
+    await change("revoke");
+    await images(1, 0);
+  }
+  assert.equal(await hits(), 1 + rounds * 2);
+  console.log("Verified 0 / 2 / 0 at the server across", rounds, "cycle(s).");
+  await allow();
+  await stopWorker(ctx, popup);
+  await images(1, 1);
+  await waitGrant(true);
+  await popup.click("#clear");
+  await popup.click("#confirmClear");
+  await until(async () => !(await state()).events.length, "clear");
+  await waitGrant(false);
+  await stopWorker(ctx, popup);
+  await images(1, 0);
+  console.log("Worker restart retained the tab allowance. Clear removed its rule.");
+
+  // A separate site and a DNS-style destination allow testing both exact
+  // hostname matching and the documented subdomain scope on the top frame.
+  await setMode("standard");
+  await page.goto(host("shop.test"));
+  const media = (expected, name = "media.test") => expectHits(expected,
+    () => page.evaluate(host => window.imageRequest(host), name), name);
+  await media(1);
+  await setMode("strict");
+  await media(0);
+  const eventId = (await state()).events.find(e => e.host === "media.test").id;
+  await change("allow", { eventId });
+  await media(1);
+  await media(0, "sub.media.test");
+  const child = host("child.shop.test");
+  await page.evaluate(url => new Promise(resolve => {
+    const frame = document.createElement("iframe");
+    frame.onload = () => resolve(true);
+    frame.src = url;
+    document.body.append(frame);
+  }), child);
+  await expectHits(1, () => page.frame({ url: child }).evaluate(() => window.imageRequest("media.test")),
+    "matching nested frame");
+  await page.goto(child);
+  await media(1);
+  await page.goto(host("other.test"));
+  await media(0);
+  await page.goBack();
+  await media(1);
+  await setMode("standard");
+  await waitGrant(false);
+  await setMode("strict");
+  await media(0);
+  const eligible = (await state()).events.find(e => e.host === "media.test" && e.canAllow);
+  await change("allow", { eventId: eligible.id });
+  await page.close();
+  await until(async () => !(await installed()).length, "tab closure cleanup");
+  await popup.close();
+  console.log("Verified exact destination, top-site scope, revisit, mode change and tab-close cleanup.");
+}
+
+const fixture = spawn(process.env.PYTHON || "python3", ["-B", "tests/fixture.py", "--port", "0"],
+  { stdio: ["ignore", "pipe", "inherit"] });
+const lines = createInterface({ input: fixture.stdout });
+let browser;
+try {
+  const [line] = await Promise.race([once(lines, "line"), once(fixture, "exit")]);
+  const url = String(line).match(/http:\/\/localhost:\d+\//)?.[0];
+  assert(url, "Loopback fixture failed to start");
+  // Let Chromium create and cache its compiled rules in a scratch copy.
+  await cp(source, addon, { recursive: true, filter: path => basename(path) !== "_metadata" });
+  browser = await launch();
+  console.log("Chromium", browser.browser().version(), "extension", manifest.version);
+  await exercise(browser, url);
+  await browser.close();
+  browser = await launch();
+  const page = browser.pages()[0];
+  await page.goto(url);
+  const { state, installed } = await openPopup(browser, page);
+  assert.equal((await state()).mode, "strict");
+  assert.equal((await installed()).length, 0);
+  assert.equal(await page.evaluate(() => window.imageRequest()), false);
+  console.log("Strict persisted after a browser restart.");
+  assert.deepEqual(failures, []);
+} finally {
+  fixture.kill();
+  await browser?.close();
+  await rm(temporary, { recursive: true, force: true });
+}

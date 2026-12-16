@@ -1,0 +1,34 @@
+:root { font: 15px/1.5 "Segoe UI", system-ui, sans-serif; color: #0a203a; background: white }
+body { margin: 0 auto; max-width: 860px; padding: 24px; overflow-wrap: anywhere; font: inherit }
+header { display: flex; align-items: center; gap: 10px; font-size: 1.1rem; letter-spacing: -.03em; font-weight: bold; border-bottom: 1px solid #cddce9; padding-bottom: 16px; margin-bottom: 24px }
+button { margin-left: auto; border: none; border-radius: 8px; background: #005bc9; color: white; padding: 10px 16px; font: inherit; font-size: .94rem; font-weight: 600; cursor: pointer }
+button:hover { background: #00469e }
+h1 { font-size: 2.1rem; margin-block: 0 2px; letter-spacing: -.04em }
+p { color: #47566c; margin: 0 0 10px }
+.label { color: #005bc9; font-weight: 650; margin: 0 }
+#meta { font-size: .94rem }
+#counts { font-weight: 650; color: #0a203a }
+#gaps { border-left: 3px solid #92490e; padding-left: 10px; color: #804309 }
+table { font-size: .95rem; border-collapse: collapse; table-layout: fixed; width: 100%; margin-block: 22px }
+th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #d6dfe9; vertical-align: top }
+th { color: #005bc9; background: #eaf3ff }
+th:first-child { width: 16% }
+th:nth-child(2) { width: 31% }
+small, code { display: block; color: #47566c }
+code { font-size: .9rem; margin-bottom: 12px; user-select: all }
+section { font-size: .92rem }
+h2 { font-size: 1.2rem; margin-bottom: 4px }
+section, tr { break-inside: avoid }
+@media (max-width: 550px) {
+  body { padding: 12px }
+  table { font-size: .8rem }
+  td, th { padding-inline: 3px }
+}
+@media print {
+  @page { margin: 17mm }
+  body { max-width: none; padding: 0 }
+  button { display: none }
+  :root { font-size: 10pt }
+  header { margin-bottom: 12px; padding-bottom: 10px }
+  th, td { padding-block: 6px }
+}
