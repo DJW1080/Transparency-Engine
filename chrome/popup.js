@@ -345,7 +345,7 @@
   $("clear").onclick = () => {
     show("Clear this timeline?");
     paragraph(content, state.site, "This stops any live trace and removes the page’s activity and revokes this tab’s exception. Tab blocks and exported files stay unchanged.");
-    actions(button("confirmClear", "Clear activity", async () => { await PopupInsights.stopTrace(tabId); await change("clear"); }, true), button("cancel", "Cancel", back));
+    actions(button("confirmClear", "Clear activity", () => PopupInsights.clearActivity(tabId, () => change("clear")), true), button("cancel", "Cancel", back));
   };
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && !$("sub").hidden) back().catch(fail);

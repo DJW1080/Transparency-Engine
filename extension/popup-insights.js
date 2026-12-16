@@ -227,6 +227,16 @@
     button.textContent = "Trace ↗";
     button.title = "Open trace tools in a new tab";
   }
+  async function clearActivity(tabId, clear) {
+    // A disconnected page may not acknowledge the stop. Clear the independent
+    // timeline anyway and leave the warning visible after returning home.
+    const watching = document.getElementById("trace").classList.contains("watching");
+    let warning;
+    try { await stopTrace(tabId, watching); }
+    catch (error) { warning = error; }
+    await clear();
+    if (warning) throw warning;
+  }
   async function bindTrace(tabId, fail) {
     const button = document.getElementById("trace");
     const current = await traceMessage(tabId, "traceInfo");
@@ -250,6 +260,6 @@
 
   const privacy = "Receipts can include initiating and destination hosts, times, preparation to send, response starts, outcomes and fixed endpoint labels. They exclude paths, queries, cookies, request bodies and browser request IDs.";
   globalThis.PopupInsights = Object.freeze({
-    row, timeline, detail, refreshDetail, bindInspect, bindTrace, stopTrace, resource, privacy, privacyTools, tabControls
+    row, timeline, detail, refreshDetail, bindInspect, bindTrace, stopTrace, clearActivity, resource, privacy, privacyTools, tabControls
   });
 })();

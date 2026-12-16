@@ -333,6 +333,8 @@ def check_trace_tools(ff, screenshots, check_separation):
     alias = "test-mask@relay.invalid"
     enter("#site", "shop.test")
     enter("#alias", alias)
+    assert ff.js("return document.getElementById('site').value === 'shop.test' && "
+                 "document.getElementById('alias').value === arguments[0]", alias), "Alias input mismatch"
     ff.click("#save")
     wait_for(lambda: ff.js("return document.querySelector('#records').textContent.includes('shop.test')"),
              "local alias registration")

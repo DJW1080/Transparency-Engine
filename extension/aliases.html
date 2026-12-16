@@ -38,14 +38,14 @@
         <input id="site" type="text" maxlength="253" required placeholder="shop.example" spellcheck="false" autocapitalize="none">
         <label for="alias">Forwarding address</label>
         <input id="alias" type="text" inputmode="email" maxlength="254" required placeholder="mask@relay.example" spellcheck="false" autocapitalize="none">
-        <button id="save" class="primary">Save in this browser</button>
+        <button id="save" disabled class="primary">Save in this browser</button>
       </form>
       <form id="lookup" autocomplete="off" novalidate>
         <h2>Check a recipient</h2>
         <p>Enter the alias that received the email. Copy the part before @ exactly, including capitals and any plus tag.</p>
         <label for="recipient">Recipient alias</label>
         <input id="recipient" type="text" inputmode="email" maxlength="254" required placeholder="mask@relay.example" spellcheck="false" autocapitalize="none">
-        <button id="check" class="primary">Check alias</button>
+        <button id="check" disabled class="primary">Check alias</button>
         <p class="hint">Checking does not create a record or access your inbox.</p>
       </form>
     </section>

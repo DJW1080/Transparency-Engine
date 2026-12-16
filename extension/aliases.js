@@ -92,7 +92,9 @@
 
   async function run(action) {
     if (busy) return;
-    busy = true;
+    // Initial IndexedDB setup can outlast form entry. Keep the submit
+    // controls unavailable until the book can accept another operation.
+    busy = $("save").disabled = $("check").disabled = $("addNote").disabled = true;
     $("notice").hidden = true;
     $("status").textContent = "";
     try {
@@ -103,7 +105,7 @@
       $("notice").hidden = false;
       $("notice").scrollIntoView({ block: "nearest" });
     } finally {
-      busy = false;
+      busy = $("save").disabled = $("check").disabled = $("addNote").disabled = false;
       if (refreshPending) {
         refreshPending = false;
         run(refresh);
