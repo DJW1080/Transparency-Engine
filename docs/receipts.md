@@ -2,11 +2,15 @@
 
 ## Investigate the destinations
 
-In either 0.3.0 extension, open the shield and select **Inspect** to view the current page as a signed snapshot. For a saved file use Settings, or open [the request inspector](../extension/inspector.html) in a browser from a local copy of this repository. Choose **Open signed JSON** and select an original Firefox or Chrome receipt. The inspector checks the signature against the included key before displaying the file. Use the verifier below for comparison with separately saved references. The inspector cannot verify a printout or import a PDF.
+In either extension from 0.3.0 onwards, open the shield and select **Inspect** to view the current page as a signed snapshot. For a saved file use Settings, or open [the request inspector](../extension/inspector.html) in a browser from a local copy of this repository. Choose **Open signed JSON** and select an original Firefox or Chrome receipt. The inspector checks the signature against the included key before displaying the file. Use the verifier below for comparison with separately saved references. The inspector cannot verify a printout or import a PDF.
 
 Select a browser outcome, filter for completed POSTs or search by provider. Expand a destination to see the original row numbers, request types, any recorded decisions, status codes and the evidence behind the label. Signal entries stay separate. Opening a reference link visits an external site. Analysis itself runs locally without uploading the receipt.
 
 The [service descriptions](../extension/identify.js) match exact hostnames, with a fallback to the [seven-domain directory](trackers.md). They describe possible uses of a service. A provider can use one host for many features, and even a first-party host can receive measurements. The wider descriptions have no effect on blocking. An unlisted host has no assurance of safety.
+
+## Live traces and saved evidence
+
+In 0.4.0, [Trace](tracing.md) is a temporary investigation view. It never adds field access, suspected script hosts, call stacks, lab markers or alias notes to the signed record. The ordinary activity timeline still includes its own browser request metadata and batched canvas counts, including during a watch. Stopping the watch clears its separate rows. Use the shield’s **Clear** to discard the ordinary timeline too. A receipt cannot reconstruct a past field read or confirm which value a request used.
 
 ## What the entries establish
 

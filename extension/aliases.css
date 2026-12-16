@@ -1,0 +1,51 @@
+[hidden] {display:none !important}
+.wrap {max-width:1020px}
+.brand img {width:25px; height:25px}
+.intro {font-size:17px; max-width:78ch}
+#limits summary {width:fit-content}
+.forms {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; margin-top:24px}
+.forms form,#result,dialog {border:1px solid var(--line); padding:clamp(18px,3vw,25px); border-radius:12px}
+h2 {font-size:21px}
+form p,#empty,#result p {color:var(--muted); font-size:14px}
+#lookup {background:var(--soft)}
+label {display:block; font-weight:600; margin:14px 0 5px; font-size:14px}
+input {width:100%; min-width:0; min-height:42px}
+input::placeholder {color:#657990}
+button {font-weight:600; color:var(--blue)}
+button:hover {background:#edf5ff}
+button.primary,#confirm {color:white; background:var(--blue); border:0; margin-top:18px; min-height:42px; padding-inline:18px}
+button.primary:hover {background:#004b99}
+.hint {margin-top:16px; font-size:13px}
+#notice,#status {margin-top:18px; max-width:none; overflow-wrap:anywhere}
+#status {font-weight:620; color:#076453}
+#status:empty {margin:0}
+#result {background:#f0faf7; border-color:#b7dfd5; margin-top:20px}
+#match {color:#076453}
+#note {display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:end; gap:12px}
+#note button {min-height:42px}
+#saved {border-top:1px solid var(--line); padding-top:22px; margin-top:28px}
+#records {list-style:none; padding:0; margin:12px 0}
+#records li {padding:12px 0; border-bottom:1px solid var(--line)}
+#records li:last-child {border:0}
+#records .line {flex-wrap:nowrap}
+#records strong,#records span {overflow-wrap:anywhere}
+#records small {color:var(--muted); display:block; font-size:13px}
+#records button {flex:none; font-size:13px; padding:7px 10px}
+.observation {margin-top:9px; padding:5px 0 5px 13px; border-left:3px solid #bcd6f7; font-size:14px}
+.danger {color:#a23318; border-color:#d9afa5}
+.danger:hover {background:#fff5f1}
+dialog {color:inherit; max-width:min(430px,92vw); overflow-wrap:anywhere}
+dialog::backdrop {background:rgba(8,32,65,.35)}
+dialog p {margin:15px 0 22px}
+#confirm {background:#a23318; margin:0}
+#confirm:hover {background:#87270f}
+@media(max-width:700px) {
+  .forms,#note {grid-template-columns:minmax(0,1fr)}
+  #note {gap:6px}
+  #note button {margin-top:10px}
+  .brand img {width:21px; height:21px}
+  #back {font-size:13px; padding:7px}
+}
+@media print {
+  .forms, #notice, #status, #result, #saved, button, dialog {display:none !important}
+}

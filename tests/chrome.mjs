@@ -241,6 +241,160 @@ async function checkInspector(popup) {
   await report.close();
 }
 
+async function openTool(parent, selector, file) {
+  const [tool] = await Promise.all([parent.context().waitForEvent("page"), parent.click(selector)]);
+  const expected = new URL(file, parent.url());
+  await tool.waitForURL(url => url.protocol === "chrome-extension:" &&
+    url.host === expected.host && url.pathname === expected.pathname);
+  return tool;
+}
+
+async function checkTraceTools(trace) {
+  const lab = await openTool(trace, 'nav a[href="lab.html"]', "lab.html");
+  await lab.locator("#experiment").waitFor();
+  assert.match(await lab.innerText("#status"), /8 cases.*24 trials.*0 requests sent/);
+  const matches = () => lab.locator("#matched td").allInnerTexts();
+  assert.deepEqual(await matches(), ["A", "B", "A"]);
+  await lab.click('[data-case="independent"]');
+  assert.deepEqual(await matches(), ["A", "A", "A"]);
+  await screenshot(lab, "flow-lab");
+  await lab.click('[data-case="post"]');
+  assert(!await lab.isChecked("#checkBody"));
+  assert.match(await lab.innerText("#result"), /unknown/i);
+  await lab.check("#checkBody");
+  await lab.locator("#result").filter({ hasText: /follows/i }).waitFor();
+  assert.deepEqual(await matches(), ["A", "B", "A"]);
+  await lab.close();
+
+  const aliases = await openTool(trace, 'nav a[href="aliases.html"]', "aliases.html");
+  const address = "fixture-private+alias@relay.test";
+  await aliases.fill("#site", "shop.test");
+  await aliases.fill("#alias", address);
+  await aliases.click("#save");
+  const saved = aliases.locator("#records li").filter({ hasText: "shop.test" });
+  await saved.waitFor();
+  assert.equal(await aliases.inputValue("#alias"), "");
+  await aliases.reload();
+  await saved.waitFor();
+  await aliases.fill("#recipient", address);
+  await aliases.click("#check");
+  await aliases.locator("#match").filter({ hasText: "shop.test" }).waitFor();
+  assert.equal(await aliases.inputValue("#recipient"), "");
+  await aliases.fill("#sender", "mailer.test");
+  await aliases.click("#addNote");
+  await saved.filter({ hasText: "mailer.test" }).waitFor();
+  assert.doesNotMatch(await aliases.innerText("body"), /fixture-private/);
+  await screenshot(aliases, "alias");
+  await aliases.click("#clear");
+  await aliases.click("#confirm");
+  await aliases.locator("#empty").waitFor();
+  assert.equal(await aliases.locator("#records li").count(), 0);
+  await aliases.fill("#recipient", address);
+  await aliases.click("#check");
+  await aliases.locator("#status").filter({ hasText: /no match/i }).waitFor();
+  await aliases.close();
+}
+
+async function checkTrace(page, popup, change) {
+  const trace = await openTool(popup, "#trace", "trace.html");
+  await trace.locator("#start").waitFor();
+  assert.equal(await trace.innerText("#site"), "localhost");
+  assert(await trace.isChecked("#canvas"));
+  assert(!await trace.isChecked("#email"));
+  await trace.uncheck("#canvas");
+  assert(await trace.isDisabled("#start"));
+  await trace.check("#canvas");
+  const original = await page.evaluateHandle(() => ({
+    email: Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").get,
+    fetch: window.fetch, canvas: HTMLCanvasElement.prototype.toDataURL
+  }));
+  const restored = () => until(() => page.evaluate(before =>
+    before.email === Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").get &&
+    before.fetch === window.fetch && before.canvas === HTMLCanvasElement.prototype.toDataURL, original),
+    "page methods restored after stop");
+  await page.evaluate(() => {
+    // Ordinary page events cannot opt into reading or discover the channel later.
+    let visible = false;
+    document.addEventListener("te:channel", () => { visible = true; }, {once:true});
+    document.dispatchEvent(new CustomEvent("te:attach"));
+    document.dispatchEvent(new CustomEvent("te:watch", {detail:"email"}));
+    if (visible) throw new Error("The one-time rendezvous was still available");
+  });
+  await restored();
+  await screenshot(trace, "trace-start");
+  await trace.check("#email");
+  await trace.click("#start");
+  await trace.locator("#stop").waitFor();
+  await trace.click("#return");
+  await page.click("#testEmail");
+  await page.click("#read");
+  const event = (kind, text) => trace.locator("#events button." + kind).filter({ hasText: text });
+  const email = event("read", "Email field read");
+  const request = event("request", "localhost");
+  await email.filter({ hasText: "localhost" }).waitFor();
+  await event("read", /canvas|toDataURL/i).waitFor();
+  await event("call", /fetch/i).waitFor();
+  await request.filter({ hasText: "HTTP 200" }).click();
+  const details = trace.locator("#details");
+  assert.match(await details.innerText(), /GET.*localhost/);
+  assert.match(await details.innerText(), /contents unknown/i);
+  // The field read and fetch are unrelated. Neither the trace nor a signed
+  // snapshot should expose the fixture's address, request path or stack.
+  assert.doesNotMatch(await trace.innerText("#live"), /trace-example|fixture-private|\/hits|https?:\/\//);
+  await screenshot(trace, "trace");
+  await details.getByRole("button", { name: /Email field read/ }).click();
+  assert.match(await details.innerText(), /Possible script host.*localhost/);
+  await trace.selectOption("#filter", "request");
+  assert.equal(await email.count(), 0);
+  assert.equal(await request.count(), 1);
+  const { snapshot } = await change("receipt");
+  assert(snapshot.events.every(e => e.kind === "request" || e.kind === "canvas"));
+  assert.doesNotMatch(JSON.stringify(snapshot), /trace-example|fixture-private|\/hits/);
+
+  await trace.click("#stop");
+  await trace.locator("#start").waitFor();
+  assert.equal(await trace.locator("#events button").count(), 0);
+  assert.equal(await details.textContent(), "");
+  await restored();
+  assert.equal(await trace.inputValue("#filter"), "all");
+  assert(!await trace.isChecked("#email"));
+
+  // Advance only this throwaway extension page's clock. The watched document
+  // must restore its methods on disconnect, even if its own clock hasn't moved.
+  await trace.click("#start");
+  await trace.locator("#stop").waitFor();
+  await page.click("#read");
+  await event("read", /canvas/i).waitFor();
+  await trace.evaluate(() => {
+    window.originalNow = Date.now;
+    Date.now = () => window.originalNow() + 301000;
+  });
+  await trace.locator("#message").filter({hasText:/elapsed/}).waitFor();
+  await trace.evaluate(() => { Date.now = window.originalNow; delete window.originalNow; });
+  assert.equal(await trace.locator("#events button").count(), 0);
+  await restored();
+  await trace.click("#start");
+  await trace.locator("#stop").waitFor();
+  await popup.reload();
+  await popup.getByRole("button", {name:"Stop trace"}).click();
+  await trace.locator("#stop").waitFor({ state:"hidden" });
+  await restored();
+  await original.dispose();
+  await trace.click("#start");
+  await trace.locator("#stop").waitFor();
+  await trace.selectOption("#filter", "all");
+  await page.click("#testEmail");
+  await event("call", /fetch/i).waitFor();
+  await request.waitFor();
+  assert.equal(await email.count(), 0, "Email reads must stay off unless explicitly selected");
+  await page.reload();
+  await trace.locator("#stop").waitFor({ state: "hidden" });
+  assert.equal(await trace.locator("#events button").count(), 0);
+  await checkTraceTools(trace);
+  await trace.close();
+  console.log("Verified opt-in trace, stop, navigation cleanup, synthetic flow cases and alias lifecycle.");
+}
+
 async function exercise(ctx, url) {
   const page = ctx.pages()[0];
   const host = name => url.replace("localhost", name);
@@ -397,6 +551,7 @@ async function exercise(ctx, url) {
     }
   }
   console.log("Inspector and signed 307 → 200 chains verified with two cold and zero warm server hits.");
+  await checkTrace(page, popup, change);
 
   // A separate site and a DNS-style destination allow testing both exact
   // hostname matching and the documented subdomain scope on the top frame.

@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Data flow test</title>
+<link rel="icon" href="data:,">
+<input type="email" id="probe" readonly autocomplete="off">
+<pre id="result"></pre>
+<script>
+  // This instrument belongs only to this fixture. The extension never hooks fields.
+  const field = document.querySelector("#probe");
+  const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+  let sample = { reads: 0, scriptFrame: false };
+  Object.defineProperty(field, "value", {
+    get() {
+      sample.reads++;
+      sample.scriptFrame = new Error().stack.includes("__LIBRARY__");
+      return descriptor.get.call(this);
+    },
+    set: descriptor.set
+  });
+  // This read originates in the HTML. It must lack the external script frame.
+  void field.value;
+  const control = sample;
+</script>
+<script crossorigin="anonymous" src="__LIBRARY__"></script>

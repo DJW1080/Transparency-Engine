@@ -23,7 +23,10 @@ def chrome_files():
     # Explicit inputs prevent test files or an old build entering the package.
     shared = ("policy.js", "canvas.js", "receipts.js", "shield.svg", "identify.js",
               "inspector.html", "inspector.css", "inspector.js", "receipt-insights.js",
-              "popup-insights.js", "popup-insights.css")
+              "popup-insights.js", "popup-insights.css",
+              "trace.html", "trace.css", "trace.js", "trace-bridge.js", "trace-page.js", "trace-log.js",
+              "aliases.html", "aliases.css", "aliases.js", "alias-store.js",
+              "lab.html", "lab.css", "lab.js", "lab-engine.js")
     files = {name: source(FIREFOX / name) for name in shared}
     files["receipts.js"] = files["receipts.js"].replace(
         b"Check Firefox storage access.", b"Check browser storage access."

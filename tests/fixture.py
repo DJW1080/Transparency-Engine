@@ -37,7 +37,18 @@ host on the same computer. The terminal counts requests that reach the server.</
 <button id="pair">Request two images together</button>
 <button id="redirect">Load a cacheable image through a redirect</button>
 <output id="result" aria-live="polite">No attempts yet</output>
+<h2>Trace a read</h2>
+<p>In Trace, enable email fields and start watching. This button reads a test address
+and makes an unrelated request for a counter. The address stays here.</p>
+<input type="email" id="demoEmail" readonly value="trace-example@test.invalid" aria-label="Synthetic email">
+<button id="testEmail">Read test email and fetch counter</button>
+<output id="testResult" aria-live="polite"></output>
 <script>
+document.getElementById("testEmail").onclick = async () => {
+  void document.getElementById("demoEmail").value;
+  const counter = await fetch('/hits', {cache:'no-store'});
+  document.getElementById("testResult").textContent = 'Image arrivals: ' + await counter.text();
+};
 const result = document.querySelector('#result')
 const button = document.querySelector('#request')
 const pair = document.querySelector('#pair')
@@ -92,7 +103,7 @@ class Handler(BaseHTTPRequestHandler):
         destinations = ("127.0.0.1", "media.test", "sub.media.test")
         if host in {f"{name}:{port}" for name in pages} and path == "/":
             mime, data = "text/html; charset=utf-8", PAGE
-        elif host == f"127.0.0.1:{port}" and path == "/hits":
+        elif host in {f"127.0.0.1:{port}", f"localhost:{port}"} and path == "/hits":
             with self.server.lock:
                 mime, data = "text/plain", str(self.server.hits).encode()
         elif host in {f"{name}:{port}" for name in destinations} and path in ("/pixel.png", "/jump", "/target.png"):

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="x-dns-prefetch-control" content="off">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Flow lab · Transparency Engine</title>
+  <link rel="stylesheet" href="inspector.css">
+  <link rel="stylesheet" href="lab.css">
+</head>
+<body>
+  <header>
+    <div class="wrap line">
+      <div class="brand">
+        <img src="shield.svg" alt="" width="25" height="25">
+        Transparency Engine <span>Flow lab</span>
+      </div>
+      <strong class="local">Offline simulation</strong>
+    </div>
+  </header>
+  <main class="wrap">
+    <section aria-labelledby="heading">
+      <div class="label">Flow lab · Synthetic data only</div>
+      <h1 id="heading">Did the request use the field?</h1>
+      <p id="intro">We change a test email from <strong>A</strong> to <strong>B</strong> and back to <strong>A</strong>. Which requests change with it?</p>
+      <p class="subtle">The lab builds requests in memory. Nothing is sent or added to your receipts. Your pages and real form fields stay outside the lab.</p>
+    </section>
+    <div class="line toolbar">
+      <p id="status" role="status">Preparing test cases…</p>
+      <button type="button" id="run">Run again</button>
+    </div>
+    <div id="experiment" hidden>
+      <div id="cases" role="group" aria-label="Choose a test case">
+        <button type="button" data-case="query">Field in URL</button>
+        <button type="button" data-case="independent">Independent copy</button>
+        <button type="button" data-case="digest">SHA-256 hash</button>
+        <button type="button" data-case="post">POST body</button>
+        <button type="button" data-case="noRead">Copy without a read</button>
+        <button type="button" data-case="readOnly">Read only</button>
+        <button type="button" data-case="unrelated">Unrelated request</button>
+        <button type="button" data-case="otherEncoding">Unknown encoding</button>
+      </div>
+      <article aria-labelledby="title">
+        <h2 id="title"></h2>
+        <p id="action"></p>
+        <label id="bodyOption" hidden><input type="checkbox" id="checkBody" autocomplete="off">
+          Check the synthetic POST body in this lab
+        </label>
+        <table aria-label="Field reads and request matches across three trials">
+          <thead>
+            <tr><th scope="col">Test</th><th scope="col">Trial 1</th><th scope="col">Trial 2</th><th scope="col">Trial 3</th></tr>
+          </thead>
+          <tbody>
+            <tr id="inputRow"><th scope="row">Test field</th><td>A</td><td>B</td><td>A</td></tr>
+            <tr id="reads"><th scope="row">Field read</th><td></td><td></td><td></td></tr>
+            <tr id="method"><th scope="row">Request built</th><td></td><td></td><td></td></tr>
+            <tr id="matched"><th scope="row">Match</th><td></td><td></td><td></td></tr>
+          </tbody>
+        </table>
+        <div id="finding" role="status" aria-atomic="true">
+          <strong id="result"></strong>
+          <p id="explanation"></p>
+        </div>
+      </article>
+    </div>
+    <footer>
+      <details>
+        <summary>What can this test establish?</summary>
+        <p>Each run generates two random test addresses. The lab compares a URL parameter or an optional test body with those addresses and their SHA-256 hashes. A match alone cannot identify the source. A missed match can hide a transformation the lab does not recognise.</p>
+        <p>These controlled cases demonstrate how to investigate a possible connection. They cannot confirm delivery, storage or later use. For a separate browser test with a local receiving server, see <code>tests/flow_probe.py</code> in the project repository.</p>
+      </details>
+    </footer>
+  </main>
+  <script src="lab-engine.js"></script>
+  <script src="lab.js"></script>
+</body>
+</html>

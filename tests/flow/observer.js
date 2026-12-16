@@ -1,0 +1,51 @@
+// Test extension only. Python supplies a fresh port and unpredictable route.
+// Only the loopback POST fixture is eligible for the extra body listener.
+const api = globalThis.browser ?? chrome;
+const config = __CONFIG__;
+const events = Object.create(null);
+const bodies = [];
+let labels;
+
+function eligible(d) {
+  return labels && !d.incognito && d.tabId >= 0 && d.url.startsWith(config.events);
+}
+
+api.webRequest.onBeforeRequest.addListener(d => {
+  if (!eligible(d)) return;
+  const url = new URL(d.url);
+  const name = url.pathname.split("/").pop();
+  const evidence = RequestInspector.capture({ events: [], next: 1 }, d, url.hostname, config.browser);
+  (events[name] ??= []).push({
+    method: d.method,
+    query: labels.get(url.searchParams.get("v")) ?? "none",
+    defaultBody: Boolean(d.requestBody),
+    pageInitiator: evidence.initiator === "localhost",
+    source: evidence.initiatorSource,
+    keys: Object.keys(evidence).sort()
+  });
+}, { urls: [config.pattern + "*"] });
+
+api.webRequest.onBeforeRequest.addListener(d => {
+  if (!eligible(d) || d.method !== "POST" || d.url !== config.events + "post") return;
+  const bytes = d.requestBody?.raw?.[0]?.bytes;
+  bodies.push(bytes ? labels.get(new TextDecoder().decode(bytes)) ?? "none" : "unavailable");
+}, { urls: [config.pattern + "post"] }, ["requestBody"]);
+
+api.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (sender.id !== api.runtime.id || sender.url !== api.runtime.getURL("popup.html") || msg !== "probe") return;
+  if (labels) {
+    // Compare the shipped lab's predictions to the independent browser run.
+    // Neither call to FlowLab sees this experiment's markers or observations.
+    Promise.all([FlowLab.run(false), FlowLab.run(true)])
+      .then(lab => reply({ events, bodies, lab }))
+      .catch(() => reply(null));
+    return true;
+  }
+  // Provision the synthetic markers in memory before the first request. A lost
+  // worker will reply "ready" again, which cannot pass as a finished run.
+  fetch(config.setup, { cache: "no-store", credentials: "omit", redirect: "error" })
+    .then(response => response.json())
+    .then(entries => { labels = new Map(entries); reply("ready"); })
+    .catch(() => reply(null));
+  return true;
+});

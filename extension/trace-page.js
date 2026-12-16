@@ -1,0 +1,94 @@
+// Untrusted MAIN world. A page can imitate or suppress these signals.
+// The isolated bridge only listens during a user-initiated watch. Never
+// inspect arguments, return values, field names, keystrokes or pixels.
+(() => {
+  "use strict";
+  if (window !== window.top) return;
+  const notify = document.dispatchEvent.bind(document);
+  const EventType = CustomEvent, Stack = Error, parseURL = URL;
+  const { getOwnPropertyDescriptor: descriptor, defineProperty: define } = Object;
+  const apply = Reflect.apply, now = Date.now;
+  const typeOf = descriptor(HTMLInputElement.prototype, "type")?.get;
+  const schedule = setTimeout.bind(window), cancel = clearTimeout.bind(window);
+  // Rendezvous once at document_start, whichever world runs first. Use
+  // per-document event names instead of a public switch for page hooks.
+  // A hostile script can still interfere. Never use this to authorise access.
+  const channel = "te:" + Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    b => b.toString(16).padStart(2,"0")).join("") + ":";
+  function offer() {
+    if (!notify(new EventType("te:channel", {detail:channel, cancelable:true}))) {
+      document.removeEventListener("te:attach", offer);
+    }
+  }
+  document.addEventListener("te:attach", offer, {once:true});
+  offer();
+  let active;
+  function stop() {
+    const prior = active;
+    if (!prior) return;
+    active = null;
+    cancel(prior.timer);
+    for (const restore of prior.undo) {
+      try { restore(); } catch { /* A page can freeze or replace a property. */ }
+    }
+  }
+  // Error stacks vary by browser. A web frame is a hint, never a verified author.
+  function caller() {
+    const stack = new Stack().stack;
+    if (typeof stack !== "string") return "";
+    for (const line of stack.slice(0, 4096).split("\n")) {
+      const url = line.match(/(?:^|[\s(@])(https?:\/\/[^\s)]+)/)?.[1];
+      if (!url) continue;
+      const host = new parseURL(url).hostname.replace(/\.$/, "");
+      return /^[a-z0-9._-]{1,253}$/.test(host) ? host : "";
+    }
+    return "";
+  }
+  function watch(target, key, label, session, prop = "value") {
+    const original = descriptor(target, key);
+    if (!original?.configurable || typeof original[prop] !== "function") return false;
+    const wrapped = new Proxy(original[prop], {
+      apply(fn, receiver, args) {
+        const result = apply(fn, receiver, args);
+        try {
+          if (active !== session || session.busy) return result;
+          if (now() >= session.until) { stop(); return result; }
+          if (label === "email" && apply(typeOf, receiver, []) !== "email") return result;
+          session.busy = true;
+          try {
+            notify(new EventType(channel + "trace", {detail: label + "|" + caller()}));
+          } finally { session.busy = false; }
+        } catch { /* Reporting cannot change a successful call. */ }
+        return result;
+      }
+    });
+    define(target, key, {...original, [prop]: wrapped});
+    session.undo.push(() => {
+      if (descriptor(target, key)?.[prop] === wrapped) define(target, key, {[prop]:original[prop]});
+    });
+    return true;
+  }
+  document.addEventListener(channel + "watch", e => {
+    if (e.detail === "stop") { stop(); return; }
+    if (active || !["canvas", "email", "both"].includes(e.detail)) return;
+    const session = active = { until: now() + 300000, undo: [], timer: schedule(stop, 300000) };
+    let complete = true;
+    const install = (...args) => {
+      try { if (!watch(...args)) complete = false; } catch { complete = false; }
+    };
+    if (e.detail !== "email") {
+      install(HTMLCanvasElement.prototype, "toDataURL", "toDataURL", session);
+      install(HTMLCanvasElement.prototype, "toBlob", "toBlob", session);
+      install(CanvasRenderingContext2D.prototype, "getImageData", "getImageData", session);
+    }
+    if (e.detail !== "canvas") {
+      if (typeOf) install(HTMLInputElement.prototype, "value", "email", session, "get");
+      else complete = false;
+    }
+    install(window, "fetch", "fetch", session);
+    install(XMLHttpRequest.prototype, "send", "XMLHttpRequest.send", session);
+    install(Navigator.prototype, "sendBeacon", "sendBeacon", session);
+    notify(new EventType(channel + "ready", {detail: complete ? "ready" : "partial"}));
+  });
+  window.addEventListener("pagehide", stop, true);
+})();

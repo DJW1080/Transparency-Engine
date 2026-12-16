@@ -28,3 +28,6 @@
   #home footer button { padding-inline: 4px; font-size: 13px }
   #home footer svg { display: none }
 }
+.tabs #trace { margin-left: auto; font-size: 14px; color: var(--blue); font-weight: 650; white-space: nowrap }
+.tabs #trace.watching { color: #a02d13 }
+#home .tabs { gap: 8px }

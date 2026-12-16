@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Trace my data · Transparency Engine</title>
+  <link rel="stylesheet" href="inspector.css">
+  <link rel="stylesheet" href="trace.css">
+  <script defer src="policy.js"></script>
+  <script defer src="identify.js"></script>
+  <script defer src="trace-log.js"></script>
+  <script defer src="trace.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap line">
+      <div class="brand"><img src="shield.svg" width="25" height="25" alt="">Transparency Engine <span>Trace my data</span></div>
+      <nav><a href="lab.html" target="_blank" rel="noopener">Flow lab ↗</a>
+        <a href="aliases.html" target="_blank" rel="noopener">Check an alias ↗</a></nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <section aria-labelledby="site">
+      <div class="line">
+        <div><div class="label" id="label">Selected page · Watch off</div><h1 id="site">Trace my data</h1></div>
+        <div class="controls" id="running" hidden>
+          <strong id="clock"></strong><button id="stop">Stop &amp; erase</button>
+        </div>
+      </div>
+      <p id="message" role="status">Checking the selected page…</p>
+      <div id="options" hidden>
+        <fieldset>
+          <legend>Which reads should the page report?</legend>
+          <label><input id="canvas" type="checkbox" checked autocomplete="off"> Canvas images</label>
+          <label><input id="email" type="checkbox" autocomplete="off"> Email fields</label>
+        </fieldset>
+        <p>Also shows calls to fetch, XHR and sendBeacon alongside browser requests. Only the main document of this tab is watched. Field values, pixels and message bodies stay out of the trace.</p>
+        <div class="controls"><button id="start">Start 5-minute trace</button>
+          <span>Erased on stop, expiry, navigation or closing either tab.</span></div>
+      </div>
+    </section>
+    <section id="live" hidden aria-labelledby="liveTitle">
+      <div class="line">
+        <h2 id="liveTitle">Live observations</h2>
+        <div class="controls">
+          <button id="return">Go to watched tab</button>
+          <button id="clear">Clear rows</button>
+        </div>
+      </div>
+      <p id="gaps" hidden></p>
+      <p class="subtle">Newest report first. Delivery order can differ from execution order. Page scripts can imitate or hide signals. Timing alone cannot show what a request carried.</p>
+      <div class="layout">
+        <div>
+          <div class="line filters"><strong id="counts"></strong>
+            <select id="filter" aria-label="Show events" autocomplete="off">
+              <option value="all">All events</option>
+              <option value="read">Reads</option>
+              <option value="call">Script calls</option>
+              <option value="request">Requests</option>
+            </select>
+          </div>
+          <p id="none">No events yet. Return to the watched page and interact with it.</p>
+          <div id="events" role="group" aria-label="Trace timeline"></div>
+        </div>
+        <aside id="details" aria-label="Selected observation"></aside>
+      </div>
+    </section>
+    <section id="more" aria-labelledby="moreTitle">
+      <h2 id="moreTitle">Other ways to investigate</h2>
+      <div class="tools">
+        <a href="lab.html" target="_blank" rel="noopener"><strong>Flow lab ↗</strong>
+          <span>Change one synthetic address and see which simulated requests change with it. Runs offline.</span></a>
+        <a href="aliases.html" target="_blank" rel="noopener"><strong>Check an alias ↗</strong>
+          <span>Register a unique forwarding address for a site. Check it again if you receive unexpected mail. No inbox access.</span></a>
+      </div>
+    </section>
+    <footer>Live observations stay in this view. They are excluded from signed receipts. Normal page activity and protection continue independently.</footer>
+  </main>
+</body>
+</html>

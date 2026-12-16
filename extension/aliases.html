@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="x-dns-prefetch-control" content="off">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Check an alias · Transparency Engine</title>
+  <link rel="stylesheet" href="inspector.css">
+  <link rel="stylesheet" href="aliases.css">
+</head>
+<body>
+  <header>
+    <div class="wrap line">
+      <div class="brand"><img src="shield.svg" width="25" height="25" alt=""> Transparency Engine <span>Check an alias</span></div>
+      <button id="back" hidden>← Back</button>
+    </div>
+  </header>
+  <main class="wrap">
+    <section aria-labelledby="title">
+      <span class="label">Email aliases · This browser profile only</span>
+      <h1 id="title">Where did I use this alias?</h1>
+      <p class="intro">Use a different forwarding address for each site. If an unexpected email arrives, check the recipient address against your own saved list.</p>
+      <details id="limits">
+        <summary>What gets saved and what a match means</summary>
+        <p>Use an existing, working alias you control. This tool cannot create addresses, read your inbox or verify email senders. No data is sent over the network.</p>
+        <p>This extension saves a keyed comparison code for each alias, the site, dates and any sender hostnames you add. It never saves the address itself here. The local part before @ is case-sensitive. Keep the exact spelling elsewhere.</p>
+        <p>Site and sender names are readable in this profile. Treat the list as sensitive. It stays separate from receipts and does not sync across browsers. Deleting a mapping does not disable email forwarding.</p>
+        <p>A match shows where you recorded the alias. A different sender may be a mail provider acting for the site. These notes cannot establish who accessed, shared or sold an address.</p>
+      </details>
+    </section>
+    <section class="forms" aria-label="Save and look up aliases">
+      <form id="register" autocomplete="off" novalidate>
+        <h2>Save an alias</h2>
+        <p>Pair a site with an alias you already use. We keep a private code for matching and discard the address.</p>
+        <label for="site">Site hostname</label>
+        <input id="site" type="text" maxlength="253" required placeholder="shop.example" spellcheck="false" autocapitalize="none">
+        <label for="alias">Forwarding address</label>
+        <input id="alias" type="text" inputmode="email" maxlength="254" required placeholder="mask@relay.example" spellcheck="false" autocapitalize="none">
+        <button id="save" class="primary">Save in this browser</button>
+      </form>
+      <form id="lookup" autocomplete="off" novalidate>
+        <h2>Check a recipient</h2>
+        <p>Enter the alias that received the email. Copy the part before @ exactly, including capitals and any plus tag.</p>
+        <label for="recipient">Recipient alias</label>
+        <input id="recipient" type="text" inputmode="email" maxlength="254" required placeholder="mask@relay.example" spellcheck="false" autocapitalize="none">
+        <button id="check" class="primary">Check alias</button>
+        <p class="hint">Checking does not create a record or access your inbox.</p>
+      </form>
+    </section>
+    <p id="notice" role="alert" hidden></p>
+    <p id="status" role="status"></p>
+    <section id="result" aria-labelledby="match" hidden>
+      <h2 id="match" tabindex="-1"></h2>
+      <p>This matches your own record. A mail service may act for the site. This match cannot establish who shared, sold or accessed the address.</p>
+      <form id="note" autocomplete="off" novalidate>
+        <div>
+          <label for="sender">Sender hostname (optional note)</label>
+          <input id="sender" type="text" maxlength="253" placeholder="mail.example" required spellcheck="false" autocapitalize="none">
+        </div>
+        <div>
+          <label for="date">Date received</label>
+          <input id="date" type="date" required>
+        </div>
+        <button id="addNote">Save note</button>
+      </form>
+    </section>
+    <section id="saved" aria-labelledby="heading">
+      <div class="line">
+        <h2 id="heading">Saved sites</h2>
+        <button id="clear" class="danger" hidden>Clear all</button>
+      </div>
+      <p id="empty">No saved sites in this profile.</p>
+      <ul id="records"></ul>
+    </section>
+    <footer>Names and dates are visible to anyone using this profile. Alias records stay separate from signed receipts. Removing a record leaves email forwarding active.</footer>
+  </main>
+  <dialog id="confirmDialog" aria-labelledby="confirmTitle" aria-describedby="confirmText">
+    <h2 id="confirmTitle"></h2>
+    <p id="confirmText"></p>
+    <div class="line">
+      <button id="cancel" autofocus>Cancel</button>
+      <button id="confirm">Remove</button>
+    </div>
+  </dialog>
+  <script src="alias-store.js"></script>
+  <script src="aliases.js"></script>
+</body>
+</html>

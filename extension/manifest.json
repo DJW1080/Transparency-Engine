@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Transparency Engine",
-  "version": "0.3.0",
-  "description": "Inspect requests and canvas signals, set site rules and export signed receipts locally in Firefox.",
+  "version": "0.4.0",
+  "description": "Inspect requests, trace page access, check email aliases and export signed receipts locally in Firefox.",
   "browser_specific_settings": {
     "gecko": {
       "id": "transparency-engine@technification.org.au",
@@ -30,6 +30,17 @@
       "world": "MAIN",
       "run_at": "document_start",
       "all_frames": true
+    },
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["trace-bridge.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["trace-page.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
     }
   ],
   "icons": {"48": "shield.svg", "96": "shield.svg"},

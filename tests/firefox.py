@@ -89,7 +89,8 @@ class Driver:
         if not destination:
             return
         destination.mkdir(parents=True, exist_ok=True)
-        scope = {"full": True} if name in ("receipt", "inspector") else {"id": self.element("body")}
+        full = name in ("receipt", "inspector", "trace", "aliases", "lab")
+        scope = {"full": True} if full else {"id": self.element("body")}
         png = self.call("WebDriver:TakeScreenshot", **scope)["value"]
         (destination / f"firefox-{name}.png").write_bytes(base64.b64decode(png))
 
@@ -265,6 +266,130 @@ def check_inspector(ff, screenshots):
     ff.switch(popup)
 
 
+def check_trace_tools(ff, screenshots, check_separation):
+    """Open the two local tools from the trace dashboard in this temporary profile."""
+    trace = open_panel(ff, 'nav a[href="lab.html"]', "lab.html", "#experiment #matched")
+
+    def matches():
+        return ff.js("return [...document.querySelector('#matched').cells].slice(1).map(c => c.textContent)")
+
+    assert matches() == ["A", "B", "A"]
+    ff.click('[data-case="independent"]')
+    assert matches() == ["A", "A", "A"]
+    ff.screenshot(screenshots, "lab")
+    ff.click('[data-case="post"]')
+    assert matches() == ["Unchecked"] * 3
+    ff.click("#checkBody")
+    wait_for(lambda: matches() == ["A", "B", "A"], "synthetic POST body match")
+    ff.call("WebDriver:CloseWindow")
+    ff.switch(trace)
+
+    trace = open_panel(ff, 'nav a[href="aliases.html"]', "aliases.html", "#save")
+
+    def enter(selector, value):
+        ff.call("WebDriver:ElementSendKeys", id=ff.element(selector), text=value)
+
+    alias = "test-mask@relay.invalid"
+    enter("#site", "shop.test")
+    enter("#alias", alias)
+    ff.click("#save")
+    wait_for(lambda: ff.js("return document.querySelector('#records').textContent.includes('shop.test')"),
+             "local alias registration")
+    assert not ff.js("return document.querySelector('#alias').value")
+    ff.navigate(ff.popup_url.replace("popup.html", "aliases.html"))
+    enter("#recipient", alias)
+    ff.click("#check")
+    wait_for(lambda: ff.js("return document.querySelector('#match').textContent.includes('shop.test')"),
+             "alias lookup after reload")
+    assert not ff.js("return document.querySelector('#recipient').value")
+    enter("#sender", "mailer.test")
+    ff.click("#addNote")
+    wait_for(lambda: ff.js("return document.querySelector('#records').textContent.includes('mailer.test')"),
+             "manual sender observation")
+    assert alias not in ff.js("return document.body.textContent")
+    ff.screenshot(screenshots, "aliases")
+    check_separation()
+    ff.click("#clear")
+    ff.click("#confirm")
+    wait_for(lambda: ff.js("return !document.querySelector('#records').childElementCount"), "alias deletion")
+    ff.call("WebDriver:CloseWindow")
+    ff.switch(trace)
+    print("Offline A/B/A tests and alias save, reload, lookup, note and deletion passed")
+
+
+def check_trace(ff, page, tab_id, command, screenshots):
+    ff.navigate(f"{ff.popup_url}?tabId={tab_id}")
+    popup = open_panel(ff, "#trace", "trace.html", "#start")
+    trace = ff.call("WebDriver:GetWindowHandle")["value"]
+    assert ff.js("return !document.querySelector('#email').checked && document.querySelector('#canvas').checked")
+    ff.click("#email")
+    ff.click("#start")
+    wait_for(lambda: ff.js("return document.querySelector('#stop').getClientRects().length"), "active trace")
+    ff.switch(page)
+    email = ff.js("return document.querySelector('#demoEmail').getAttribute('value')")
+    assert email and email.endswith(".invalid")
+    ff.click("#testEmail")
+    ff.click("#read")
+    ff.switch(trace)
+    wait_for(lambda: ff.js("""
+        const has = (kind, text) => [...document.querySelectorAll('#events button.' + kind)]
+          .some(button => button.textContent.includes(text))
+        return has('read', 'Email field read') && has('read', 'Canvas') &&
+               has('call', 'fetch') && has('request', 'localhost')
+    """), "separate field, canvas, script call and browser observations")
+    ff.click("#events button.request")
+    visible = ff.js("return document.querySelector('#live').textContent")
+    assert all(value not in visible for value in (MARKER, email, "data:image", "/hits"))
+    assert "Request contents unknown" in visible and "Possible script host · localhost" in visible
+    ff.screenshot(screenshots, "trace")
+
+    def check_separation():
+        # Verify while both the trace and a saved alias are present.
+        previous = ff.call("WebDriver:GetWindowHandle")["value"]
+        ff.switch(popup)
+        snapshot = command("receipt")["snapshot"]
+        check_identification(snapshot)
+        assert all(e["kind"] in ("request", "canvas") for e in snapshot["events"])
+        assert all(value not in json.dumps(snapshot) for value in
+                   (email, "/hits", "test-mask", "shop.test", "mailer.test", '"script":'))
+        ff.switch(previous)
+
+    check_trace_tools(ff, screenshots, check_separation)
+    ff.click("#clear")
+    assert not ff.js("return document.querySelector('#events').childElementCount")
+    ff.switch(page)
+    ff.click("#read")
+    ff.switch(trace)
+    wait_for(lambda: ff.js("return !!document.querySelector('#events button.read')"), "trace after clearing rows")
+    ff.click("#stop")
+    wait_for(lambda: ff.js("""
+        return document.querySelector('#live').hidden && !document.querySelector('#events').childElementCount
+    """), "stopped trace with no retained rows")
+    ff.call("WebDriver:CloseWindow")
+    ff.switch(popup)
+
+    # A fresh watch leaves email reads off. The script call is still visible.
+    ff.navigate(f"{ff.popup_url}?tabId={tab_id}")
+    open_panel(ff, "#trace", "trace.html", "#start")
+    trace = ff.call("WebDriver:GetWindowHandle")["value"]
+    ff.click("#start")
+    wait_for(lambda: ff.js("return document.querySelector('#stop').getClientRects().length"), "canvas-only trace")
+    ff.switch(page)
+    ff.click("#testEmail")
+    ff.switch(trace)
+    wait_for(lambda: ff.js("return !!document.querySelector('#events .call')"), "fetch under default watch")
+    assert not ff.js("return document.querySelector('#events').textContent.includes('Email field read')")
+    ff.switch(page)
+    ff.navigate(ff.js("return location.href"))
+    ff.switch(trace)
+    wait_for(lambda: ff.js("""
+        return document.querySelector('#live').hidden && !document.querySelector('#events').childElementCount
+    """), "watch erased after reloading the selected document")
+    ff.call("WebDriver:CloseWindow")
+    ff.switch(popup)
+    print("Opt-in reads, script call, browser request, clear, stop, navigation and receipt separation passed")
+
+
 def exercise(ff, server, directory, rounds, screenshots):
     page = ff.call("WebDriver:GetWindowHandle")["value"]
     ff.navigate(server.url)
@@ -421,6 +546,7 @@ def exercise(ff, server, directory, rounds, screenshots):
             ff.call("WebDriver:CloseWindow")
             ff.switch(popup)
     print("Inspector and signed 307 → 200 chains verified with two cold and zero warm server hits")
+    check_trace(ff, page, tab_id, command, screenshots)
 
 
 def main():

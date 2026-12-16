@@ -244,6 +244,7 @@
     }));
     paragraph(content, "Private by default", "Activity stays in memory for this page, up to 200 entries. New pages and closed tabs discard it. The extension sends no history to Technification. Exports can contain sensitive hostnames.");
     paragraph(content, "What gets recorded", PopupInsights.privacy);
+    paragraph(content, "Trace tools", "Optional live traces stay in memory and clear when stopped. Alias checks save sites, keyed matches and optional notes on this device until you delete them. Both stay out of receipts.");
     paragraph(content, "Coverage", "Firefox limits access on some pages. Permissions, caching and other extensions can affect what appears. Canvas signals can be imitated or missed. Request contents are excluded.");
     paragraph(content, "Verify a receipt", "Check a saved JSON file locally. Compare the key fingerprint or checkpoint with a copy saved separately.");
     const file = el("input");
@@ -336,8 +337,8 @@
   $("export").onclick = () => review().catch(fail);
   $("clear").onclick = () => {
     show("Clear this timeline?");
-    paragraph(content, state.site, "This removes the current page’s activity and any one-time allowance. Saved site rules and exported files stay unchanged.");
-    actions(button("confirmClear", "Clear activity", () => change("clear"), true), button("cancel", "Cancel", back));
+    paragraph(content, state.site, "This stops any live trace and removes the current page’s activity and any one-time allowance. Saved site rules and exported files stay unchanged.");
+    actions(button("confirmClear", "Clear activity", async () => { await PopupInsights.stopTrace(tabId); await change("clear"); }, true), button("cancel", "Cancel", back));
   };
   document.addEventListener("keydown", e => {
     if (e.key === "Escape" && !$("sub").hidden) back().catch(fail);
@@ -345,6 +346,7 @@
   async function start() {
     const target = new URLSearchParams(location.search).get("tabId");
     tabId = target === null ? (await browser.tabs.query({ active: true, currentWindow: true }))[0].id : Number(target);
+    PopupInsights.bindTrace(tabId, fail);
     browser.storage.onChanged.addListener((data, area) => {
       if (area !== "local" && !data["page:" + tabId]) return;
       if (pendingDetail) checkOutcome().catch(fail);

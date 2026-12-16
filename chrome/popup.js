@@ -257,6 +257,7 @@
     paragraph(content, "Protection on all sites", "Standard blocks covered third-party requests to seven listed domains and their subdomains. Strict blocks covered third-party HTTP and HTTPS resources. Top-level visits remain open. Changing modes removes every tab exception.");
     paragraph(content, "Private by default", "Activity stays in memory for this page, up to 200 entries in each of 48 tabs. The extension sends no history to Technification. The signing key stays on this device.");
     paragraph(content, "What gets recorded", PopupInsights.privacy);
+    paragraph(content, "Trace tools", "Optional live traces stay in memory and clear when stopped. Alias checks save sites, keyed matches and optional notes on this device until you delete them. Both stay out of receipts.");
     paragraph(content, "Coverage", "Permissions, caching and other extensions can affect what appears. Pages can imitate or suppress signals. The timeline excludes request contents.");
     paragraph(content, "Verify a receipt", "Choose a saved JSON file to check it locally. Compare the fingerprint or checkpoint with a separate copy.");
     const file = el("input");
@@ -346,8 +347,8 @@
   $("export").onclick = () => review().catch(fail);
   $("clear").onclick = () => {
     show("Clear this timeline?");
-    paragraph(content, state.site, "This removes the page’s activity and revokes this tab’s exception. Previously exported files stay unchanged.");
-    actions(button("confirmClear", "Clear activity", () => change("clear"), true), button("cancel", "Cancel", back));
+    paragraph(content, state.site, "This stops any live trace and removes the page’s activity and revokes this tab’s exception. Previously exported files stay unchanged.");
+    actions(button("confirmClear", "Clear activity", async () => { await PopupInsights.stopTrace(tabId); await change("clear"); }, true), button("cancel", "Cancel", back));
   };
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && !$("sub").hidden) back().catch(fail);
@@ -357,6 +358,7 @@
     const target = new URLSearchParams(location.search).get("tabId");
     if (target !== null) document.body.classList.add("standalone");
     tabId = target === null ? (await chrome.tabs.query({ active: true, currentWindow: true }))[0].id : Number(target);
+    PopupInsights.bindTrace(tabId, fail);
     chrome.storage.session.onChanged.addListener(changes => {
       if (!changes["page:" + tabId] && !changes.controls) return;
       if (pending) checkOutcome().catch(fail);

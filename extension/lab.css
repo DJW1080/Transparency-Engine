@@ -1,0 +1,56 @@
+[hidden] {display:none !important}
+.local {font-size:13px; color:#116456; background:#e4f6f0; padding:5px 10px; border-radius:6px}
+#intro {font-size:17px}
+#intro strong {color:var(--blue)}
+.subtle,#status {color:var(--muted); font-size:14px}
+.subtle {max-width:none}
+.toolbar {margin:27px 0 16px; padding-top:15px; border-top:1px solid var(--line); flex-wrap:nowrap}
+#run {border:0; padding-inline:17px; background:var(--blue); color:#fff; font-weight:650; flex-shrink:0}
+#run:hover {background:#004b99}
+#run:disabled {opacity:.6; cursor:wait}
+#experiment {display:grid; grid-template-columns:minmax(190px,1fr) minmax(0,3fr); align-items:start; gap:24px}
+#cases {display:grid; gap:6px}
+#cases button {text-align:left; font-weight:560; border-color:transparent; padding:10px 14px}
+#cases button:hover {background:var(--soft)}
+#cases button[aria-pressed=true] {color:#034c9d; background:#e9f3ff; border-color:#9ec6f7}
+article {border:1px solid var(--line); padding:23px; border-radius:12px}
+#action {color:#354f69; font-size:15px; margin:.5em 0 1em}
+#bodyOption {display:flex; align-items:center; gap:8px; color:var(--blue); cursor:pointer; margin:13px 0; font-weight:600; font-size:14px}
+#checkBody {accent-color:var(--blue); width:17px; height:17px; margin:0; flex-shrink:0}
+table {min-width:0; table-layout:fixed; font-size:14px}
+td,th {vertical-align:middle; padding:10px 8px; text-align:center; overflow-wrap:anywhere}
+th:first-child {width:31%; text-align:left}
+th {font-weight:600}
+tbody th {background:white; font-weight:500}
+tbody tr:last-child {border-bottom:1px solid var(--line)}
+#inputRow td,td.found {font-weight:700; color:#0655ad; font-size:16px}
+tbody td:nth-child(3) {background:#f6faff}
+#finding {background:var(--soft); color:#284e79; border-radius:8px; margin-top:19px; padding:14px 17px}
+#finding[data-result=follows] {background:#eaf8f4; color:#105949}
+#finding[data-result=unknown] {background:#fff5e1; color:#773f12}
+#explanation {font-size:14px; margin:4px 0 0}
+footer {margin-top:26px; font-size:14px}
+summary {color:var(--blue); font-weight:600}
+code {overflow-wrap:anywhere}
+@media(min-width:741px) and (max-height:800px){
+  section {margin-top:20px}
+  .toolbar {margin:15px 0 10px; padding-top:10px}
+  article {padding:17px}
+  td,th {padding-block:8px}
+  #finding {margin-top:12px; padding:11px 14px}
+}
+@media(max-width:740px){
+  #experiment {grid-template-columns:minmax(0,1fr); gap:16px}
+  #cases {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #cases button {border-color:var(--line); font-size:13px; padding:8px}
+  article {padding:16px}
+  td,th {font-size:13px; padding:8px 3px}
+  .local {display:none}
+  #status {font-size:13px}
+}
+@media(max-width:380px){
+  article {padding:12px}
+  td,th {font-size:12px; padding:8px 1px}
+  #matched td {font-size:11px}
+  #matched td.found {font-size:14px}
+}

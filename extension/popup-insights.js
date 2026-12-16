@@ -132,6 +132,39 @@
     };
   }
 
+  const extension = globalThis.browser ?? globalThis.chrome;
+  function traceMessage(tabId, type) {
+    return extension.tabs.sendMessage(tabId, { type }, { frameId: 0 }).catch(() => null);
+  }
+  async function stopTrace(tabId, requireReply = false) {
+    const stopped = await traceMessage(tabId, "traceStop");
+    if (requireReply && stopped !== true) throw new Error("Stop could not be confirmed. Choose Stop & erase in the trace tab.");
+    const button = document.getElementById("trace");
+    button.classList.remove("watching");
+    button.textContent = "Trace ↗";
+    button.title = "Open trace tools in a new tab";
+  }
+  async function bindTrace(tabId, fail) {
+    const button = document.getElementById("trace");
+    const current = await traceMessage(tabId, "traceInfo");
+    if (current?.active) {
+      button.textContent = "Stop trace";
+      button.classList.add("watching");
+      button.title = "Stop watching this tab and erase its live trace";
+    }
+    button.disabled = false;
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        if (button.classList.contains("watching")) return await stopTrace(tabId, true);
+        const info = await traceMessage(tabId, "traceInfo");
+        const target = info ? "#" + tabId + "." + info.key : "";
+        await extension.tabs.create({url: extension.runtime.getURL("trace.html") + target});
+      } catch (err) { fail(err); }
+      finally { button.disabled = false; }
+    };
+  }
+
   const privacy = "Receipts can include initiating and destination hosts, times, outcomes and fixed labels for recognised endpoints. They exclude raw paths, queries, cookies, request bodies and browser request IDs.";
-  globalThis.PopupInsights = Object.freeze({ row, timeline, detail, bindInspect, resource, privacy });
+  globalThis.PopupInsights = Object.freeze({ row, timeline, detail, bindInspect, bindTrace, stopTrace, resource, privacy });
 })();
