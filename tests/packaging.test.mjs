@@ -8,7 +8,7 @@ import test from "node:test";
 test("Edge builds separately with the same protection and permissions as Chrome", t => {
   const dir = mkdtempSync(join(tmpdir(), "te-build-"));
   t.after(() => rmSync(dir, { recursive:true, force:true }));
-  for (const path of ["extension", "chrome", "tools", "docs/trackers.md"]) {
+  for (const path of ["extension", "chrome", "tools", "docs/trackers.md", "LICENSE"]) {
     cpSync(new URL("../" + path, import.meta.url), join(dir, path), {recursive:true});
   }
   const build = flag => execFileSync(process.env.PYTHON || "python3",
@@ -16,9 +16,11 @@ test("Edge builds separately with the same protection and permissions as Chrome"
   const file = path => readFileSync(join(dir, "output", path));
   build("--chrome");
   const original = file("chrome/manifest.json");
+  assert.deepEqual(file("chrome/LICENSE"), readFileSync(join(dir,"LICENSE")));
   const chrome = JSON.parse(original);
   build("--edge");
   const edge = JSON.parse(file("edge/manifest.json"));
+  assert.deepEqual(file("edge/LICENSE"), readFileSync(join(dir,"LICENSE")));
   assert.match(edge.description, /Microsoft Edge/);
   assert.doesNotMatch(edge.description, /Chrome/);
   assert(!("update_url" in edge));
@@ -48,7 +50,7 @@ test("Edge builds separately with the same protection and permissions as Chrome"
 test("Firefox ignores local samples and retains all release assets", t => {
   const root = mkdtempSync(join(tmpdir(), "te-release-"));
   t.after(() => rmSync(root, { recursive:true, force:true }));
-  for (const path of ["extension", "chrome", "tools", "docs/trackers.md"]) {
+  for (const path of ["extension", "chrome", "tools", "docs/trackers.md", "LICENSE"]) {
     cpSync(new URL("../" + path, import.meta.url), join(root, path), {recursive:true});
   }
   const python = (...args) => execFileSync(process.env.PYTHON || "python3", args,
@@ -66,6 +68,9 @@ test("Firefox ignores local samples and retains all release assets", t => {
   assert(build().equals(clean), "extra files entered Firefox release");
   const files = JSON.parse(python("-c", "import json, zipfile, sys; print(json.dumps(zipfile.ZipFile(sys.argv[1]).namelist()))", archive));
   const expected = readdirSync(join(root,"extension")).filter(name => !/^(sample|scratch|debug|unused|draft)\./.test(name));
+  expected.push("LICENSE");
+  const license = python("-c", "from zipfile import ZipFile; import sys; sys.stdout.buffer.write(ZipFile(sys.argv[1]).read('LICENSE'))",archive);
+  assert.equal(license, readFileSync(join(root,"LICENSE"),"utf8"));
   assert.deepEqual(files.sort(),expected.sort());
 });
 

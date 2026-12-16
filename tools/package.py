@@ -90,6 +90,7 @@ def package(browser="firefox"):
         files = chromium_files(browser)
     else:
         files = {name: source(FIREFOX / name) for name in FIREFOX_FILES}
+    files["LICENSE"] = source(ROOT / "LICENSE")
     manifest = json.loads(files["manifest.json"])
     required = {manifest["action"]["default_popup"], *manifest["icons"].values()}
     if browser in CHROMIUM:

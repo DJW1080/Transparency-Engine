@@ -757,7 +757,14 @@ def check_repeated_address(ff, server, page, popup, tab_id, command, screenshots
         ready(1)
         assert not ff.js("return document.querySelectorAll('#repeatResults h3,#events .request').length")
     ff.click("#stop")
-    assert not ff.js("return document.querySelector('#repeatAddress').value")
+    # Wait for the UI to confirm it processed Stop. At that instant there
+    # must already be no address or observations left, even after a Clear.
+    wait_for(lambda: ff.js("return document.getElementById('live').hidden"), "Stop confirmation", 2)
+    assert ff.js("""
+        return !document.getElementById('repeatAddress').value
+            && !document.getElementById('events').childElementCount
+            && !document.getElementById('repeatResults').textContent
+    """), "Trace stopped without erasing the live test"
     ff.click("#repeat")
     ready(1)
     ff.switch(page)

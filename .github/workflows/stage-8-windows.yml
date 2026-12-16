@@ -4,6 +4,7 @@ on:
     branches: [codex/stage-8]
     paths:
       - '.github/workflows/stage-8-windows.yml'
+      - 'LICENSE'
       - 'extension/**'
       - 'chrome/**'
       - 'tools/**'
