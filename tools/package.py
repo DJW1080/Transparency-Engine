@@ -21,7 +21,9 @@ def source(path):
 
 def chrome_files():
     # Explicit inputs prevent test files or an old build entering the package.
-    shared = ("policy.js", "canvas.js", "receipts.js", "shield.svg")
+    shared = ("policy.js", "canvas.js", "receipts.js", "shield.svg", "identify.js",
+              "inspector.html", "inspector.css", "inspector.js", "receipt-insights.js",
+              "popup-insights.js", "popup-insights.css")
     files = {name: source(FIREFOX / name) for name in shared}
     files["receipts.js"] = files["receipts.js"].replace(
         b"Check Firefox storage access.", b"Check browser storage access."

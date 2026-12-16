@@ -70,7 +70,9 @@
     if (!host) return {};
     let p = pages.get(tabId);
     if (details.type === "main_frame") {
-      p = replace(tabId, Engine.page(host));
+      const next = Engine.page(host);
+      RequestInspector.navigation(next, p, details);
+      p = replace(tabId, next);
     } else if (!p) {
       try { p = await forTab(tabId); } catch { return {}; }
       if (!p) return {};
@@ -147,6 +149,8 @@
     }
     if (type === "receipt") {
       const snapshot = Engine.snapshot(p, mode);
+      snapshot.browser = "Firefox";
+      snapshot.partial ||= storageWarning;
       snapshot.version = browser.runtime.getManifest().version;
       snapshot.fullHostAccess = await browser.permissions.contains({ origins: urls });
       snapshot.scope = "Current tab, visible HTTP(S) requests and untrusted page signals only";

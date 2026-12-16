@@ -125,6 +125,19 @@ async function checkStandardRules(popup) {
   console.log("Standard rules passed", cases.length, "synthetic checks across seven domains.");
 }
 
+function checkIdentification(snapshot) {
+  assert.equal(snapshot.identificationVersion, 1);
+  assert.doesNotMatch(JSON.stringify(snapshot),
+    /fixture-private|\/(?:jump|target\.png)|pixel\.png|data:image|https?:\/\/|"(?:_request|requestId|url|originUrl|documentUrl|redirectUrl)":/i);
+  for (const entry of snapshot.events.filter(e => e.kind === "request")) {
+    for (const key of ["chain", "hop"]) assert(Number.isSafeInteger(entry[key]) && entry[key] >= 1, key);
+    if (entry.host === "127.0.0.1") {
+      assert.equal(entry.initiator, "localhost");
+      assert.equal(entry.initiatorSource, "initiator");
+    }
+  }
+}
+
 async function checkReceipt(popup, ctx) {
   await popup.click("#export");
   const fingerprint = await popup.textContent("#fingerprint");
@@ -135,6 +148,7 @@ async function checkReceipt(popup, ctx) {
   const text = await readFile(file, "utf8");
   assert.doesNotMatch(text, /fixture-private|pixel\.png|data:image/);
   const { snapshot } = JSON.parse(text);
+  checkIdentification(snapshot);
   assert.equal(snapshot.browser, "Chrome");
   assert.equal(snapshot.version, manifest.version);
   assert.equal(snapshot.mode, "strict");
@@ -149,6 +163,7 @@ async function checkReceipt(popup, ctx) {
   assert.equal(await print.textContent("#checkpoint"), checkpoint);
   assert.equal(await print.textContent("#fingerprint"), fingerprint);
   assert.equal(await print.locator("tbody tr").count(), snapshot.events.length);
+  assert.match(await print.innerText("#services"), /127\.0\.0\.1/);
   assert.doesNotMatch(await print.innerText("body"), /fixture-private|pixel\.png|data:image/);
   assert.doesNotMatch(await print.innerText("tbody"), /\b(Block|Allow)(ed)?\b/i);
   const failed = snapshot.events.filter(e => e.outcome === "failed").length;
@@ -168,6 +183,31 @@ async function checkReceipt(popup, ctx) {
     "--fingerprint", fingerprint, "--checkpoint", checkpoint], { stdio: "pipe" });
   verify(file);
   await checkFile(file, /Valid receipt signature/i);
+  const [review] = await Promise.all([ctx.waitForEvent("page"), popup.click("#inspectSaved")]);
+  await review.locator("#report").waitFor();
+  assert.equal(await review.locator("tbody tr").count(), snapshot.events.filter(e => e.kind === "request").length);
+  assert(!await review.evaluate(async () =>
+    Object.keys(await chrome.storage.session.get(null)).some(k => k.startsWith("inspect:"))));
+  // A v1 record without Stage 3 observations must never gain a path match or an initiating host.
+  const legacy = await popup.evaluate(() => Receipts.create({
+    site: "legacy.test", mode: "standard", version: "0.1.0",
+    events: [{ kind: "request", host: "analytics.google.com", action: "allow", reason: "default",
+      time: new Date().toISOString(), type: "image", method: "GET", outcome: "completed", status: 204 }]
+  }));
+  const upload = receipt => review.setInputFiles("#file", { name: "receipt.json",
+    mimeType: "application/json", buffer: Buffer.from(JSON.stringify(receipt)) });
+  await upload(legacy);
+  await review.locator("#site").filter({ hasText: "legacy.test" }).waitFor();
+  assert.match(await review.innerText("#gaps"), /Earlier receipt/);
+  await review.locator(".card summary").click();
+  assert.match(await review.innerText("tbody"), /Initiator unavailable/);
+  await review.selectOption("#filter", "matches");
+  assert.equal(await review.locator("tbody tr").count(), 0);
+  legacy.snapshot.events[0].endpoint = "ga4-collect";
+  await upload(legacy);
+  await review.locator("#notice").waitFor();
+  assert(await review.isHidden("#report"));
+  await review.close();
   const tampered = JSON.parse(text);
   tampered.snapshot.events[0].host = "changed.test";
   const altered = join(temporary, "altered.json");
@@ -176,6 +216,29 @@ async function checkReceipt(popup, ctx) {
   await checkFile(altered, /Verification failed/i);
   await popup.click("#back");
   console.log("Verified the signed download in Chromium and Node, rejected an edit and printed the matching receipt.");
+}
+
+async function checkInspector(popup) {
+  const [report] = await Promise.all([popup.context().waitForEvent("page"), popup.click("#inspect")]);
+  await report.locator("#report").waitFor();
+  assert.equal(new URL(report.url()).protocol, "chrome-extension:");
+  assert.equal(new URL(report.url()).host, new URL(popup.url()).host);
+  assert.equal(new URL(report.url()).pathname, "/inspector.html");
+  assert.equal(await report.textContent("#site"), "localhost");
+  const card = report.locator("#groups .card").filter({ has: report.locator("summary", { hasText: "127.0.0.1" }) });
+  assert.equal(await card.count(), 1);
+  assert.equal(await card.locator("summary .name").innerText(), "Unidentified service");
+  if (!await card.evaluate(el => el.open)) await card.locator("summary").click();
+  const rows = card.locator("tbody tr");
+  await rows.first().waitFor();
+  assert.equal(await rows.count(), 2);
+  for (const [index, status] of [307, 200].entries()) {
+    const row = await rows.nth(index).innerText();
+    assert(row.includes("localhost") && row.includes("HTTP " + status) && row.includes("Step " + (index + 1)), row);
+  }
+  assert.doesNotMatch(await report.innerText("#report"), /fixture-private|pixel\.png|target\.png/);
+  await screenshot(report, "inspector");
+  await report.close();
 }
 
 async function exercise(ctx, url) {
@@ -227,6 +290,7 @@ async function exercise(ctx, url) {
   await setMode("strict");
   await images(1, 0);
   await popup.locator('#activity .event[data-host="127.0.0.1"]').first().click();
+  assert((await popup.innerText("#content .insight-possible")).length > 0);
   await popup.click("#allow");
   await screenshot(popup, "confirm");
   await popup.click("#confirmAllow");
@@ -287,9 +351,55 @@ async function exercise(ctx, url) {
   await images(1, 0);
   console.log("Worker restart retained the tab allowance. Clear removed its rule.");
 
+  await setMode("standard");
+  for (const cached of [false, true]) {
+    const previous = (await state()).pageId;
+    await page.goto(url + "?fixture-private=" + Number(cached));
+    await until(async () => (await state()).pageId !== previous, "new fixture timeline");
+    const type = cached ? "xmlhttprequest" : "image";
+    const outcome = cached ? "cached" : "completed";
+    await expectHits(cached ? 0 : 2, async () => {
+      if (!cached) {
+        assert.deepEqual(await page.evaluate(() => document.querySelector("#redirect").onclick()), [true]);
+      } else {
+        // Reusing a decoded image can skip webRequest entirely. A fetch of the
+        // identical URL exercises the HTTP cache and reports both cached hops.
+        const target = host("127.0.0.1") + "jump?fixture-private-query=1";
+        assert.equal(await page.evaluate(async url => (await fetch(url, { mode: "no-cors" })).type, target), "opaque");
+      }
+    }, "redirect and target arrivals");
+    await until(async () => (await state()).events.some(e => e.type === type && e.outcome === outcome),
+      "redirect target " + outcome);
+    const receipt = await change("receipt");
+    const path = join(temporary, "redirect.json");
+    await writeFile(path, JSON.stringify(receipt));
+    execFileSync(process.execPath, ["tools/verify.mjs", path], { stdio: "pipe" });
+    const { snapshot } = receipt;
+    checkIdentification(snapshot);
+    const steps = snapshot.events.filter(e => e.host === "127.0.0.1" && e.type === type);
+    assert.deepEqual(steps.map(e => [e.hop, e.status, e.outcome]), [[1, 307, "redirected"], [2, 200, outcome]]);
+    assert.equal(steps[0].chain, steps[1].chain);
+    assert.notEqual(steps[0].chain, snapshot.events.find(e => e.type === "main_frame").chain);
+    for (const step of steps) assert.equal(step.fromCache, cached);
+    if (!cached) {
+      await checkInspector(popup);
+    } else {
+      await popup.click("#export");
+      const [print] = await Promise.all([ctx.waitForEvent("page"), popup.click("#print")]);
+      await print.locator("#chains").waitFor();
+      assert.match(await print.innerText("#chains"), /127\.0\.0\.1/);
+      const table = await print.innerText("tbody");
+      assert.match(table, /307/);
+      assert.match(table, /cached/i);
+      assert.doesNotMatch(table, /fixture-private|target\.png/);
+      await print.close();
+      await popup.click("#back");
+    }
+  }
+  console.log("Inspector and signed 307 → 200 chains verified with two cold and zero warm server hits.");
+
   // A separate site and a DNS-style destination allow testing both exact
   // hostname matching and the documented subdomain scope on the top frame.
-  await setMode("standard");
   await page.goto(host("shop.test"));
   const media = (expected, name = "media.test") => expectHits(expected,
     () => page.evaluate(host => window.imageRequest(host), name), name);

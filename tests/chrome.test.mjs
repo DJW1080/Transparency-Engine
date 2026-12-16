@@ -3,6 +3,7 @@ import test from "node:test";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import "../extension/policy.js";
+import "../extension/identify.js";
 import "../chrome/engine.js";
 import "../chrome/rules.js";
 

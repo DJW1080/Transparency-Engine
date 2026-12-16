@@ -1,0 +1,30 @@
+/* Preserve the readable name, the actual host and the browser-specific status. */
+.event { height: 69px; align-items: center; padding-block: 0 }
+.event-title { font-size: 15px; line-height: 20px; letter-spacing: -.2px }
+.event-area { font-size: 12px; font-weight: 550; color: var(--muted); letter-spacing: 0 }
+.event-host { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #435875; font: 12.5px/17px "Cascadia Mono", ui-monospace, "Liberation Mono", monospace }
+.event-subtitle { font-size: 12.5px; line-height: 18px; white-space: nowrap }
+#home footer { display: grid; grid-template-columns: 1fr 1.4fr .84fr; padding: 11px 0 10px; gap: 7px }
+#home footer button { font-size: 14px; padding: 9px 6px; gap: 6px; white-space: nowrap }
+#home footer svg { width: 17px; height: 17px }
+#inspect[aria-busy] { cursor: wait; opacity: .7 }
+#inspectInfo { grid-column: 1 / -1; text-align: center; font-size: 12px; line-height: 17px; color: var(--muted) }
+#sub { scroll-padding-block: 40px 70px }
+#sub #back { position: sticky; top: 0; z-index: 1; width: 100%; justify-content: flex-start; background: white; border-radius: 0; box-shadow: 0 4px 4px -5px #8da1b8 }
+#sub #back:hover { color: #00469e; text-decoration: underline }
+#content .actions:has(#inspectExport), #content .decision, #content:has(.insight-header) .actions { box-shadow: 0 -7px 8px -2px white }
+#content:has(.insight-header) { gap: 10px }
+.insight-header { display: grid; gap: 3px; margin-top: -6px; grid-template-columns: minmax(0,1fr); overflow-wrap: anywhere }
+.insight-host { color: #435875; font: 13px/1.4 "Cascadia Mono", ui-monospace, "Liberation Mono", monospace }
+.insight-basis { font-size: 13px; font-weight: 650; color: var(--blue) }
+.insight-facts { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; padding: 8px 10px; border-radius: 6px; background: var(--ice); font-size: 13px; color: #193f68; font-weight: 600; overflow-wrap: anywhere }
+#content p.insight-note { font-size: 13.5px; color: var(--ink); margin: 0 }
+#content p.insight-limit { color: var(--muted); font-size: 13px; margin-top: 0 }
+#content .insight-possible p.insight-limit { margin-top: 5px }
+.insight-possible h3 { font-size: 14px }
+#content dl.insight-details { padding-block: 10px; font-size: 13px; gap: 5px 10px; grid-template-columns: 91px minmax(0,1fr) }
+#content .actions:has(#inspectExport) button { font-size: 13px; padding-inline: 10px }
+@media (max-width: 380px) {
+  #home footer button { padding-inline: 4px; font-size: 13px }
+  #home footer svg { display: none }
+}

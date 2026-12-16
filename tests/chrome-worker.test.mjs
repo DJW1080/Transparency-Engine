@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import "../extension/policy.js";
+import "../extension/identify.js";
 import "../chrome/rules.js";
 import "../chrome/engine.js";
 
@@ -58,7 +59,7 @@ function createWorker(options = {}) {
     permissions: { contains: async () => !options.denied, onRemoved: event(), onAdded: event() }
   };
   const context = vm.createContext({
-    chrome, setTimeout, clearTimeout, crypto, importScripts() {}, Policy, ChromeRules, ChromeEngine,
+    chrome, setTimeout, clearTimeout, crypto, importScripts() {}, Policy, RequestInspector, ChromeRules, ChromeEngine,
     Receipts: { create: snapshot => ({ snapshot }) }
   });
   vm.runInContext(source, context);

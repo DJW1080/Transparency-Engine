@@ -5,7 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Transparency Engine · Activity receipt</title>
   <link rel="stylesheet" href="receipt.css">
+  <script defer src="policy.js"></script>
+  <script defer src="identify.js"></script>
   <script defer src="receipts.js"></script>
+  <script defer src="receipt-insights.js"></script>
   <script defer src="receipt-view.js"></script>
 </head>
 <body>
@@ -16,16 +19,38 @@
   </header>
   <p role="status" id="status">Checking the signed snapshot…</p>
   <main hidden>
+    <p class="label">Page activity receipt</p>
     <h1></h1>
     <p id="meta"></p>
+    <p id="counts"></p>
     <p id="scope"></p>
-    <table>
-      <thead><tr><th>Time (UTC)</th><th>Destination / frame</th><th>Decision / signal</th><th>Outcome</th></tr></thead>
-      <tbody></tbody>
-    </table>
-    <section>
+    <p id="gaps" hidden></p>
+
+    <section id="services" hidden>
+      <h2>What these services may do</h2>
+      <p>Service numbers link these local estimates to the activity below. A request entry cannot establish which data reached a service or what it kept.</p>
+      <div id="profiles"></div>
+    </section>
+
+    <section id="chains" hidden>
+      <h2>Observed redirects</h2>
+      <p>Each step has a separate row below. A cached step can occur without a new transfer.</p>
+      <div id="paths"></div>
+    </section>
+
+    <section id="activity">
+      <h2>Recorded activity</h2>
+      <p>A policy decision and the browser outcome are separate observations. A requesting context can identify a host without identifying the script.</p>
+      <p id="signals" hidden>Pages can imitate or hide canvas reads. A read cannot establish fingerprinting or an upload.</p>
+      <table aria-label="Activity in recorded order">
+        <thead><tr><th>Time (UTC)</th><th>Host and context</th><th>Decision / signal</th><th>Outcome</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+
+    <section id="references">
       <h2>Receipt references</h2>
-      <p>The original JSON contains the signature. Keep it and these references separately. This printout summarises the recorded activity. It cannot establish full coverage or what a server received.</p>
+      <p>Verify the original signed JSON against a separate copy of these values. The signature covers the exported snapshot. It cannot establish complete capture or verify this printout.</p>
       <strong>Signing key fingerprint</strong><code id="fingerprint"></code>
       <strong>Snapshot checkpoint</strong><code id="checkpoint"></code>
     </section>

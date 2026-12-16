@@ -5,7 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Transparency Engine</title>
   <link rel="stylesheet" href="popup.css">
+  <link rel="stylesheet" href="popup-insights.css">
   <script defer src="policy.js"></script>
+  <script defer src="identify.js"></script>
+  <script defer src="popup-insights.js"></script>
   <script defer src="receipts.js"></script>
   <script defer src="popup.js"></script>
 </head>
@@ -14,6 +17,7 @@
     <symbol id="gear" viewBox="0 0 24 24"><path d="m10 2-.6 2.4-2.1.9L5 4.1 2.6 8.2l1.8 1.7v4.2l-1.8 1.7L5 20l2.3-1.2 2.1.8.6 2.4h4l.6-2.4 2.1-.8L19 20l2.4-4.2-1.8-1.7V9.9l1.8-1.7L19 4.1l-2.3 1.2-2.1-.9L14 2Z"/><circle cx="12" cy="12" r="3.5"/></symbol>
     <symbol id="down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
     <symbol id="right" viewBox="0 0 24 24"><path d="m8 5 7 7-7 7"/></symbol>
+    <symbol id="lens" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
     <symbol id="download" viewBox="0 0 24 24"><path d="M12 2v13m-5-5 5 5 5-5M3 15v6h18v-6"/></symbol>
     <symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15m-9 0v10m4-10v10"/></symbol>
     <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
@@ -56,8 +60,10 @@
     <section id="activity" class="panel" aria-label="Latest events"></section>
     <section id="rules" class="panel" aria-label="Recent rule matches across this tab" hidden></section>
     <footer>
-      <button class="primary" id="export" disabled><svg><use href="#download"/></svg>Export receipt</button>
+      <button class="primary" id="inspect" aria-describedby="inspectInfo" disabled><svg><use href="#lens"/></svg>Inspect</button>
+      <button id="export" disabled><svg><use href="#download"/></svg>Export receipt</button>
       <button id="clear" disabled><svg><use href="#trash"/></svg>Clear</button>
+      <p id="inspectInfo" role="status">Inspect opens a signed snapshot locally in a new tab.</p>
     </footer>
   </main>
   <main id="sub" hidden>
@@ -68,7 +74,7 @@
     <button class="event">
       <time></time>
       <span class="mark"><svg><use/></svg></span>
-      <span class="info"><strong class="event-title"></strong><span class="event-subtitle"></span></span>
+      <span class="info"><strong class="event-title"></strong><span class="event-host"></span><span class="event-subtitle"></span></span>
       <svg class="chevron"><use href="#right"/></svg>
     </button>
   </template>

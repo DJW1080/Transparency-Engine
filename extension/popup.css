@@ -44,11 +44,11 @@ select option { color: var(--ink); background: var(--paper) }
 .tabs { margin-top: 17px; gap: 20px; border-bottom: 1px solid var(--line) }
 .tabs button { padding: 10px 8px 11px; font-size: 16px; border-radius: 0; border: 0; border-bottom: 3px solid transparent }
 .tabs button[aria-pressed=true] { color: var(--blue); border-color: var(--blue); font-weight: 700 }
-.panel { min-height: 135px; max-height: 300px; padding: 14px 0 23px; overflow-y: auto; scrollbar-width: thin }
-.event { --mark: var(--blue); width: 100%; color: var(--ink); display: grid; grid-template-columns: 66px 20px minmax(0,1fr) 16px; padding: 9px 0; gap: 14px; border: none; text-align: left; font-weight: 400; min-height: 59px; align-items: start }
+.panel { min-height: 110px; max-height: 300px; padding: 7px 0 10px; overflow-y: auto; scrollbar-width: thin }
+.event { --mark: var(--blue); width: 100%; color: var(--ink); display: grid; grid-template-columns: 66px 20px minmax(0,1fr) 16px; padding: 9px 0; gap: 10px; border: none; text-align: left; font-weight: 400 }
 .event time { font: 13.4px/22px ui-monospace, "Cascadia Mono", "Liberation Mono", monospace; letter-spacing: -.25px; color: var(--muted); font-variant-numeric: tabular-nums }
 .mark { display: grid; justify-items: center; align-items: center; height: 22px; position: relative }
-.mark::before { content: ""; position: absolute; width: 2px; height: 59px; top: 11px; background: #d4dee9 }
+.mark::before { content: ""; position: absolute; width: 2px; height: 69px; top: 11px; background: #d4dee9 }
 .event:last-child .mark::before { display: none }
 .mark::after { content: ""; position: relative; border-radius: 100%; background: var(--mark); width: 12px; height: 12px }
 .signal { --mark: var(--purple) }

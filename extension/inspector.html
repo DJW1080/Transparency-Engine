@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="x-dns-prefetch-control" content="off">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Request inspector · Transparency Engine</title>
+  <link rel="stylesheet" href="inspector.css">
+</head>
+<body>
+  <header>
+    <div class="wrap line">
+      <div class="brand">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M12 1.6 21 5v6.6c0 5-4.1 8.6-9 10.8-4.9-2.2-9-5.8-9-10.8V5Z"/>
+          <path d="m7.6 11.6 3.1 3.1 5.9-6"/>
+        </svg>
+        Transparency Engine <span>Request inspector</span>
+      </div>
+      <button type="button" id="open">Open signed JSON</button>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+    </div>
+  </header>
+  <main class="wrap">
+    <p id="notice" role="alert" hidden></p>
+    <section id="empty">
+      <span class="label">Receipt analysis</span>
+      <h1>Which destinations did the browser record?</h1>
+      <p>Open a signed JSON receipt from the Firefox or Chrome pilot to group requests by destination, check the signature and explore likely uses.</p>
+      <p>Analysis runs on your device. Only opening a reference link visits an external site.</p>
+    </section>
+    <div id="report" hidden>
+      <section aria-labelledby="site">
+        <div class="line"><span id="meta" class="label"></span><span id="origin"></span></div>
+        <h1 id="site"></h1>
+        <p id="story"></p>
+        <p id="gaps" hidden></p>
+        <div id="bar" aria-hidden="true"></div>
+        <div id="outcomes" aria-label="Filter by browser outcome"></div>
+        <details id="limits">
+          <summary>How to interpret these entries</summary>
+          <p id="coverage"></p>
+          <p>A redirect can be another step in the same request. Linked steps share a page-local number. Only observed hosts appear. Older receipts lack these links, initiating hosts and redirect cache flags. A cached response can avoid a new transfer. “Completed” can include HTTP errors. “Allow” records a policy choice. A cancellation cannot establish contact. A Chrome failure alone cannot identify the cause.</p>
+          <p>An image request can act as a measurement pixel. “Image” describes what the browser asked for. It says nothing about uploading a photo. HTTP 204 means there was no response body. A beacon sends a background POST. Chrome’s “ping” can also describe a link click notification. Fetch and XMLHttpRequest both appear as “xmlhttprequest”.</p>
+          <p>These entries cannot identify the calling script, data sent, consent or server use. Two rows with the same time are insufficient to establish a connection between them. An endpoint match means the host, request type and path matched a reviewed pattern. A known host can have other uses. A document host gives context when the initiating origin is unavailable. Select a host to check its evidence.</p>
+          <p id="trust"></p>
+          <p><a href="https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest" target="_blank" rel="noopener noreferrer">Firefox request events ↗</a> · <a href="https://developer.chrome.com/docs/extensions/reference/api/webRequest" target="_blank" rel="noopener noreferrer">Chrome request events ↗</a> · <a href="https://developer.mozilla.org/en-US/docs/Web/API/Navigator/sendBeacon" target="_blank" rel="noopener noreferrer">Beacon API ↗</a></p>
+        </details>
+      </section>
+      <section id="explorer" aria-labelledby="heading">
+        <div class="line">
+          <h2 id="heading">Destinations</h2>
+          <div class="controls">
+            <input type="search" id="search" aria-label="Find a host or service" placeholder="Host or service">
+            <select id="filter" aria-label="Filter entries">
+              <option value="all">All entries</option>
+              <option value="matches">Endpoint matches</option>
+              <option value="chains">Redirect chains</option>
+              <option value="posted">Completed POSTs</option>
+              <option value="beacon">Beacons / pings</option>
+              <option value="image">Images</option>
+              <option value="script">Scripts</option>
+              <option value="unlisted">Outside the seven rules</option>
+              <option value="unknown">Unresolved uses</option>
+            </select>
+          </div>
+        </div>
+        <div class="line results">
+          <span id="matches" role="status"></span>
+          <button type="button" id="reset" hidden>Clear filters</button>
+        </div>
+        <div id="groups"></div>
+      </section>
+    </div>
+    <footer>Analysis stays on this device. References open external websites. Service labels are interpretations and do not change your protection settings.</footer>
+  </main>
+  <script src="receipts.js"></script>
+  <script src="policy.js"></script>
+  <script src="identify.js"></script>
+  <script src="inspector.js"></script>
+</body>
+</html>

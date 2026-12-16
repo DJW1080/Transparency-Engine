@@ -29,22 +29,24 @@
     if (!host) return false;
     return append(p, {
       kind: "request", source: "webRequest", host, type: details.type, mode,
+      ...RequestInspector.capture(p, details, host, "Chrome"),
       method: methods.has(details.method) ? details.method : "OTHER",
       _request: details.requestId, outcome: "unconfirmed"
     });
   }
   function finish(p, details, result) {
-    const event = p.events.findLast(item => item.kind === "request" && item._request === details.requestId);
+    const event = p.events.findLast(item => item.kind === "request" && item.outcome === "unconfirmed" &&
+      item._request === details.requestId);
     if (!event || event.host !== Policy.host(details.url)) return false;
-    delete event._request;
-    if (Number.isInteger(details.statusCode) && details.statusCode > 0) event.status = details.statusCode;
     event.outcome = result === "complete" ? (details.fromCache ? "cached" : "completed") :
       result === "redirect" ? "redirected" : "failed";
+    RequestInspector.finish(event, details, result);
     return true;
   }
   function snapshot(p, mode) {
     return {
       site: p.site, mode, partial: p.partial, instrumented: p.instrumented, dropped: p.dropped,
+      identificationVersion: RequestInspector.version,
       events: p.events.map(({ _request, ...event }) => event)
     };
   }

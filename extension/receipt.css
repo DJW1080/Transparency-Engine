@@ -1,28 +1,74 @@
-:root { font: 15px/1.5 system-ui, sans-serif; color: #091932; background: white }
-body { margin: 0 auto; max-width: 860px; padding: 24px; overflow-wrap: anywhere }
-header { display: flex; align-items: center; gap: 10px; font-weight: bold; border-bottom: 1px solid #cddce9; padding-bottom: 18px }
-button { margin-left: auto; border: none; border-radius: 7px; background: #005bce; color: white; padding: 10px 16px; font: inherit; cursor: pointer }
+:root { font: 15px/1.48 "Segoe UI", system-ui, sans-serif; color: #10253d; background: white;
+  --line: #ccdbe9; --muted: #425b74; --blue: #075bbd; --soft: #edf5fd }
+* { box-sizing: border-box }
+body { max-width: 980px; margin: auto; padding: 24px 32px 40px; overflow-wrap: anywhere }
+header { display: flex; align-items: center; gap: 10px; font-size: 1.1rem; font-weight: 700;
+  border-bottom: 1px solid var(--line); padding-bottom: 16px; margin-bottom: 26px }
+button { margin-left: auto; border: none; border-radius: 7px; background: var(--blue);
+  color: white; padding: 10px 16px; font: inherit; font-size: .9rem; font-weight: 600; cursor: pointer }
 button:hover { background: #00469e }
-h1 { font-size: 2.1rem; margin-block: 24px 3px; letter-spacing: -.04em }
-p { color: #47566c; margin: 0 0 10px }
-table { font-size: .95rem; border-collapse: collapse; table-layout: fixed; width: 100%; margin-block: 24px }
-th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #d6dfe9; vertical-align: top }
-th { color: #005bce; background: #eaf3fc }
+button:focus-visible { outline: 3px solid #197ce8; outline-offset: 3px }
+h1, h2, h3 { margin: 0; letter-spacing: -.025em; line-height: 1.22; break-after: avoid }
+h1 { font-size: 2.15rem; margin-block: .1em .25em }
+h2 { font-size: 1.35rem; margin-bottom: .28em }
+p { margin: .28em 0; color: var(--muted) }
+.label { color: var(--blue); font-weight: 700; margin: 0 }
+#meta, #scope, #gaps, section > p, #references { font-size: .92rem }
+#counts { color: #13375a; margin: 16px 0 8px; font-weight: 700; font-variant-numeric: tabular-nums }
+#gaps { border-left: 3px solid #9f510e; padding-left: 10px; color: #804309; font-weight: 550 }
+section { margin-top: 28px }
+section > p { break-after: avoid }
+article, #paths p { break-inside: avoid; padding: 14px 0; border-top: 1px solid var(--line) }
+#profiles, #paths, table { margin-top: 12px; border-bottom: 1px solid var(--line) }
+h3 { display: flex; align-items: baseline; gap: .6em; flex-wrap: wrap; font-size: 1.08rem }
+.ref { color: var(--blue); font-size: .87em; letter-spacing: 0 }
+.area, .frequency { font-size: .85em; letter-spacing: 0; font-weight: 600 }
+.area { color: #006856 }
+.frequency { margin-left: auto; font-variant-numeric: tabular-nums }
+article p, #paths p { font-size: .94rem; color: #233f5c }
+article p:last-child, #paths p { margin-block: 0 }
+.hosts, .basis { color: var(--muted); font-size: .87rem }
+.hosts span { display: inline-block; max-width: 100%; margin-inline-end: 1.1em }
+.hosts { font-family: ui-monospace, monospace; font-weight: 400; letter-spacing: 0 }
+table { font-size: .94rem; width: 100%; table-layout: fixed; border-collapse: collapse;
+  text-align: left; font-variant-numeric: tabular-nums }
+thead { display: table-header-group }
+tr { break-inside: avoid }
+td, th { padding: 9px 8px; border-top: 1px solid var(--line); vertical-align: top }
+th { font-weight: 650; color: var(--blue); background: var(--soft) }
 th:first-child { width: 16% }
-th:nth-child(2) { width: 31% }
-small, code { display: block; color: #47566c }
-code { font-size: .9rem; margin-bottom: 12px }
-section { font-size: .92rem }
-h2 { font-size: 1.2rem; margin-bottom: 4px }
-section, tr { break-inside: avoid }
-@media (max-width: 550px) {
-  body { padding: 12px }
-  table { font-size: .8rem }
+th:nth-child(2) { width: 37% }
+th:nth-child(3) { width: 23% }
+small, code { display: block; color: var(--muted) }
+small { font-size: .9em; margin-top: .08em }
+#references { break-inside: avoid }
+#references strong { display: block; margin-top: .7em }
+code { font: .91rem/1.5 ui-monospace, monospace; user-select: all }
+@media screen and (max-width: 640px) {
+  body { padding: 15px }
+  header { font-size: .94rem }
+  button { padding: 9px 10px }
+  h1 { font-size: 1.8rem }
+  table { font-size: .84rem }
   td, th { padding-inline: 3px }
+  th:first-child { width: 21% }
+  th:nth-child(2) { width: 32% }
+  .frequency { margin-left: 0 }
 }
 @media print {
-  @page { margin: 17mm }
+  @page { margin: 12mm 14mm }
+  :root { font-size: 9.6pt; line-height: 1.3; --line: #b6c5d3; --muted: #273d53 }
   body { max-width: none; padding: 0 }
   button { display: none }
-  :root { font-size: 10pt }
+  header { margin-bottom: 12px; padding-bottom: 8px }
+  h1 { font-size: 1.85rem }
+  h2 { font-size: 1.23rem }
+  #counts, #profiles, #paths, table { margin-top: 7px }
+  section { margin-top: 13px }
+  article, #paths p { padding: 7px 0 }
+  article p { margin-block: .22em }
+  td, th { padding: 5px }
+  th { border-bottom: 1px solid var(--line) }
+  #references strong { display: inline-block; margin: 0; width: 12em }
+  code { display: inline-block; font-size: 8.6pt }
 }

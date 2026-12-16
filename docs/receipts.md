@@ -1,5 +1,58 @@
 # Checking a saved receipt
 
+## Investigate the destinations
+
+In either 0.3.0 extension, open the shield and select **Inspect** to view the current page as a signed snapshot. For a saved file use Settings, or open [the request inspector](../extension/inspector.html) in a browser from a local copy of this repository. Choose **Open signed JSON** and select an original Firefox or Chrome receipt. The inspector checks the signature against the included key before displaying the file. Use the verifier below for comparison with separately saved references. The inspector cannot verify a printout or import a PDF.
+
+Select a browser outcome, filter for completed POSTs or search by provider. Expand a destination to see the original row numbers, request types, any recorded decisions, status codes and the evidence behind the label. Signal entries stay separate. Opening a reference link visits an external site. Analysis itself runs locally without uploading the receipt.
+
+The [service descriptions](../extension/identify.js) match exact hostnames, with a fallback to the [seven-domain directory](trackers.md). They describe possible uses of a service. A provider can use one host for many features, and even a first-party host can receive measurements. The wider descriptions have no effect on blocking. An unlisted host has no assurance of safety.
+
+## What the entries establish
+
+An entry represents one observed step. In a local Firefox 162 test with the 0.1.0 pilot, an image redirected through HTTP 307 to a cacheable PNG. Counts below exclude the page itself.
+
+| Test | Image entries in the signed receipt | Image requests reaching the test server |
+| --- | --- | --- |
+| First display | 307 redirected, 200 completed | 2 |
+| Same image again on the same page | No additional entries | 0 |
+| Same image on a fresh page | 307 redirected, 200 cached | 0 |
+| Fresh redirect URL to the cached image | 307 redirected, 200 cached | 1 |
+
+The last two cases produced identical outcomes. Version 0.3.0 keeps the redirect cache flag supplied by [Firefox](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onBeforeRedirect) or [Chrome](https://developer.chrome.com/docs/extensions/reference/api/webRequest#event-onBeforeRedirect). A missing flag means the browser’s cache status is unknown. Completion can include an HTTP error. A cancellation alone cannot establish whether any data reached a service.
+
+## Stage 3 evidence
+
+Firefox and Chrome 0.3.0 keep the existing signed v1 format. A new snapshot has `identificationVersion: 1`. The signature covers the evidence fields. The inspector and printable summary add plain-language explanations using the installed directory. A file from the earlier pilots still verifies, but its missing fields cannot be recovered.
+
+| Recorded evidence | Meaning and limits |
+| --- | --- |
+| `initiator`, `initiatorSource` | A hostname from [Chrome initiator](https://developer.chrome.com/docs/extensions/reference/api/webRequest#event-onBeforeRequest) or [Firefox originUrl](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onBeforeRequest). Firefox can fall back to the containing document, labelled **Document**. These fields are optional. Top-level requests omit them to avoid recording the site just left. A host cannot identify the exact script or person. |
+| `chain`, `hop` | A number local to the page and a step starting at 1. Each request starts a chain. A following step joins only when its browser request ID matches an observed redirect in that page. A top-level redirect carries forward only earlier steps of the same navigation. A missing step stays unknown. No links are inferred from timing. |
+| `fromCache` | The browser’s cache flag on a completion or redirect when available. The inspector reports a cached redirect as part of the redirect count. It counts a cached completion separately. |
+| `endpoint` | A fixed local code for a recognised request pattern. The browser gives the extension a URL. It checks the hostname, HTTPS port, path, method and request type in memory and omits the URL from storage. This can establish a match to a documented pattern without revealing identifiers from the path or query. |
+
+The extensions use browser request IDs temporarily in session memory for pending requests and redirects. Snapshots omit them. The inspector uses a one-use session copy and verifies the signed JSON before rendering. Inspection creates a local signing key on first use. Previously opened tabs and downloaded receipts can outlive a cleared timeline.
+
+### Endpoint rules in version 1
+
+A **Known host** entry carries less evidence than an **Endpoint match**. For example, an unrelated script from Reddit’s static host receives a general host description. Only the reviewed pixel script path gets the pixel code. **Request type only** explains what the browser asked for when there is no provider match. Possible data examples describe what such requests can carry. The extensions do not read request bodies, cookie values or headers.
+
+| Code | Documented use |
+| --- | --- |
+| `ga4-collect` | [Google Analytics event collection](https://developers.google.com/analytics/devguides/collection/ga4/troubleshoot) |
+| `gtm-loader` | [Google Tag Manager container](https://developers.google.com/tag-platform/security/guides/csp) |
+| `google-tag` | [Google tag library](https://developers.google.com/tag-platform/tag-manager/gateway/setup-guide?setup=manual) |
+| `reddit-pixel` | [Reddit Pixel library](https://business.reddithelp.com/articles/Knowledge/manual-conversion-events-with-the-reddit-pixel) |
+| `liveramp-pixel` | [LiveRamp identity pixel format](https://docs.liveramp.com/identity/en/implementing-liveramp-s-real-time-identity-service-tag.html) |
+| `recaptcha` | [Google reCAPTCHA library](https://developers.google.com/recaptcha/docs/faq) |
+| `google-signin` | [Sign in with Google library](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid) |
+| `apple-signin` | [Sign in with Apple library](https://developer.apple.com/documentation/signinwithapple/configuring-your-webpage-for-sign-in-with-apple) |
+
+These rules cover a small set of public endpoints. They can miss customised routes, other providers and server-side activity. A library request does not establish that code executed, and an identity pixel cannot confirm that a person was identified. Changes to the recognition directory do not add any blocking rules.
+
+## Verify the signature and saved references
+
 Use a trusted copy of this project and Node.js 22 or newer. The verifier runs offline. It needs only the JSON file and the project’s `tools/verify.mjs` and `extension/receipts.js` files.
 
 ```sh
@@ -13,7 +66,7 @@ Replace each `SAVED_HEX` with the corresponding 64-character lowercase value sav
 - The **fingerprint** identifies the public key. Comparing it with a trusted copy detects a substitute signing key. Receipts from the same key can be linked. Reinstalling the extension or clearing its key store can change this value.
 - The **checkpoint** commits to this particular snapshot, including event order and metadata. A separately saved copy can distinguish two valid receipts signed by the same key.
 
-The extension signs at export. A valid signature cannot establish what happened before export, what the browser missed, whether the device clock was correct or which person controlled the device. Page-reported signals can be wrong. Treat the receipt as sensitive. It can include sites, destinations and times. The JSON is readable by anyone with the file.
+The extension signs when you choose Inspect or Export receipt. A valid signature cannot establish what happened before export, what the browser missed, whether the device clock was correct or which person controlled the device. Page-reported signals can be wrong. Treat the receipt as sensitive. It can include sites, destinations and times. The JSON is readable by anyone with the file.
 
 ## Format v1
 

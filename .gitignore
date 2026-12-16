@@ -13,4 +13,5 @@ web-ext-artifacts/
 
 # Exported activity receipts and local test output
 transparency-*.json
+/output/inspections/
 /screenshots/

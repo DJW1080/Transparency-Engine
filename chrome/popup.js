@@ -11,9 +11,7 @@
     redirected: "Redirected", unconfirmed: "Unconfirmed"
   };
   const marks = { completed: "check", cached: "check", failed: "alert", redirected: "arrow", canvas: "pulse" };
-  const resource = type => ({
-    main_frame: "page", sub_frame: "frame", xmlhttprequest: "fetch or XHR", stylesheet: "style sheet"
-  })[type] || type.replaceAll("_", " ");
+  const resource = PopupInsights.resource;
   const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const content = $("content");
   let tabId, state, lastFocus, pending, updating = false, sequence = 0;
@@ -109,7 +107,6 @@
     const row = $("event").content.firstElementChild.cloneNode(true);
     const signal = event.kind === "canvas";
     const outcome = signal ? "canvas" : event.outcome;
-    const title = signal ? "Canvas read" + (event.count > 1 ? " × " + event.count : "") : event.host;
     const subtitle = signal ? "Page signal · Purpose unknown" :
       (names[outcome] || "Unconfirmed") + " · " + event.method + " " + resource(event.type);
     row.dataset.host = event.host;
@@ -117,9 +114,7 @@
     row.dataset.outcome = outcome;
     row.querySelector("time").textContent = clock.format(new Date(event.time));
     row.querySelector(".mark use").setAttribute("href", "#" + (marks[outcome] || "wait"));
-    row.querySelector(".event-title").textContent = title;
-    row.querySelector(".event-subtitle").textContent = subtitle;
-    row.title = title + " · " + subtitle;
+    PopupInsights.row(row, event, subtitle);
     row.onclick = () => detail(event);
     return row;
   }
@@ -147,21 +142,7 @@
       paragraph(content, "Limits", "Scripts can imitate or suppress this signal. No pixels were recorded. This cannot establish that an image was sent.");
       return;
     }
-    show(event.host);
-    const service = Policy.classify(event.host);
-    table(content, [
-      ["Site", state.site], ["Observed", at], ["Request", event.method + " · " + resource(event.type)],
-      ["Outcome", (names[event.outcome] || "Unconfirmed") + (event.status ? " · HTTP " + event.status : "")],
-      ["Mode at time", event.mode === "strict" ? "Strict" : "Standard"],
-      ["Service", service ? service.owner + " · " + service.category + " (local list)" : "Unknown"]
-    ]);
-    const explanation = {
-      failed: "Chrome reported a failure. A rule, another extension or a network problem could be responsible. The cause is unknown.",
-      unconfirmed: "We have no confirmed outcome. This request may still be in progress.",
-      cached: "Chrome reported a cached response. This alone cannot establish whether the destination received a new request.",
-      redirected: "Chrome reported a redirect. Each later request has its own outcome."
-    };
-    paragraph(content, "What this means", explanation[event.outcome] || "Chrome completed this request. This cannot establish what a server received or kept.");
+    PopupInsights.detail(event, state, show);
     if (event.canAllow && event.method === "GET" && event.type !== "main_frame") {
       actions(button("allow", "Allow in this tab", () => confirmAllow(event), true));
     }
@@ -239,7 +220,7 @@
     const list = $("activity");
     const focus = document.activeElement?.dataset.id;
     const top = list.scrollTop, height = list.scrollHeight;
-    list.replaceChildren(...events.slice().reverse().map(activity));
+    PopupInsights.timeline(list, state, activity);
     if (!events.length) {
       paragraph(list, site ? "No activity recorded yet" : "Open a website in Chrome", site
         ? "Interact with this page or reload it to see new requests."
@@ -247,7 +228,7 @@
     }
     if (top > 0) list.scrollTop = top + list.scrollHeight - height;
     if (focus) list.querySelector('[data-id="' + focus + '"]')?.focus({ preventScroll: true });
-    $("export").disabled = !events.length;
+    $("inspect").disabled = $("export").disabled = !events.length;
     $("clear").disabled = !site || (!events.length && !grant);
     $("matches").disabled = !site;
     if (!site) switchView(false);
@@ -275,6 +256,7 @@
     show("Settings and privacy");
     paragraph(content, "Protection on all sites", "Standard blocks covered third-party requests to seven listed domains and their subdomains. Strict blocks covered third-party HTTP and HTTPS resources. Top-level visits remain open. Changing modes removes every tab exception.");
     paragraph(content, "Private by default", "Activity stays in memory for this page, up to 200 entries in each of 48 tabs. The extension sends no history to Technification. The signing key stays on this device.");
+    paragraph(content, "What gets recorded", PopupInsights.privacy);
     paragraph(content, "Coverage", "Permissions, caching and other extensions can affect what appears. Pages can imitate or suppress signals. The timeline excludes request contents.");
     paragraph(content, "Verify a receipt", "Choose a saved JSON file to check it locally. Compare the fingerprint or checkpoint with a separate copy.");
     const file = el("input");
@@ -293,6 +275,7 @@
         show("Valid receipt signature");
         paragraph(content, "", "This snapshot is internally consistent. Compare the values below with your own copy. The signature cannot establish who created it or what a server received.");
         references(record);
+        actions(button("inspectSaved", "Inspect saved receipt", () => RequestInspector.open(record), true));
       } catch {
         if (!file.isConnected) return;
         show("Verification failed");
@@ -332,7 +315,8 @@
     if (!waiting.isConnected) return;
     waiting.remove();
     const snap = record.snapshot;
-    paragraph(content, snap.site + " · " + snap.events.length + (snap.events.length === 1 ? " entry" : " entries"), "The file includes hostnames, times and outcomes. It excludes paths, cookies and request bodies. Anyone with the file can read it and link receipts signed by this key.");
+    paragraph(content, snap.site + " · " + snap.events.length + (snap.events.length === 1 ? " entry" : " entries"),
+      PopupInsights.privacy + " Anyone with this file can read it and link receipts signed by this key.");
     const gaps = [];
     if (snap.partial || !snap.fullHostAccess) gaps.push("Partial coverage.");
     if (!snap.instrumented) gaps.push("Page signals unavailable.");
@@ -343,7 +327,8 @@
     content.append(details);
     paragraph(content, "Keep these values separately", "The signature covers the snapshot at export. It cannot establish complete capture or what a server retained.");
     references(record);
-    actions(button("save", "Save JSON", () => download(record), true), button("print", "Print / PDF", () => print(record)));
+    actions(button("save", "Save JSON", () => download(record), true), button("print", "Print / PDF", () => print(record)),
+      button("inspectExport", "Inspect", () => RequestInspector.open(record)));
   }
 
   $("back").onclick = () => back().catch(fail);
@@ -357,6 +342,7 @@
   };
   $("access").onclick = () => chrome.permissions.request({ origins: ["http://*/*", "https://*/*"] }).then(refresh).catch(fail);
   $("revoke").onclick = () => change("revoke").catch(fail);
+  PopupInsights.bindInspect(command, fail);
   $("export").onclick = () => review().catch(fail);
   $("clear").onclick = () => {
     show("Clear this timeline?");

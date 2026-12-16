@@ -10,6 +10,7 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import subprocess
 import tempfile
@@ -88,7 +89,7 @@ class Driver:
         if not destination:
             return
         destination.mkdir(parents=True, exist_ok=True)
-        scope = {"full": True} if name == "receipt" else {"id": self.element("body")}
+        scope = {"full": True} if name in ("receipt", "inspector") else {"id": self.element("body")}
         png = self.call("WebDriver:TakeScreenshot", **scope)["value"]
         (destination / f"firefox-{name}.png").write_bytes(base64.b64decode(png))
 
@@ -150,6 +151,33 @@ def browser(directory, addon=EXTENSION):
                 process.wait(timeout=10)
 
 
+def check_identification(snapshot):
+    assert type(snapshot["identificationVersion"]) is int and snapshot["identificationVersion"] == 1
+    assert not re.search(r'fixture-private|/(?:jump|target\.png)|pixel\.png|data:image|https?://|'
+                         r'"(?:_request|requestId|url|originUrl|documentUrl|redirectUrl)"\s*:',
+                         json.dumps(snapshot), re.I)
+    for event in snapshot["events"]:
+        if event["kind"] != "request":
+            continue
+        for key in ("chain", "hop"):
+            assert type(event[key]) is int and event[key] >= 1, event
+        if event["host"] == "127.0.0.1":
+            assert event["initiator"] == "localhost", event
+            assert event["initiatorSource"] in ("originUrl", "documentUrl")
+
+
+def open_panel(ff, button, filename, ready):
+    popup = ff.call("WebDriver:GetWindowHandle")["value"]
+    known = set(ff.call("WebDriver:GetWindowHandles"))
+    ff.click(button)
+    new = wait_for(lambda: set(ff.call("WebDriver:GetWindowHandles")) - known, filename)
+    ff.switch(new.pop())
+    wait_for(lambda: ff.js("return document.querySelector(arguments[0])?.getClientRects().length", ready),
+             "visible report in " + filename)
+    assert ff.js("return location.origin + location.pathname") == ff.popup_url.replace("popup.html", filename)
+    return popup
+
+
 def check_receipt(ff, directory, screenshots):
     ff.click("#export")
     checkpoint = wait_for(lambda: ff.js("return document.querySelector('#checkpoint')?.textContent"),
@@ -163,22 +191,16 @@ def check_receipt(ff, directory, screenshots):
     assert MARKER not in text and "/pixel.png" not in text and "data:image" not in text
     receipt = json.loads(text)
     snapshot = receipt["snapshot"]
+    check_identification(snapshot)
     requests = [e for e in snapshot["events"] if e["host"] == "127.0.0.1"]
     assert [e["outcome"] for e in requests] == ["cancelled", "completed", "cancelled"]
     assert snapshot["site"] == "localhost"
 
-    popup = ff.call("WebDriver:GetWindowHandle")["value"]
-    known = set(ff.call("WebDriver:GetWindowHandles"))
-    ff.click("#print")
-    new = wait_for(lambda: set(ff.call("WebDriver:GetWindowHandles")) - known,
-                   "print preview tab")
-    ff.switch(new.pop())
-    wait_for(lambda: ff.js("return !!document.querySelector('main:not([hidden])')"),
-             "verified print preview")
-    assert ff.js("return location.pathname") == "/receipt.html"
+    popup = open_panel(ff, "#print", "receipt.html", "main:not([hidden])")
     assert ff.js("return document.querySelector('#checkpoint').textContent") == checkpoint
     assert ff.js("return document.querySelector('#fingerprint').textContent") == fingerprint
     assert ff.js("return document.querySelectorAll('tbody tr').length") == len(snapshot["events"])
+    assert ff.js("return document.querySelector('#services').innerText.includes('127.0.0.1')")
     table = ff.js("return document.querySelector('tbody').innerText")
     assert "Canvas read" in table and "one-time exception" in table and table.count("Cancelled") == 2
     assert MARKER not in table
@@ -205,12 +227,42 @@ def check_receipt(ff, directory, screenshots):
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
     check_in_settings("Valid receipt signature")
     ff.screenshot(screenshots, "verified")
+    popup = open_panel(ff, "#inspectSaved", "inspector.html", "#report #groups .card")
+    assert ff.js("return document.querySelectorAll('tbody tr').length") == sum(
+        e["kind"] == "request" for e in snapshot["events"])
+    assert not ff.js("""return browser.storage.session.get(null).then(
+        data => Object.keys(data).some(k => k.startsWith("inspect:")))""")
+    ff.call("WebDriver:CloseWindow")
+    ff.switch(popup)
     requests[0]["action"] = "allow"
     saved.write_text(json.dumps(receipt), "utf-8")
     invalid = subprocess.run(cmd, capture_output=True)
     assert invalid.returncode and b"checkpoint" in invalid.stderr.lower()
     check_in_settings("Verification failed")
     print("Signed download verified in Firefox and Node, modified event rejected, URL details omitted")
+
+
+def check_inspector(ff, screenshots):
+    popup = open_panel(ff, "#inspect", "inspector.html", "#report #groups .card")
+    assert ff.js("return document.querySelector('#site').textContent") == "localhost"
+    service, evidence = ff.js("""
+        const cards = [...document.querySelectorAll('#groups .card')]
+          .filter(el => el.querySelector('summary').innerText.includes('127.0.0.1'))
+        if (cards.length !== 1) return [null, []]
+        const card = cards[0]
+        if (!card.open) card.querySelector('summary').click()
+        return [card.querySelector('summary .name').innerText,
+                [...card.querySelectorAll('tbody tr')].map(row => row.innerText)]
+    """)
+    assert service == "Unidentified service", service
+    assert len(evidence) == 2, evidence
+    for index, status in enumerate(("307", "200")):
+        row = evidence[index]
+        assert "HTTP " + status in row and "localhost" in row and f"Step {index + 1}" in row, row
+    assert MARKER not in ff.js("return document.querySelector('#report').innerText")
+    ff.screenshot(screenshots, "inspector")
+    ff.call("WebDriver:CloseWindow")
+    ff.switch(popup)
 
 
 def exercise(ff, server, directory, rounds, screenshots):
@@ -230,11 +282,10 @@ def exercise(ff, server, directory, rounds, screenshots):
         return ff.js("return browser.runtime.sendMessage(arguments[0])",
                      dict(type=name, tabId=tab_id, site="localhost", **values))
 
-    def attempt(expected_hits, reason):
-        before = server.hits
+    def load_image(selector):
         ff.switch(page)
         result = ff.js("""
-            const button = document.querySelector('#request')
+            const button = document.querySelector(arguments[0])
             button.click()
             return new Promise(resolve => {
               const watch = new MutationObserver(() => {
@@ -245,8 +296,13 @@ def exercise(ff, server, directory, rounds, screenshots):
               })
               watch.observe(button, { attributes: true })
             })
-        """)
+        """, selector)
         ff.switch(popup)
+        return result
+
+    def attempt(expected_hits, reason):
+        before = server.hits
+        result = load_image("#request")
         assert server.hits - before == expected_hits, (before, server.hits, result)
         assert result.endswith("image received" if expected_hits else "image unavailable")
         # Firefox can deliver the terminal webRequest event after the
@@ -276,6 +332,7 @@ def exercise(ff, server, directory, rounds, screenshots):
     attempt(0, "strict")
     row = '#activity .event[data-host="127.0.0.1"]'
     ff.click(row + ".blocked")
+    assert ff.js("return document.querySelector('#content .insight-possible').innerText.length > 0")
     ff.screenshot(screenshots, "detail")
     ff.click("#once")
     wait_for(lambda: command()["grant"], "one-time permission")
@@ -303,8 +360,16 @@ def exercise(ff, server, directory, rounds, screenshots):
 
     # A site exception overrides Strict. Removing it restores Strict for
     # future requests. The previous one-time grant must remain consumed.
-    attempt(0, "strict")
-    ff.click(row + ".blocked")
+    # A live refresh must preserve the selected row while a new event arrives.
+    first_id = attempt(0, "strict")
+    selected = row + f'.blocked[data-id="{first_id}"]'
+    wait_for(lambda: ff.js("return !!document.querySelector(arguments[0])", selected), "settled first row")
+    selection = ff.element(selected)
+    next_id = attempt(0, "strict")
+    wait_for(lambda: ff.js("return !!document.querySelector(arguments[0])",
+                           row + f'.blocked[data-id="{next_id}"]'), "next blocked row")
+    assert ff.element(selected) == selection, "A timeline update discarded the selected request"
+    ff.call("WebDriver:ElementClick", id=selection)
     ff.click("#allow")
     wait_for(lambda: command()["rules"], "saved allowance")
     attempt(1, "site")
@@ -314,6 +379,48 @@ def exercise(ff, server, directory, rounds, screenshots):
     wait_for(lambda: not command()["rules"], "rule removal")
     attempt(0, "strict")
     print("Saved site rule applied and removed")
+
+    # A fresh document exposes the cached redirect even if Firefox would
+    # reuse a decoded image without any new webRequest events on the same page.
+    command("mode", mode="standard")
+    ff.navigate(f"{ff.popup_url}?tabId={tab_id}")
+    for cached in (False, True):
+        previous = command()["pageId"]
+        ff.switch(page)
+        ff.navigate(server.url + "?" + MARKER + "=" + str(int(cached)))
+        ff.switch(popup)
+        wait_for(lambda: command()["pageId"] != previous, "new fixture timeline")
+        before = server.hits
+        assert load_image("#redirect").endswith("image received")
+        assert server.hits - before == (0 if cached else 2)
+        outcome = "cached" if cached else "completed"
+        wait_for(lambda: any(e.get("type") == "image" and e["outcome"] == outcome
+                             for e in command()["events"]), "redirect target " + outcome)
+        receipt = command("receipt")
+        path = directory / "redirect.json"
+        path.write_text(json.dumps(receipt), "utf-8")
+        subprocess.run(["node", str(ROOT / "tools/verify.mjs"), str(path)],
+                       check=True, stdout=subprocess.DEVNULL)
+        snap = receipt["snapshot"]
+        check_identification(snap)
+        first, last = [e for e in snap["events"] if e.get("type") == "image"]
+        main = next(e for e in snap["events"] if e.get("type") == "main_frame")
+        assert first["chain"] == last["chain"] != main["chain"]
+        assert [first["hop"], last["hop"]] == [1, 2]
+        assert (first["outcome"], first["status"]) == ("redirected", 307)
+        assert (last["outcome"], last["status"]) == (outcome, 200)
+        assert first["fromCache"] is cached and last["fromCache"] is cached
+        if not cached:
+            check_inspector(ff, screenshots)
+        else:
+            ff.click("#export")
+            open_panel(ff, "#print", "receipt.html", "#chains")
+            assert "127.0.0.1" in ff.js("return document.querySelector('#chains').innerText")
+            table = ff.js("return document.querySelector('tbody').innerText")
+            assert "307" in table and "cached" in table.lower() and MARKER not in table
+            ff.call("WebDriver:CloseWindow")
+            ff.switch(popup)
+    print("Inspector and signed 307 → 200 chains verified with two cold and zero warm server hits")
 
 
 def main():

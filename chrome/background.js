@@ -1,7 +1,7 @@
 /* Manifest V3 worker. Chrome owns enforcement, including when this worker
  * sleeps. The timeline only describes events Chrome or a page reported. */
 "use strict";
-importScripts("policy.js", "rules.js", "engine.js", "receipts.js");
+importScripts("policy.js", "identify.js", "rules.js", "engine.js", "receipts.js");
 
 const dnr = chrome.declarativeNetRequest;
 const origins = ["http://*/*", "https://*/*"];
@@ -181,7 +181,11 @@ async function observe(d, phase) {
   const host = Policy.host(d.url);
   if (!host) return;
   let p = pages.get(tabId);
-  if (phase === "start" && d.type === "main_frame") p = startPage(tabId, host);
+  if (phase === "start" && d.type === "main_frame") {
+    const previous = p;
+    p = startPage(tabId, host);
+    RequestInspector.navigation(p, previous, d);
+  }
   if (!p && phase === "start") p = await currentPage(tabId);
   if (!p) return;
   if (d.frameId === 0 && d.type !== "main_frame" && d.documentId && p.documentId &&

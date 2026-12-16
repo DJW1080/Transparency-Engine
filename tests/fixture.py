@@ -35,11 +35,13 @@ The drawing and its pixels stay in the page.</p>
 host on the same computer. The terminal counts requests that reach the server.</p>
 <button id="request">Request the image</button>
 <button id="pair">Request two images together</button>
+<button id="redirect">Load a cacheable image through a redirect</button>
 <output id="result" aria-live="polite">No attempts yet</output>
 <script>
 const result = document.querySelector('#result')
 const button = document.querySelector('#request')
 const pair = document.querySelector('#pair')
+const redirect = document.querySelector('#redirect')
 let reads = 0, attempts = 0
 function readDrawing() {
   const drawing = document.createElement('canvas')
@@ -49,25 +51,26 @@ function readDrawing() {
 }
 document.querySelector('#read').onclick = readDrawing
 readDrawing()
-function imageRequest(host = '127.0.0.1') {
+function imageRequest(host = '127.0.0.1', path = 'pixel.png') {
   return new Promise(resolve => {
     const image = new Image()
     image.onload = image.onerror = event => resolve(event.type === 'load')
-    image.src = 'http://' + host + ':' + location.port + '/pixel.png?__MARKER__=' + ++attempts
+    image.src = 'http://' + host + ':' + location.port + '/' + path + '?__MARKER__=' + ++attempts
   })
 }
-async function request(count) {
-  button.disabled = pair.disabled = true
+async function request(count, path) {
+  button.disabled = pair.disabled = redirect.disabled = true
   result.textContent = 'Request pending'
-  const results = await Promise.all(Array.from({length: count}, () => imageRequest()))
+  const results = await Promise.all(Array.from({length: count}, () => imageRequest('127.0.0.1', path)))
   const label = results[0] ? 'image received' : 'image unavailable'
   result.textContent = count === 1 ? 'Attempt ' + attempts + ': ' + label :
     results.filter(Boolean).length + ' of 2 images received'
-  button.disabled = pair.disabled = false
+  button.disabled = pair.disabled = redirect.disabled = false
   return results
 }
 button.onclick = () => request(1)
 pair.onclick = () => request(2)
+redirect.onclick = () => request(1, 'jump')
 </script>
 </html>""".replace("__MARKER__", MARKER).encode()
 
@@ -83,6 +86,7 @@ class Handler(BaseHTTPRequestHandler):
         host = self.headers.get("Host", "")
         port = self.server.server_port
         path = urlsplit(self.path).path
+        cache_control = "no-store"
         # The Chrome runner maps only these reserved .test names to loopback.
         pages = ("localhost", "shop.test", "child.shop.test", "other.test")
         destinations = ("127.0.0.1", "media.test", "sub.media.test")
@@ -91,18 +95,25 @@ class Handler(BaseHTTPRequestHandler):
         elif host == f"127.0.0.1:{port}" and path == "/hits":
             with self.server.lock:
                 mime, data = "text/plain", str(self.server.hits).encode()
-        elif host in {f"{name}:{port}" for name in destinations} and path == "/pixel.png":
+        elif host in {f"{name}:{port}" for name in destinations} and path in ("/pixel.png", "/jump", "/target.png"):
             mime, data = "image/png", PIXEL
+            if path != "/pixel.png":
+                cache_control = "public, max-age=3600"
             with self.server.lock:
                 self.server.hits += 1
                 if self.server.verbose:
                     print(f"Image requests received: {self.server.hits}", flush=True)
         else:
             return self.send_error(404)
-        self.send_response(200)
+        if path == "/jump":
+            data = b""
+            self.send_response(307)
+            self.send_header("Location", "/target.png?" + MARKER + "=redirect")
+        else:
+            self.send_response(200)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache_control)
         self.end_headers()
         self.wfile.write(data)
 

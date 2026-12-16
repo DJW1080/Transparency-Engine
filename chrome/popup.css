@@ -18,7 +18,7 @@ body { width: 424px; max-height: 588px; display: flex; flex-direction: column; m
  * Keep scrolling inside the visible panel during native size negotiation. */
 :root:has(body:not(.standalone)) { width: 424px; overflow: hidden }
 body:not(.standalone) { max-height: 500px }
-body.standalone { max-width: 100vw }
+body.standalone { max-width: 100vw; max-height: min(588px, 100vh) }
 h1, h2, h3, p, dl, dd { margin: 0; overflow-wrap: anywhere }
 h1 { font-size: 28px; font-weight: 740; letter-spacing: -.95px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 h1.long { font-size: 20px; letter-spacing: -.45px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical }
@@ -79,7 +79,6 @@ select option { color: var(--ink); background: white }
   gap: 12px;
   padding: 0 2px;
   width: 100%;
-  height: 57px;
   text-align: left;
   border: none;
   font-weight: 400;
@@ -88,7 +87,7 @@ select option { color: var(--ink); background: white }
 .event time { color: var(--muted); font: 13px/1.2 "Cascadia Mono", ui-monospace, "Liberation Mono", monospace; letter-spacing: -.25px }
 .mark { width: 20px; height: 20px; display: grid; place-items: center; background: var(--accent); border-radius: 50%; position: relative }
 .mark svg { width: 15px; height: 15px; color: white; stroke-width: 3 }
-.event:not(:last-child) .mark::after { content: ""; position: absolute; top: 100%; width: 2px; height: 37px; background: #dce6f2 }
+.event:not(:last-child) .mark::after { content: ""; position: absolute; top: 100%; width: 2px; height: 49px; background: #dce6f2 }
 .event-title, .event-subtitle { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .event-title { font-size: 15.5px; font-weight: 700; line-height: 21px; letter-spacing: -.18px }
 .event-subtitle { font-size: 13px; line-height: 19px; color: var(--muted) }

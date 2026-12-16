@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import "../extension/policy.js";
+import "../extension/identify.js";
 import "../extension/engine.js";
 
 const { page, begin, finish, snapshot, canvas, permit, LIMIT } = globalThis.Engine;

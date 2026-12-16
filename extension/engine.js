@@ -46,6 +46,7 @@
     const decision = Policy.decide({ host, thirdParty, mode, rule: main ? null : rule, once });
     return append(p, {
       kind: "request", host, thirdParty, method: ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "CONNECT", "TRACE"].includes(request.method) ? request.method : "OTHER", type: request.type,
+      ...RequestInspector.capture(p, request, host, "Firefox"),
       mode, ...decision, outcome: "pending", _request: request.requestId
     });
   }
@@ -54,7 +55,6 @@
     if (!p) return false;
     const event = p.events.findLast(e => e._request === details.requestId && e.outcome === "pending");
     if (!event || event.host !== Policy.host(details.url)) return false;
-    delete event._request;
     if (event.action === "block") {
       // A decision alone is not evidence of cancellation. Other extensions or
       // redirects can supersede a blocking listener.
@@ -64,13 +64,14 @@
       event.outcome = phase === "complete" ? (details.fromCache ? "cached" : "completed") :
         phase === "redirect" ? "redirected" : "failed";
     }
-    if (Number.isInteger(details.statusCode)) event.status = details.statusCode;
+    RequestInspector.finish(event, details, phase);
     return true;
   }
 
   function snapshot(p, mode) {
     return {
       site: p.site, mode, partial: p.partial, instrumented: p.instrumented, dropped: p.dropped,
+      identificationVersion: RequestInspector.version,
       events: p.events.map(({ _request, ...entry }) => ({
         ...entry, ...(entry.outcome === "pending" ? { outcome: "unconfirmed" } : {})
       }))
