@@ -102,6 +102,7 @@ async function openPopup(ctx, page) {
 }
 
 async function stopWorker(ctx, popup) {
+  console.log("Testing extension worker shutdown");
   // An attached debugger can prevent idle shutdown. Stop the isolated
   // extension worker explicitly and verify a cold start on the next request.
   const session = await ctx.newCDPSession(popup);
@@ -167,6 +168,7 @@ async function checkReceipt(popup) {
   const checkpoint = await popup.textContent("#checkpoint");
   await screenshot(popup, "export");
   const [download] = await Promise.all([popup.waitForEvent("download"), popup.click("#save")]);
+  console.log("Testing receipt download completion");
   const file = await download.path();
   const text = await readFile(file, "utf8");
   assert.doesNotMatch(text, /fixture-private|pixel\.png|data:image/);
@@ -341,6 +343,7 @@ async function openTool(parent, selector, file) {
 }
 
 async function checkTraceTools(trace) {
+  console.log("Testing Flow Lab");
   const lab = await openTool(trace, 'nav a[href="lab.html"]', "lab.html");
   await lab.locator("#experiment").waitFor();
   assert.match(await lab.innerText("#status"), /8 cases.*24 trials.*0 requests sent/);
@@ -408,6 +411,7 @@ async function checkTraceTools(trace) {
 }
 
 async function checkTrace(page, popup, change) {
+  console.log("Testing trace controls");
   const trace = await openTool(popup, "#trace", "trace.html");
   await trace.locator("#start").waitFor();
   assert.equal(await trace.innerText("#site"), "localhost");
@@ -484,6 +488,7 @@ async function checkTrace(page, popup, change) {
   assert.doesNotMatch(await trace.innerText("#comparison"), /trace-example|fixture-private|\/hits|https?:\/\//);
   await screenshot(trace, "comparison");
   assert.match(await details.innerText(), /No single query value/);
+  console.log("Testing audio and email examples");
   await page.click("#readAudio");
   await event("read", /Audio read/).waitFor();
   await page.click("#sendExample");
@@ -519,6 +524,7 @@ async function checkTrace(page, popup, change) {
   await trace.uncheck("#canvas");
   await trace.check("#test");
   await trace.click("#start");
+  console.log("Testing address selection");
   await trace.locator("#selectAddress").waitFor();
   await trace.click("#selectAddress");
   const marker = await trace.inputValue("#testAddress");
@@ -821,6 +827,7 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
       },count);
       // A timing warning can precede the eviction count during a burst.
       // Match the whole number even when several warnings are present.
+      console.log("Testing request eviction");
       await more(198);
       await trace.locator("#gaps").filter({hasText:/(?:^|\s)1 older entries were discarded\./}).waitFor();
       assert.deepEqual(await verdicts.allTextContents(),["Inconclusive"]);
@@ -1098,6 +1105,7 @@ async function checkPageSummary(popup) {
 }
 
 async function checkAuditRegressions(page, popup, state, change, url) {
+  console.log("Testing streaming and cleanup");
   const loopback = url.replace("localhost", "127.0.0.1");
   await page.goto(url + "cacheable");
   await popup.reload();
@@ -1324,6 +1332,7 @@ async function exercise(ctx, url) {
   await screenshot(popup, "matches");
   console.log("Tab matches:", (await popup.innerText("#rules [role=status]")).replaceAll("\n", " "));
   await popup.click("#activityTab");
+  console.log("Testing signed receipt");
   await checkReceipt(popup);
   await checkPageSummary(popup);
   for (let round = 1; round < rounds; round++) {
@@ -1345,7 +1354,7 @@ async function exercise(ctx, url) {
   await waitGrant(false);
   await stopWorker(ctx, popup);
   await images(1, 0);
-  console.log("Worker restart retained the tab allowance. Clear removed its rule.");
+  console.log("Verified worker restart retained the tab allowance. Clear removed its rule.");
 
   await setMode("standard");
   for (const cached of [false, true]) {
@@ -1392,7 +1401,7 @@ async function exercise(ctx, url) {
       await popup.click("#back");
     }
   }
-  console.log("Inspector and signed 307 → 200 chains verified with two cold and zero warm server hits.");
+  console.log("Verified Inspector and signed 307 → 200 chains with two cold and zero warm server hits.");
   await checkTrace(page, popup, change);
   await images(1, 1);
   await popup.locator('#activity .event[data-host="127.0.0.1"]').first().click();
@@ -1430,6 +1439,7 @@ async function exercise(ctx, url) {
   await media(1);
   await media(0, "sub.media.test");
   const child = host("child.shop.test");
+  console.log("Testing nested frame and revisit");
   await page.evaluate(url => new Promise(resolve => {
     const frame = document.createElement("iframe");
     frame.onload = () => resolve(true);
@@ -1457,10 +1467,13 @@ async function exercise(ctx, url) {
 }
 
 const fixture = spawn(process.env.PYTHON || "python3", ["-B", "tests/fixture.py", "--port", "0"],
-  { stdio: ["ignore", "pipe", "inherit"] });
+  { stdio: ["ignore", "pipe", "pipe"] });
+// Keep the long-running fixture from holding the Windows runner's log pipe open if Node exits.
+fixture.stderr.pipe(process.stderr);
 const lines = createInterface({ input: fixture.stdout });
 let browser;
 try {
+  console.log("Testing fixture and browser launch");
   const [line] = await Promise.race([once(lines, "line"), once(fixture, "exit")]);
   const url = String(line).match(/http:\/\/localhost:\d+\//)?.[0];
   assert(url, "Loopback fixture failed to start");
@@ -1478,6 +1491,7 @@ try {
     await checkRestores(browser, url);
   } else {
     await exercise(browser, url);
+    console.log("Testing browser restart");
     await browser.close();
     browser = await launch();
     const page = browser.pages()[0];
@@ -1490,6 +1504,7 @@ try {
   }
   assert.deepEqual(failures, []);
 } finally {
+  console.log("Testing profile cleanup");
   fixture.kill();
   await browser?.close();
   await rm(temporary, { recursive: true, force: true });

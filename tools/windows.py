@@ -74,22 +74,31 @@ def prepare(browser, track, folder):
     return "CHROMIUM", folder / "chrome-win64/chrome.exe"
 
 
-def run(*args):
-    print("Running", *args[:4])
-    result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
+def report(line):
     # Avoid copying arbitrary page text, assertion values, network logs or profile data into public CI.
-    for line in result.stdout.splitlines():
-        if re.fullmatch(r"(?:Firefox|Microsoft Edge|Chromium) [0-9.]+(?: extension [0-9.]+)?", line):
-            print(line)
-        elif line.startswith(("Testing ", "Verified ", "Checked ", "Passed 24 ", "Repeat a test passed ", "Baseline passed ",
-                              "Cached Back ", "Strict persisted ", "Tab block and signed ", "ℹ tests ", "ℹ pass ")):
-            if re.fullmatch(r"[\w .,()/→+\-]+", line):
-                print(line)
+    if re.fullmatch(r"(?:Firefox|Microsoft Edge|Chromium) [0-9.]+(?: extension [0-9.]+)?", line):
+        print(line, flush=True)
+    elif line.startswith(("Testing ", "Verified ", "Checked ", "Passed 24 ", "Repeat a test passed ", "Baseline passed ",
+                          "Cached Back ", "Strict persisted ", "Tab block and signed ", "ℹ tests ", "ℹ pass ")):
+        if re.fullmatch(r"[\w .,()/→+\-]+", line):
+            print(line, flush=True)
+
+
+def run(*args):
+    print("Running", *args[:4], flush=True)
+    # Keep the original output for assertions, but show safe milestones even if the driver stalls.
+    lines = []
+    with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          encoding="utf-8", errors="replace") as result:
+        for line in result.stdout:
+            lines.append(line)
+            report(line.rstrip("\r\n"))
+    output = "".join(lines)
     if result.returncode:
-        for location in re.findall(r"(?:firefox\.py|chrome\.mjs|flow_probe\.py)(?:\x22, line |:)[0-9]+", result.stdout):
+        for location in re.findall(r"(?:firefox\.py|chrome\.mjs|flow_probe\.py)(?:\x22, line |:)[0-9]+", output):
             print("Failure location", location)
         raise RuntimeError(f"Test command failed with exit {result.returncode}. Reproduce locally for private diagnostics.")
-    return result.stdout
+    return output
 
 
 def main():
