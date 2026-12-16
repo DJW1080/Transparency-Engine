@@ -4,7 +4,7 @@ Open the shield to see a page's network activity and canvas signals, change prot
 
 ## Stage 10 · Does the change repeat?
 
-**0.10.0 desktop test builds** for Firefox, Chrome and Microsoft Edge. [Installation, examples and checks](docs/stage-10.md) · [Privacy](docs/privacy.md)
+**0.10.0 desktop test builds** for Firefox, Chrome and Microsoft Edge. [Installation, examples and checks](docs/stage-10.md) · [Windows results](docs/stage-10.md#windows-verification) · [Privacy](docs/privacy.md)
 
 - **Trace → Start controlled test** checks five passes on a page you control. Repeat fictional address A twice, try B twice and return to A. See which request patterns follow the value or its SHA-256 digest, which vary at baseline and which remain unclear. Open a row for its destination, outcome and available company evidence.
 - **Inspect → Compare receipts → Check an unchanged visit** adds a second unchanged visit between A and B. The inspector verifies each signature locally and separates ordinary variation from changes in B.

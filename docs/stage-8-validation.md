@@ -87,7 +87,7 @@ No fixed or unsupported example produced a positive change verdict. After a posi
 
 ## Reproduce the checks
 
-Use [the build prerequisites](chrome.md#build-and-test), Node 22+, Python 3.9+, Firefox, Chrome for Testing, Edge and web-ext. Use disposable profiles on a trusted test machine. Exact Linux binaries can be selected through `FIREFOX`, `CHROMIUM` and `MSEDGE`. [Windows automation](../.github/workflows/stage-8-windows.yml) is restricted to the test branch and hosted runners. It uses the runner browsers and [Chrome for Testing](https://developer.chrome.com/blog/chrome-for-testing) for the current jobs. Historical downloads have pinned checksums. Only the disposable Edge 145 job uses [Microsoft's MSI rollback option](https://learn.microsoft.com/en-us/deployedge/edge-learnmore-rollback). Do not run that installer on a personal device.
+Use [the build prerequisites](chrome.md#build-and-test), Node 22+, Python 3.9+, Firefox, Chrome for Testing, Edge and web-ext. Use disposable profiles on a trusted test machine. Exact Linux binaries can be selected through `FIREFOX`, `CHROMIUM` and `MSEDGE`. [Windows automation](https://github.com/DJW1080/Transparency-Engine/blob/cd761dcaf27527679a5e5f10015c3f14954f5535/.github/workflows/stage-8-windows.yml) is restricted to the test branch and hosted runners. It uses the runner browsers and [Chrome for Testing](https://developer.chrome.com/blog/chrome-for-testing) for the current jobs. Historical downloads have pinned checksums. Only the disposable Edge 145 job uses [Microsoft's MSI rollback option](https://learn.microsoft.com/en-us/deployedge/edge-learnmore-rollback). Do not run that installer on a personal device.
 
 ```sh
 node --test tests/*.test.mjs

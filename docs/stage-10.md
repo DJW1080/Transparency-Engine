@@ -100,4 +100,35 @@ All three packages passed targeted offline checks for the signed A, Repeat and B
 
 The test-only Flow Lab observer passed 72 cases and 63 receiver checks across all browsers. This observer has access to synthetic POST bodies. The distributed extensions exclude it.
 
-The tests used disposable profiles, controlled pages and local receivers. The automated toolbar checks open the popup document in a tab. Stage 10 still needs Windows validation, checks with physical toolbar controls and accessibility review. No Stage 10 packages have been submitted to stores.
+The tests used disposable profiles, controlled pages and local receivers. The automated toolbar checks open the popup document in a tab. No Stage 10 packages have been submitted to stores.
+
+## Windows verification
+
+All seven configurations passed in [one Windows Server 2025 run](https://github.com/DJW1080/Transparency-Engine/actions/runs/49899503892) on [commit c1bf253](https://github.com/DJW1080/Transparency-Engine/commit/c1bf253027face3a181ad9a30df89759e9e0fba0). Each job checked all three ZIPs against source and the 0.9.0 inventory. Each target rebuilt twice, byte for byte, matching the Linux hashes above.
+
+| Browser and job log | Track | Protection cycles | Result |
+| --- | --- | ---: | --- |
+| [Firefox 161.0.1](https://github.com/DJW1080/Transparency-Engine/actions/runs/49899503892/job/153782188647) | Current | 100 | Passed |
+| [Chrome for Testing 159.0.8154.107](https://github.com/DJW1080/Transparency-Engine/actions/runs/49899503892/job/153782188047) | Current | 100 | Passed |
+| [Microsoft Edge 158.0.4370.61](https://github.com/DJW1080/Transparency-Engine/actions/runs/49899503892/job/153782188485) | Current | 100 | Passed |
+| [Firefox 153.0](https://github.com/DJW1080/Transparency-Engine/actions/runs/49899503892/job/153782188706) | Document identity | 1 | Passed |
+| [Firefox 140.0](https://github.com/DJW1080/Transparency-Engine/actions/runs/49899503892/job/153782188677) | Minimum | 1 | Compatibility passed. All 13 scenarios inconclusive. |
+| [Chrome for Testing 145.0.7632.117](https://github.com/DJW1080/Transparency-Engine/actions/runs/49899503892/job/153782188665) | Minimum | 1 | Passed |
+| [Microsoft Edge 145.0.3800.97](https://github.com/DJW1080/Transparency-Engine/actions/runs/49899503892/job/153782188526) | Minimum | 1 | Passed |
+
+The three current jobs completed 300 protection cycles. The four compatibility jobs added one each. Every job completed 24 quick passes and 25 controlled passes. The independent receiver checked 21 quick and 24 controlled payloads per job. The separate Flow Lab observer passed 24 cases and 21 receiver checks per job. Chrome and Edge also verified Strict mode after restart, removal of temporary rules and cached Back and Forward navigation. The final run logged no timing warnings.
+
+Firefox 140 lacks document identity. Its test required **Inconclusive** for all eight quick and five controlled scenarios while preserving the observed rows. Firefox 153 passed the full comparisons.
+
+**Edge 159 has yet to pass the full Windows suite.** The current jobs use the browsers on the runner or the Chrome for Testing stable build. The final runner image supplied Edge 158. An earlier runner supplied Edge 159.0.4402.55, which had two failed attempts detailed below.
+
+### What changed during testing
+
+The extension code, permissions and ZIP bytes stayed the same across all runs. We changed the test drivers. Counts above cover the passing jobs only.
+
+- During the [first run](https://github.com/DJW1080/Transparency-Engine/actions/runs/49892840456), Edge 145 reported two uncertain timestamps in the quick POST case and passed on retry. We stopped the Chrome 145 job after about ten minutes without further browser output. The next run superseded a second attempt at the same log entry.
+- With filtered progress logging, [Chrome 145](https://github.com/DJW1080/Transparency-Engine/actions/runs/49896548363/job/153771396667) passed both comparisons and stalled at the restart check. [Edge 158](https://github.com/DJW1080/Transparency-Engine/actions/runs/49896548363/job/153771396350) gave two timing warnings for the controlled query. The [revised driver](https://github.com/DJW1080/Transparency-Engine/commit/160cf749b2f0299ba8bcdc35fee1617a3922651f) lets the browser close its last tab on shutdown, looks up the test tab from an extension page and limits post-restart checks to 60 seconds. The original cause of the stall remains unknown.
+- In the [next run](https://github.com/DJW1080/Transparency-Engine/actions/runs/49897729200), Chrome 145 passed restart and repeated one variable baseline trial. Firefox 161 and 153 passed after WebDriver initially failed to click **Repeat a test**. [Edge 159](https://github.com/DJW1080/Transparency-Engine/actions/runs/49897729200/job/153775758998) initially reported fewer than two successful image loads after a temporary allowance. It completed 100 cycles [on retry](https://github.com/DJW1080/Transparency-Engine/actions/runs/49897729200/job/153778420310), then gave two timing warnings in the digest case. Edge 145 twice stopped on repeated warnings for the independent copy. A separate 100-cycle Linux run on Edge 159.0.4402.55 passed.
+- After a timing warning, the driver verifies **Inconclusive**, the recorded rows and the absence of test values in the results and receipt. It now checks timestamps in a separate tab using only the local counter endpoint. Five consecutive finite timestamps no later than the observer clock are required within 60 requests. Only one fresh trial with new values is allowed. A second warning in the same case fails the job. In separate Linux tests, a simulated clock difference triggered recovery in Chrome and Edge. Keeping that difference in place in Edge failed the check after 60 requests. The cause of the Windows timing warnings remains unconfirmed.
+
+The [workflow](../.github/workflows/stage-10-windows.yml) uses controlled sites and opens the popup document in a tab. Physical toolbar interaction, Windows 11 desktop usability, accessibility review and store installation still need separate checks.
