@@ -663,6 +663,13 @@ async function checkRepeatedAddress(page, popup, change, url) {
       secrets.add(current);
       secrets.add(sha(current));
       await trace.press("#startPass","Enter");
+      await trace.locator("#passStatus").filter({hasText:"Recording"}).waitFor();
+      // Never schedule the synthetic click on the same clock tick as Start.
+      // The real UI deliberately leaves a boundary-timestamped row unassigned.
+      const started = await trace.evaluate(() => Date.now());
+      await trace.waitForFunction(t => Date.now() > t, started);
+      await trace.click("#return");
+      await page.bringToFront();
       await page.fill("#sample",current);
       const fromReceiver = scenario === "readOnly" ? null :
         page.waitForResponse(r => new URL(r.url()).pathname === "/probe");
@@ -675,8 +682,12 @@ async function checkRepeatedAddress(page, popup, change, url) {
         const response = await fromReceiver;
         assert.equal(response.request().method(),scenario === "post" ? "POST" : "GET");
         assert((await response.text()) === sha(sent), "Receiver payload mismatch for " + scenario);
-        await trace.locator("#events .request").nth(pass-1).filter({hasText:"HTTP 200"}).waitFor();
+        // Newest rows appear first. Require every observed response, not
+        // just the oldest row, before advancing to the next interval.
+        await trace.waitForFunction(n => [...document.querySelectorAll("#events .request")]
+          .filter(el => el.textContent.includes("HTTP 200")).length === n, pass);
       }
+      await trace.bringToFront();
       await trace.click("#endPass");
     }
     const verdicts = trace.locator("#repeatResults h3");
@@ -699,6 +710,12 @@ async function checkRepeatedAddress(page, popup, change, url) {
     assert.equal(await trace.locator("#events .read,#events .call").count(),0);
     if (scenario !== "readOnly") {
       const rows = trace.locator("#repeatResults button");
+      const ids = await trace.locator("#events .request").evaluateAll(items => items.map(el => el.dataset.id).reverse());
+      for (let n = 1; n <= 3; n++) {
+        const link = trace.locator("#repeatResults li").nth(n - 1).locator("button");
+        assert.equal(await link.count(),1, "Expected one trace link for pass " + n);
+        assert.equal(await link.innerText(), "View row " + ids[n-1]);
+      }
       assert.equal(await rows.count(),3);
       await rows.nth(1).press("Enter");
       await trace.locator("#details:focus").waitFor();
@@ -728,13 +745,23 @@ async function checkRepeatedAddress(page, popup, change, url) {
       await popup.click("#back");
     }
     if (scenario === "query") {
-      // After the verdict, enough unrelated rows must withdraw the positive finding.
-      await page.evaluate(async () => {
-        for (let i = 0; i < 20; i++)
-          await Promise.all(Array.from({length:10}, () => fetch("/hits", {cache:"no-store"}).then(r => r.text())));
-      });
-      await trace.locator("#repeatResults h3").filter({hasText:"Inconclusive"}).waitFor();
-      await trace.waitForFunction(() => document.querySelectorAll("#events .request").length === 200);
+      // The row count stays at 200 from the first eviction onwards. Wait
+      // for the specific evictions before checking which links must remain.
+      const more = count => page.evaluate(async n => {
+        while (n > 0) {
+          const batch = Math.min(n,10);
+          await Promise.all(Array.from({length:batch}, () => fetch("/hits", {cache:"no-store"}).then(r => r.text())));
+          n -= batch;
+        }
+      },count);
+      await more(198);
+      await trace.locator("#gaps").filter({hasText:/^1 older /}).waitFor();
+      assert.deepEqual(await verdicts.allTextContents(),["Inconclusive"]);
+      assert.deepEqual(await trace.locator("#repeatResults button").allTextContents(),["View row 2","View row 3"]);
+      await more(2);
+      await trace.locator("#gaps").filter({hasText:/^3 older /}).waitFor();
+      assert.equal(await trace.locator("#events .request").count(),200);
+      assert.deepEqual(await verdicts.allTextContents(),["Inconclusive"]);
       assert.equal(await trace.locator("#repeatResults button").count(),0);
     }
     await trace.click("#clear");
