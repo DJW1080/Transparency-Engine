@@ -86,7 +86,7 @@
       return true;
     }
     function beginPass() {
-      if (!trial || open || closed === 3) return false;
+      if (!trial || open || closed === trial.sequence.length) return false;
       const start = Date.now();
       if (closed && start < intervals[closed - 1].end) timingGap = true;
       intervals.push({start, end:Infinity, latest:start});
@@ -121,14 +121,14 @@
       return pass;
     }
     function results(gap) {
-      if (closed !== 3) return [];
+      if (!trial || closed !== trial.sequence.length) return [];
       const groups = new Map();
       for (const {id, host, method, type, endpoint, hop} of events) {
         const observation = observations.get(id);
         if (!observation) continue;
         const key = [host, method, type, endpoint || null, hop];
         const name = JSON.stringify(key);
-        if (!groups.has(name)) groups.set(name, {key, ids:[[],[],[]]});
+        if (!groups.has(name)) groups.set(name, {key, ids:intervals.map(() => [])});
         groups.get(name).ids[observation.pass - 1].push(id);
       }
       for (const group of groups.values()) {
@@ -136,7 +136,7 @@
         const incomplete = gap || dropped || !documentId || missingId || timingGap ||
           !Policy.canonicalHost(host) || method === "OTHER";
         const passes = group.ids.map(ids => ids.map(id => observations.get(id).category));
-        group.classification = RepeatTest.classify(passes, incomplete);
+        group.classification = trial.classify(passes, incomplete);
       }
       return [...groups.values()];
     }
@@ -231,9 +231,11 @@
     return {events, signal, network, clear, erase, mark, finishComparison, resetComparison,
       attachTrial, beginPass, endPass, results,
       observation: id => observations.get(id),
-      currentAddress: () => trial && closed < 3 ? trial.address(closed + 1) : "",
-      get pass() { return trial && closed < 3 ? closed + 1 : 0; },
-      get finished() { return closed === 3; },
+      currentAddress: () => trial?.address(closed + 1) || "",
+      get sequence() { return trial?.sequence || ""; },
+      get durations() { return intervals.slice(0, closed).map(({start,end}) => Math.max(0, end-start)); },
+      get pass() { return trial && closed < trial.sequence.length ? closed + 1 : 0; },
+      get finished() { return Boolean(trial && closed === trial.sequence.length); },
       get open() { return open; },
       get missingId() { return missingId || !documentId; },
       get timingGap() { return timingGap; },

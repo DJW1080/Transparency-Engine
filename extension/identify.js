@@ -500,9 +500,10 @@
 
   function context(event) {
     if (event.type === "main_frame") return "Top-level navigation";
-    if (!event.initiator) return "Initiator unavailable";
-    return event.initiatorSource === "documentUrl" ? "Document · " + event.initiator :
-      "Initiator · " + event.initiator;
+    const host = observedHost(event.initiator);
+    if (!host) return "Initiator unavailable";
+    return event.initiatorSource === "documentUrl" ? "Document · " + host :
+      "Initiator · " + host;
   }
 
   function outcome(event) {
@@ -599,6 +600,7 @@
       }
       const host = observedHost(event?.host);
       if (event?.kind !== "request" || !outcomes.has(event.outcome) || !host ||
+          (event.initiator !== undefined && (event.initiator?.length > 255 || !observedHost(event.initiator))) ||
           ![event.method, event.type, event.time].every(s => typeof s === "string" && s.length <= 64)) {
         throw new Error("Unsupported request entry.");
       }

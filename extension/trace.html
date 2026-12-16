@@ -36,11 +36,21 @@
       <p id="message" role="status">Checking the selected page…</p>
       <div id="options" hidden>
         <div class="repeatIntro">
-          <div>
-            <h2>Compare two fictional addresses</h2>
-            <p id="repeatInfo">Only use a test page you control. Repeat the same action three times in five minutes. Trace checks requests alone and ignores the options below. The page, clipboard or server can keep copies.</p>
+          <h2>Does a request follow a fictional email address?</h2>
+          <p id="repeatInfo">Use a test page you control. Repeat one action within five minutes without reloading. The page can send the address. Your clipboard and the server can keep copies.</p>
+          <div class="testChoices">
+            <div>
+              <strong>Controlled test · 5 passes</strong>
+              <p id="baselineInfo">Repeat A twice, then B twice, then return to A. Check whether the request varies even with the same input.</p>
+              <button id="baseline" aria-describedby="baselineInfo repeatInfo">Start controlled test</button>
+            </div>
+            <div>
+              <strong>Quick test · 3 passes</strong>
+              <p id="quickInfo">Try A, then B, then A. A shorter check for a changing or fixed copy of the address.</p>
+              <button id="repeat" aria-describedby="quickInfo repeatInfo">Repeat a test</button>
+            </div>
           </div>
-          <button id="repeat" aria-describedby="repeatInfo">Repeat a test</button>
+          <p>Both tests check browser requests only. Use the settings below for a separate trace.</p>
         </div>
         <fieldset>
           <legend>Which reads should the page report?</legend>
@@ -63,7 +73,9 @@
     <section id="live" hidden aria-labelledby="liveTitle">
       <div id="repeatBox" hidden>
         <h2><span id="passStatus" role="status"></span></h2>
+        <ol id="passPlan" aria-label="Controlled test progress" hidden></ol>
         <div id="passActions">
+          <p id="passGuide" hidden></p>
           <p>Use a test page you control. Copy the address, choose <strong>Start pass</strong> and go to the watched tab. Paste the address and repeat the same action. Return here and choose <strong>End pass</strong>.</p>
           <div class="addressLine">
             <input id="repeatAddress" readonly autocomplete="off" aria-label="Address for this pass" aria-describedby="passStatus">
@@ -72,7 +84,7 @@
           <div class="controls">
             <button id="startPass" disabled>Start pass</button>
             <button id="endPass" disabled>End pass</button>
-            <span>Address A → address B → the original A</span>
+            <span id="quickSequence">Address A → address B → the original A</span>
           </div>
         </div>
         <div id="repeatResults" role="region" aria-label="Test results by destination pattern" tabindex="-1" hidden></div>
@@ -148,7 +160,7 @@
       <h2 id="moreTitle">Other ways to investigate</h2>
       <div class="tools">
         <a href="lab.html" target="_blank" rel="noopener"><strong>Flow lab ↗</strong>
-          <span>Change one synthetic address and see which simulated requests change with it. Runs offline.</span></a>
+          <span>Practise a controlled test with fictional requests before trying it on a page. Runs offline.</span></a>
         <a href="aliases.html" target="_blank" rel="noopener"><strong>Check an alias ↗</strong>
           <span>Register a unique forwarding address for a site. Check it again if you receive unexpected mail. No inbox access.</span></a>
       </div>

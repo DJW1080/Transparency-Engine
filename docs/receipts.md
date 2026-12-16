@@ -1,5 +1,13 @@
 # Checking a saved receipt
 
+## Check an unchanged visit in 0.10.0
+
+After comparing A and B, expand **Check an unchanged visit**. Choose a different signed file or saved record for a repeat of A made before B. Each receipt must have a distinct checkpoint and the same site hostname. **Baseline varied** marks a request group whose counts or browser outcomes already differed in the first two records. Open the row numbers under **Repeat** to inspect that evidence. **Remove repeat** returns to the pair. [See the three-visit example](stage-10.md#compare-separate-visits).
+
+## Compare receipts in 0.9.0
+
+Open a signed snapshot in **Inspect** and choose **Compare receipts**. Choose B from another signed JSON file or the same site's saved history. A is the open receipt even if B was issued earlier. Open a row number under A or B to check that side’s original position and outcome. [See how the comparison works](stage-9.md#what-counts-as-a-change).
+
 ## Local history
 
 Since 0.6.0, select **Inspect** on the current page, choose a retention period and **Save to history**. Saved snapshots stay in this profile and are readable by anyone using it. Use **Settings → Open local history** to review or delete them. The list holds 30 signed snapshots. Expiry runs while history is open or on the next access. Imported and previously saved files are view-only. See [history limits](stage-6.md#3-keep-only-the-evidence-you-choose).

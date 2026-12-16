@@ -252,7 +252,7 @@ test("clear forgets rows and invalidates both addresses, stop discards the new t
 // Run the real trace controller with a controllable document port, Web
 // Crypto completion order and permissions. No storage APIs are provided.
 const flush = () => new Promise(resolve => setImmediate(resolve));
-async function view({prepare, partial = false, access = async () => true} = {}) {
+async function view({prepare, sampleMode, partial = false, access = async () => true} = {}) {
   const source = name => readFileSync(new URL("../extension/trace." + name, import.meta.url), "utf8");
   const element = () => ({
     children:[], value:"", dataset:{}, focus(){}, setAttribute(){},
@@ -269,7 +269,7 @@ async function view({prepare, partial = false, access = async () => true} = {}) 
   const schedule = fn => {timers.add(fn); return fn;};
   const clear = fn => timers.delete(fn);
   const key = "a".repeat(32);
-  const runtime = {id:"test", onConnect:event()};
+  const runtime = {id:"test", onConnect:event(), sendMessage:sampleMode};
   const webRequest = Object.fromEntries(["onBeforeRequest","onSendHeaders","onResponseStarted",
     "onCompleted","onBeforeRedirect","onErrorOccurred"].map(name => [name,event()]));
   const permissions = {onRemoved:event(), contains:access};
@@ -437,4 +437,88 @@ test("a late permission reply cannot replace a fresh pass with the previous resu
   assert.equal(ui.repeatResults.children.length, 0);
   assert(!ui.startPass.disabled);
   ui.stop.onclick();
+});
+
+test("controlled Trace samples the mode, links five matches to the company, and erases on stop", async () => {
+  const pair = await RepeatTest.prepare(true);
+  const {ui,webRequest,timers} = await view({
+    prepare:async baseline => baseline ? pair : RepeatTest.prepare(),
+    sampleMode:async () => "standard"
+  });
+  assert(ui.baseline?.onclick, "Missing controlled test");
+  await ui.baseline.onclick();
+  await flush();
+  const addresses = [];
+  for (const pass of [1,2,3,4,5]) {
+    assert(ui.passStatus.textContent.includes("Pass " + pass + " of 5"));
+    addresses.push(ui.repeatAddress.value);
+    ui.startPass.onclick();
+    webRequest.onBeforeRequest.fire(hit(pass,addresses.at(-1)));
+    ui.endPass.onclick();
+    assert.equal(ui.repeatResults.children.length,0);
+  }
+  assert.deepEqual(addresses,[addresses[0],addresses[0],addresses[2],addresses[2],addresses[0]]);
+  assert.notEqual(addresses[0],addresses[2]);
+  await flush();
+  const text = node => [node.textContent, ...node.children.map(text)].join(" ");
+  const results = text(ui.repeatResults);
+  assert.match(results,/Address followed the changes/);
+  assert.match(results,/Google Analytics/);
+  assert.match(results,/Associated company · Google/);
+  assert.match(results,/standard/i);
+  assert.match(results,/View row 5/);
+  assert.doesNotMatch(results, /@example|te-[a-f0-9]{32}|[a-f0-9]{64}/);
+  assert.equal(ui.repeatAddress.value,"");
+  ui.stop.onclick();
+  assert.equal(ui.repeatResults.children.length,0);
+  assert.equal(timers.size,0);
+});
+
+test("changed or unknown protection during a controlled run prevents a positive result",async () => {
+  for (const change of ["strict",null]) {
+    let mode = "standard";
+    const trial = await RepeatTest.prepare(true);
+    const {ui,webRequest} = await view({prepare:async () => trial, sampleMode: async () => mode});
+    assert(ui.baseline?.onclick, "Missing controlled test");
+    await ui.baseline.onclick();
+    await flush();
+    for (const pass of [1,2,3,4,5]) {
+      mode = pass === 3 ? change : "standard";
+      ui.startPass.onclick();
+      webRequest.onBeforeRequest.fire(hit(pass,trial.address(pass)));
+      ui.endPass.onclick();
+    }
+    await flush();
+    const text = node => [node.textContent, ...node.children.map(text)].join(" ");
+    assert.match(text(ui.repeatResults),/Inconclusive/);
+    assert.match(text(ui.repeatResults),/protection mode/i);
+    assert.doesNotMatch(text(ui.repeatResults),/Address followed the changes/);
+    ui.stop.onclick();
+  }
+});
+
+test("a late mode sample cannot restore a controlled result after clearing", async () => {
+  const pending = Promise.withResolvers();
+  const old = await RepeatTest.prepare(true), fresh = await RepeatTest.prepare(true);
+  const trials = [old,fresh];
+  const {ui,webRequest} = await view({prepare:async () => trials.shift(),sampleMode:() => pending.promise});
+  await ui.baseline.onclick();
+  await flush();
+  for (let i=1; i<=5; i++) {
+    ui.startPass.onclick();
+    webRequest.onBeforeRequest.fire(hit(i,old.address(i)));
+    ui.endPass.onclick();
+  }
+  await flush();
+  assert(ui.repeatResults.hidden);
+  ui.clear.onclick();
+  await flush();
+  pending.resolve("standard");
+  await flush();
+  assert(ui.repeatResults.hidden);
+  assert.equal(ui.repeatResults.children.length,0);
+  assert.equal(ui.repeatAddress.value,fresh.address(1));
+  assert.equal(old.address(1) + old.address(3),"");
+  ui.stop.onclick();
+  assert.equal(fresh.address(1) + fresh.address(3),"");
 });

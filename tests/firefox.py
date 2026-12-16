@@ -96,7 +96,8 @@ class Driver:
         if not destination:
             return
         destination.mkdir(parents=True, exist_ok=True)
-        full = name in ("receipt", "inspector", "trace", "comparison", "aliases", "lab", "evidence")
+        full = name in ("receipt", "inspector", "trace", "comparison", "receipt-comparison", "aliases", "lab", "evidence",
+                        "baseline", "baseline-options", "baseline-varied")
         scope = {"full": True} if full else {"id": self.element("body")}
         if name in ("inspect", "shield", "repeat"):
             size = self.call("WebDriver:GetWindowRect")
@@ -323,6 +324,16 @@ def check_trace_tools(ff, screenshots, check_separation):
     assert matches() == ["Unchecked"] * 3
     ff.click("#checkBody")
     wait_for(lambda: matches() == ["A", "B", "A"], "synthetic POST body match")
+    ff.click("#baselineMode")
+    wait_for(lambda: matches() == ["A", "A", "B", "B", "A"], "five practice passes")
+    assert not ff.js("return document.querySelector('#checkBody').checked")
+    ff.click('[data-case="variable"]')
+    assert matches() == ["A", "Hash A", "B", "B", "A"]
+    assert ff.js("return document.querySelector('#finding').dataset.result") == "variable"
+    ff.click('[data-case="post"]')
+    assert ff.js("return document.querySelector('#finding').dataset.result") == "inconclusive"
+    assert ff.js("""return [...document.querySelectorAll('#matched td')]
+        .map(cell => cell.getAttribute('aria-label'))""") == ["Body unchecked"] * 5
     ff.call("WebDriver:CloseWindow")
     ff.switch(trace)
 
@@ -618,27 +629,38 @@ def check_stages_and_cleanup(ff, server, page, popup, tab_id, command):
     print("Streaming detail refreshed before completion. Closed previews and queued drawing cleared.")
 
 
-def check_repeated_address(ff, server, page, popup, tab_id, command, screenshots):
+def check_repeated_address(ff, server, page, popup, tab_id, command, screenshots, baseline=False):
     cases = json.loads(Path(__file__).with_name("repeat-cases.json").read_text("utf-8"))
+    sequence = "AABBA" if baseline else "ABA"
+    start = "#baseline" if baseline else "#repeat"
+    if baseline:
+        cases = {key: cases[key] for key in ["query", "digest", "independent", "post"]}
+        cases["variable"] = "Baseline varied"
     # Firefox 153 introduced documentId on messaging and webRequest events.
     # Still verify the rows, pass assignments, and receiver on older builds.
     # There must be no claim of a change or fixed value without that identity.
     legacy = int(ff.version.split(".")[0]) < 153
     ff.switch(page)
-    ff.navigate(server.url + "repeat")
+    ff.navigate(server.url + ("repeat?passes=5" if baseline else "repeat"))
     ff.click("summary")
     ff.switch(popup)
     ff.navigate(f"{ff.popup_url}?tabId={tab_id}")
-    open_panel(ff, "#trace", "trace.html", "#repeat")
+    open_panel(ff, "#trace", "trace.html", "#options")
     trace = ff.call("WebDriver:GetWindowHandle")["value"]
-    ff.click("#repeat")
+    available = ff.js("return !!document.querySelector(arguments[0])?.getClientRects().length", start)
+    assert available, f"{sequence} test unavailable in Trace"
+    if baseline:
+        ff.screenshot(screenshots, "baseline-options")
+    ff.click(start)
     secrets = set()
 
     def sha(value):
         return hashlib.sha256(value.encode("ascii")).hexdigest()
 
-    def clean(value):
+    def clean(value, stored=False):
         data = json.dumps(value)
+        if stored:
+            assert not re.search(r'classification|"pass":|"category":|followed the changes|Same value each time|Baseline varied|"AABBA"', data)
         assert not re.search(r"te-[0-9a-f]{32}|example[.]invalid|repeatAddress|testHint|queryHint|trialMatch|passNumber|/probe[?]", data)
         assert not any(token in data for token in secrets), "Generated marker or digest leaked"
 
@@ -646,43 +668,50 @@ def check_repeated_address(ff, server, page, popup, tab_id, command, screenshots
         wait_for(lambda: ff.js("""
             return document.querySelector("#passStatus").textContent.includes(arguments[0]) &&
               !document.querySelector("#startPass").disabled
-        """, f"Pass {number} of 3"), f"Pass {number} ready")
+        """, f"Pass {number} of {len(sequence)}"), f"Pass {number} ready")
 
     for scenario, expected in cases.items():
-        print("Testing", scenario)
+        print("Testing", sequence, scenario)
         ff.switch(page)
         ff.js("""
             document.querySelector('#resetExample').click()
             const example = document.querySelector('#example')
             example.value = arguments[0]
             example.dispatchEvent(new Event('change'))
-        """, scenario)
+        """, "query" if scenario == "variable" else scenario)
         assert ff.js("return !!document.getElementById('fixed').getClientRects().length") == (scenario == "noRead")
-        for number in range(1, 4):
+        addresses = {}
+        actions = 0
+        for number, label in enumerate(sequence, 1):
             ff.switch(trace)
             ready(number)
             current = ff.js("return document.querySelector('#repeatAddress').value")
             assert re.fullmatch(r"te-[a-f0-9]{32}@example[.]invalid", current)
-            if number == 1:
-                assert current not in secrets, "Clear did not rotate test values"
-                first = current
-                if scenario == "noRead":
-                    ff.switch(page)
-                    ff.js("document.getElementById('fixed').value = arguments[0]", first)
-                    ff.switch(trace)
-            else:
-                assert (first == current) == (number == 3)
+            if label not in addresses:
+                assert current not in secrets, f"Expected a new test value for {label}"
+                addresses[label] = current
+            assert addresses[label] == current, f"Unexpected address on pass {number}"
+            if number == 1 and scenario == "noRead":
+                ff.switch(page)
+                ff.js("document.getElementById('fixed').value = arguments[0]", current)
+                ff.switch(trace)
             secrets.update((current, sha(current)))
             ff.call("WebDriver:ElementSendKeys", id=ff.element("#startPass"), text="\ue007")
+            # Omitting the second unchanged action rules out a stable baseline.
+            if scenario == "variable" and number == 2:
+                ff.click("#endPass")
+                continue
+            actions += 1
             ff.switch(page)
             ff.js("document.getElementById('sample').value = arguments[0]", current)
             ff.click("#perform")
             wait_for(lambda: ff.js("""
                 const status = document.getElementById("feedback").dataset
                 return status.pass === arguments[0] && status.ok === 'true'
-            """, str(number)), "local example completed")
+            """, str(actions)), "local example completed")
             if scenario != "readOnly":
-                sent = {"noRead": first, "independent": first, "digest": sha(current), "unrelated": "counter",
+                sent = {"noRead": addresses["A"], "independent": addresses["A"],
+                        "digest": sha(current), "unrelated": "counter",
                         "otherEncoding": base64.b64encode(current.encode()).decode()}.get(scenario, current)
                 assert ff.js("return document.getElementById('feedback').dataset.check") == sha(sent)
             ff.switch(trace)
@@ -690,7 +719,7 @@ def check_repeated_address(ff, server, page, popup, tab_id, command, screenshots
                 wait_for(lambda: ff.js("""
                     return [...document.querySelectorAll('#events .request')].filter(el =>
                       el.textContent.includes('HTTP 200')).length
-                """) == number, "completed requests")
+                """) == actions, "completed requests")
             ff.click("#endPass")
         verdicts = wait_for(lambda: ff.js("""
             return [...document.querySelectorAll('#repeatResults h3')].map(el => el.textContent)
@@ -701,23 +730,37 @@ def check_repeated_address(ff, server, page, popup, tab_id, command, screenshots
                          ".includes('could not identify the document')")
         else:
             assert verdicts == [expected], (scenario, verdicts)
+        if scenario == "variable":
+            ff.screenshot(screenshots, "baseline-varied")
         if scenario == "query":
             assert not ff.js("return document.querySelector('#repeatAddress').value")
-            ff.screenshot(screenshots, "repeat")
+            ff.screenshot(screenshots, "baseline" if baseline else "repeat")
         assert not ff.js("return document.querySelectorAll('#events .read,#events .call').length")
-        assert ff.js("return document.querySelectorAll('#events .request').length") == (0 if scenario == "readOnly" else 3)
+        assert ff.js("return document.querySelectorAll('#events .request').length") == (0 if scenario == "readOnly" else actions)
         if scenario != "readOnly":
-            assert ff.js("return document.querySelectorAll('#repeatResults button').length") == 3
-            ff.call("WebDriver:ElementSendKeys", id=ff.element("#repeatResults li:nth-child(2) button"), text="\ue007")
+            ids = ff.js("return [...document.querySelectorAll('#events .request')].map(el => el.dataset.id).reverse()")
+            links = [[f"View row {row}"] for row in ids]
+            if scenario == "variable":
+                links.insert(1, [])
+            assert len(links) == len(sequence)
+            assert ff.js("""
+                return [...document.querySelectorAll('#repeatResults article ol li')].map(item =>
+                    [...item.querySelectorAll('button')].map(el => el.textContent))
+            """) == links
+            if baseline:
+                assert "Company unknown" in ff.js("return document.querySelector('#repeatResults article').innerText")
+                assert "standard" in ff.js("return document.querySelector('#repeatResults').innerText").lower()
+            selected = 3 if baseline else 2
+            link = ff.element(f"#repeatResults li:nth-child({selected}) button")
+            ff.call("WebDriver:ElementSendKeys", id=link, text="\ue007")
             wait_for(lambda: ff.js("return document.activeElement.id === 'details'"), "repeat row focus")
+            assert f"Pass {selected}" in ff.js("return document.querySelector('#details').innerText")
             clean(ff.js("return document.querySelector('#details').innerText"))
         clean(ff.js("return document.querySelector('#repeatResults').innerText"))
-        clean(ff.js("return Promise.all([browser.storage.local.get(null), browser.storage.session.get(null)])"))
+        clean(ff.js("return Promise.all([browser.storage.local.get(null), browser.storage.session.get(null)])"), stored=True)
         ff.switch(popup)
         receipt = command("receipt")
-        clean(receipt)
-        assert not re.search(r'classification|"pass":|"category":|followed the changes|Same value each time',
-                             json.dumps(receipt))
+        clean(receipt, stored=True)
         assert any(e.get("type") == "xmlhttprequest" for e in receipt["snapshot"]["events"])
         if scenario == "digest":
             open_panel(ff, "#inspect", "inspector.html", "#saveHistory")
@@ -738,7 +781,7 @@ def check_repeated_address(ff, server, page, popup, tab_id, command, screenshots
             ff.call("WebDriver:CloseWindow")
             ff.switch(popup)
             ff.click("#back")
-        if scenario == "query":
+        if scenario == "query" and not baseline:
             ff.switch(page)
             ff.js("""
                 return (async () => {
@@ -786,7 +829,7 @@ def check_repeated_address(ff, server, page, popup, tab_id, command, screenshots
             && !document.getElementById('events').childElementCount
             && !document.getElementById('repeatResults').textContent
     """), "Trace stopped without erasing the live test"
-    ff.click("#repeat")
+    ff.click(start)
     ready(1)
     ff.switch(page)
     ff.navigate(server.url)
@@ -797,8 +840,108 @@ def check_repeated_address(ff, server, page, popup, tab_id, command, screenshots
     ff.switch(popup)
     ff.navigate(f"{ff.popup_url}?tabId={tab_id}")
     if legacy:
-        print("Document identity unavailable. All eight comparisons required Inconclusive.")
-    print("Repeat a test passed 24 live observations, 21 receiver checks, signed evidence separation and erasure.")
+        print(f"Document identity unavailable. All {len(cases)} comparisons required Inconclusive.")
+    if baseline:
+        print("Baseline passed 25 live passes, 24 receiver checks, signed evidence separation and erasure.")
+    else:
+        print("Repeat a test passed 24 live observations, 21 receiver checks, signed evidence separation and erasure.")
+
+
+def check_history_comparison(ff, original, screenshots):
+    """Compare two profile-signed snapshots with and without an unchanged visit."""
+    baseline_id = ff.js("""
+        const snapshot = arguments[0]
+        snapshot.events[2].status = 404
+        return Receipts.create(snapshot).then(record => SnapshotHistory.save(record, 1))
+    """, original["snapshot"])
+    # Add a second saved copy as another inspector tab would. Its rows are
+    # deliberately ordered differently, with no initial canvas observation.
+    other_id = ff.js("""
+        const snapshot = arguments[0]
+        const [, , analytics, image] = snapshot.events
+        const time = new Date().toISOString()
+        return Receipts.create({...snapshot, events:[
+          {...image, host:"b.test", time},
+          {...analytics, time},
+          {...image, host:"z.test", status:204, time}
+        ]}).then(record => SnapshotHistory.save(record, 1))
+    """, original["snapshot"])
+
+    def visible(selector):
+        return ff.js("return !!document.querySelector(arguments[0])?.getClientRects().length", selector)
+
+    def use_saved(snapshot_id, additional=None):
+        ff.click("#compareToggle")
+        wait_for(lambda: visible("#comparisonPanel"), "comparison panel")
+        options = wait_for(lambda: ff.js("""
+            return Array.from(document.getElementById("compareSaved").options, item => item.value).filter(Boolean)
+        """), "other saved snapshot")
+        expected = [str(snapshot_id)] + ([str(additional)] if additional else [])
+        assert options == expected, "Picker should exclude the displayed checkpoint"
+        ff.js("""
+            const picker = document.querySelector("#compareSaved")
+            picker.value = arguments[0]
+            picker.dispatchEvent(new Event("change", {bubbles:true}))
+        """, str(snapshot_id))
+        ff.click("#useComparison")
+        wait_for(lambda: visible("#comparisonResult"), "verified history comparison")
+        assert not visible("#comparisonError")
+
+    use_saved(other_id, baseline_id)
+    assert "partial" in ff.js("return document.querySelector('#comparisonWarnings').innerText").lower()
+    group = '#comparisonRows .comparisonGroup[data-kind="{}"]'
+    for kind, host in (("onlyA", "a.test"), ("onlyB", "b.test"), ("changed", "z.test")):
+        assert host in ff.js("return document.querySelector(arguments[0]).innerText", group.format(kind))
+    assert not visible(group.format("same"))
+    ff.click("#includeSame")
+    assert "analytics.google.com" in ff.js("return document.querySelector(arguments[0]).innerText",
+                                           group.format("same"))
+    for side, row in (("A", 2), ("B", 3)):
+        button = group.format("changed") + f' button[data-side="{side}"]'
+        ff.call("WebDriver:ElementSendKeys", id=ff.element(button), text="\ue007")
+        wait_for(lambda: visible(f'#comparisonEvidence tr[data-row="{row}"]'), "original " + side + " row")
+        assert visible("#comparisonResult")
+        assert ff.js("""return Array.from(document.querySelectorAll('#comparisonEvidence tr[data-row]'),
+            tr => Number(tr.dataset.row))""") == [row]
+        detail = ff.js("return document.querySelector('#comparisonEvidence').innerText")
+        assert "Receipt " + side in detail and ("Cancelled" if side == "A" else "HTTP 204") in detail
+    ff.screenshot(screenshots, "receipt-comparison")
+    ff.click("#repeatBaseline summary")
+    ff.js("""
+        const menu = document.querySelector("#baselineSaved")
+        menu.value = arguments[0]
+        menu.dispatchEvent(new Event("change"))
+    """, str(baseline_id))
+    ff.click("#useBaseline")
+    wait_for(lambda: visible(group.format("varied")), "variable baseline")
+    assert "analytics.google.com" in ff.js("return document.querySelector(arguments[0]).innerText",
+                                         group.format("varied"))
+    assert visible(group.format("changed"))
+    ff.click(group.format("varied") + ' button[data-side="Repeat"]')
+    assert visible('#comparisonEvidence tr[data-row="3"]')
+    assert "HTTP 404" in ff.js("return document.querySelector('#comparisonEvidence').innerText")
+    ff.screenshot(screenshots, "three-visits")
+    ff.click("#removeBaseline")
+    wait_for(lambda: visible("#comparisonResult"), "recovered pair")
+    assert not visible(group.format("varied"))
+    assert ff.js("return document.querySelector('#comparisonSources').childElementCount") == 2
+    ff.click("#closeComparison")
+    assert not visible("#comparisonPanel")
+    assert not ff.js("return !!document.querySelector('#comparisonRows .comparisonGroup, #comparisonEvidence tr[data-row]')")
+    assert ff.js("return document.querySelector('#site').innerText") == original["snapshot"]["site"]
+    ff.js("return SnapshotHistory.remove(arguments[0])", [other_id, baseline_id])
+
+    # Distinct checkpoints with identical observations are valid inputs.
+    repeated_id = ff.js("""return Receipts.create(arguments[0])
+        .then(copy => SnapshotHistory.save(copy, 1))""", original["snapshot"])
+    use_saved(repeated_id)
+    if not ff.js("return document.getElementById('includeSame').checked"):
+        ff.click("#includeSame")
+    assert ff.js("""return [...document.querySelectorAll('#comparisonRows .comparisonGroup')]
+        .map(item => item.dataset.kind)""") == ["same"] * 3
+    ff.click("#closeComparison")
+    ff.js("return SnapshotHistory.remove([arguments[0]])", repeated_id)
+    print("Verified signed history comparison, original row numbers and cleared comparison.")
 
 
 def check_page_summary(ff, directory, screenshots):
@@ -878,6 +1021,8 @@ def check_page_summary(ff, directory, screenshots):
     wait_for(lambda: ff.js("return document.querySelector('#origin').textContent.includes('Local history')"),
              "saved summary")
     assert labels() == expected and count() == 3
+    check_history_comparison(ff, record, screenshots)
+    assert labels() == expected and count() == 3
     enter(jump)
     path = directory / "summary.json"
 
@@ -895,6 +1040,8 @@ def check_page_summary(ff, directory, screenshots):
     wait_for(lambda: ff.js("return !document.querySelector('#notice').hidden"), "rejected summary")
     assert ff.js("return document.querySelector('#report').hidden && !document.querySelector('#story').textContent")
     assert not count("#groups tr, #findings li")
+    if ff.js("return document.getElementById('historyPanel').hidden"):
+        ff.click("#showHistory")
     ff.click("#historyList .removeHistory")
     ff.click("#confirmDelete")
     wait_for(lambda: ff.js("return document.querySelector('#historyCount').innerText.includes('No saved snapshots')"),
@@ -965,7 +1112,7 @@ def check_navigation(ff, server, page, popup, command):
     print("Tab block and signed attribution verified after HTTP 204 and cached Back and Forward.")
 
 
-def exercise(ff, server, directory, rounds, screenshots, repeat=False):
+def exercise(ff, server, directory, rounds, screenshots, repeat=False, baseline=False):
     page = ff.call("WebDriver:GetWindowHandle")["value"]
     ff.navigate(server.url)
     assert ff.js("return document.title") == "Transparency Engine test page"
@@ -982,8 +1129,12 @@ def exercise(ff, server, directory, rounds, screenshots, repeat=False):
         return ff.js("return browser.runtime.sendMessage(arguments[0])",
                      dict(type=name, tabId=tab_id, site="localhost") | values)
 
-    if repeat:
-        return check_repeated_address(ff, server, page, popup, tab_id, command, screenshots)
+    if repeat or baseline:
+        if repeat:
+            check_repeated_address(ff, server, page, popup, tab_id, command, screenshots)
+        if baseline:
+            check_repeated_address(ff, server, page, popup, tab_id, command, screenshots, baseline=True)
+        return
 
     def load_image(selector):
         ff.switch(page)
@@ -1157,6 +1308,7 @@ def exercise(ff, server, directory, rounds, screenshots, repeat=False):
     print("Verified opt-in URL and audio signals, history, alias review and tab block at the receiver.")
     check_stages_and_cleanup(ff, server, page, popup, tab_id, command)
     check_repeated_address(ff, server, page, popup, tab_id, command, screenshots)
+    check_repeated_address(ff, server, page, popup, tab_id, command, screenshots, baseline=True)
     check_navigation(ff, server, page, popup, command)
 
 
@@ -1164,6 +1316,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--addon", type=Path, default=EXTENSION, help="Unpacked extension directory or ZIP")
     parser.add_argument("--repeat", action="store_true", help="Only the three-pass test cases")
+    parser.add_argument("--baseline", action="store_true", help="Only the five-pass baseline cases")
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--screenshots", type=Path, help="Directory for PNGs and the A4 test PDF")
     args = parser.parse_args()
@@ -1173,7 +1326,7 @@ def main():
         directory = Path(td)
         with browser(directory, args.addon) as driver:
             try:
-                exercise(driver, server, directory, args.rounds, args.screenshots, args.repeat)
+                exercise(driver, server, directory, args.rounds, args.screenshots, args.repeat, args.baseline)
             except Exception:
                 if not os.environ.get("CI"):
                     print(driver.js("return document.body?.innerText"))

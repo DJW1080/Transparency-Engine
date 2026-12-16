@@ -347,3 +347,17 @@ test("Chromium Clear stores the reset sent to frames and accepts only the latest
   chrome.runtime.onMessage.fire({...report, epoch:current.epoch}, script, () => {});
   assert.equal((await state()).events.length, 1);
 });
+
+test("Chromium Trace can sample the protection mode without gaining popup commands",async () => {
+  const {chrome,change} = createWorker();
+  const sender = {id:popup.id,url:"chrome-extension://pilot/trace.html#12.test"};
+  const sample = () => new Promise(resolve => {
+    assert.equal(chrome.runtime.onMessage.fire({type:"traceMode"},sender,resolve),true);
+  });
+  assert.equal(await sample(),"strict");
+  assert((await change("mode",{mode:"standard"})).ok);
+  assert.equal(await sample(),"standard");
+  for (const [type,source] of [["state",sender],["mode",sender],["traceMode",script],["traceMode",{...sender,id:"unrelated"}]]) {
+    assert.equal(chrome.runtime.onMessage.fire({type,tabId:12},source,assert.fail),undefined);
+  }
+});

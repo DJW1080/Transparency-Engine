@@ -43,7 +43,7 @@
     </label>
     <button id="resetExample">Reset example</button>
   </details>
-  <p>Start a pass in Trace and paste the displayed address here. Perform the action once, wait for the result and end the pass in Trace. Repeat for all three passes.</p>
+  <p>Start a pass in Trace and paste the displayed address here. Perform the action once, wait for the result and end the pass in Trace. Repeat for <strong id="sequence">three passes · A → B → A</strong>.</p>
   <label for="sample">Test address</label>
   <input id="sample" type="email" autocomplete="off" spellcheck="false" maxlength="51">
   <button id="perform">Perform action</button>
@@ -52,6 +52,8 @@
 <script>
 "use strict";
 const el = id => document.getElementById(id);
+const count = new URLSearchParams(location.search).get("passes") === "5" ? 5 : 3;
+if (count === 5) el("sequence").textContent = "five passes · A → A → B → B → A";
 const sample = el("sample"), fixed = el("fixed"), feedback = el("feedback");
 const example = el("example"), perform = el("perform"), reset = el("resetExample");
 const valid = value => /^te-[a-f0-9]{32}@example[.]invalid$/.test(value);
@@ -104,7 +106,7 @@ perform.onclick = async () => {
     feedback.textContent = "No confirmation. Reset the example and clear Trace before retrying.";
   } finally {
     reset.disabled = example.disabled = false;
-    perform.disabled = pass >= 3 || feedback.dataset.ok !== "true";
+    perform.disabled = pass >= count || feedback.dataset.ok !== "true";
   }
 };
 </script>

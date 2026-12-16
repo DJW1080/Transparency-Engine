@@ -17,6 +17,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const { values } = parseArgs({ options: {
   edge: { type: "boolean", default: false },
   repeat: { type: "boolean", default: false },
+  baseline: { type: "boolean", default: false },
   restore: { type: "boolean", default: false },
   addon: { type: "string" },
   rounds: { type: "string", default: "1" },
@@ -354,6 +355,14 @@ async function checkTraceTools(trace) {
   await lab.check("#checkBody");
   await lab.locator("#result").filter({ hasText: /follows/i }).waitFor();
   assert.deepEqual(await matches(), ["A", "B", "A"]);
+  await lab.check("#baselineMode");
+  await lab.locator("#matched td").nth(4).waitFor();
+  assert(!await lab.isChecked("#checkBody"));
+  await lab.click('[data-case="variable"]');
+  assert.deepEqual(await matches(), ["A","Hash A","B","B","A"]);
+  assert.equal(await lab.locator("#finding").getAttribute("data-result"), "variable");
+  await lab.click('[data-case="post"]');
+  assert.equal(await lab.locator("#finding").getAttribute("data-result"), "inconclusive");
   await lab.close();
 
   const aliases = await openTool(trace, 'nav a[href="aliases.html"]', "aliases.html");
@@ -621,9 +630,11 @@ async function checkTrace(page, popup, change) {
   console.log("Verified opt-in trace, request comparison, stop, navigation cleanup, synthetic flow cases and alias lifecycle.");
 }
 
-async function checkRepeatedAddress(page, popup, change, url) {
+async function checkRepeatedAddress(page, popup, change, url, baseline = false) {
   const cases = JSON.parse(await readFile("tests/repeat-cases.json", "utf8"));
-  await page.goto(url + "repeat");
+  const sequence = baseline ? "AABBA" : "ABA";
+  const start = baseline ? "#baseline" : "#repeat";
+  await page.goto(url + (baseline ? "repeat?passes=5" : "repeat"));
   await popup.reload();
   const trace = await openTool(popup, "#trace", "trace.html");
   const address = trace.locator("#repeatAddress");
@@ -631,14 +642,17 @@ async function checkRepeatedAddress(page, popup, change, url) {
   const secrets = new Set();
   function checkClean(value, stored = false) {
     const data = JSON.stringify(value);
-    if (stored) assert(!/classification|"pass":|"category":|followed the changes|Same value each time/.test(data));
+    if (stored) assert(!/classification|"pass":|"category":|followed the changes|Same value each time|Baseline varied|"AABBA"/.test(data));
     assert(!/te-[0-9a-f]{32}|example\.invalid|repeatAddress|testHint|queryHint|trialMatch|passNumber|\/probe\?/.test(data),
       "Live test data escaped its scope");
     for (const token of secrets) assert(!data.includes(token), "Generated marker or digest leaked");
   }
 
   await page.click("summary");
-  await trace.click("#repeat");
+  await trace.locator("#options").waitFor();
+  assert(await trace.isVisible(start), sequence + " test unavailable in Trace");
+  if (baseline) await storeShot(trace, "baseline-options");
+  await trace.click(start);
   await address.waitFor();
   await trace.emulateMedia({media:"print"});
   assert(await trace.isHidden("#live") && await trace.isVisible("#tracePrintNotice"));
@@ -649,26 +663,29 @@ async function checkRepeatedAddress(page, popup, change, url) {
     await trace.locator("#startPass:enabled").waitFor();
     assert.equal(await trace.locator("#repeatResults h3,#events .request").count(),0);
   }
-  const pending = Object.keys(cases);
+  const pending = baseline ? ["query", "digest", "independent", "variable", "post"] : Object.keys(cases);
   const uncertain = new Set();
   while (pending.length) {
     const scenario = pending.shift();
-    const expected = cases[scenario];
-    console.log("Testing", scenario);
+    const expected = scenario === "variable" ? "Baseline varied" : cases[scenario];
+    console.log("Testing", sequence, scenario);
     await page.click("#resetExample");
-    await page.selectOption("#example",scenario);
+    await page.selectOption("#example", scenario === "variable" ? "query" : scenario);
     assert.equal(await page.isVisible("#fixed"), scenario === "noRead");
-    let first;
-    for (let pass = 1; pass <= 3; pass++) {
-      await trace.locator("#passStatus").filter({hasText:"Pass " + pass + " of 3"}).waitFor();
+    const addresses = {};
+    let actions = 0;
+    for (let pass = 1; pass <= sequence.length; pass++) {
+      const label = sequence[pass - 1];
+      await trace.locator("#passStatus").filter({hasText:"Pass " + pass + " of " + sequence.length}).waitFor();
       await trace.locator("#startPass:enabled").waitFor();
       const current = await address.inputValue();
       assert(/^te-[0-9a-f]{32}@example\.invalid$/.test(current));
-      if (pass === 1) {
-        assert(!secrets.has(current), "Clear did not rotate test values");
-        first = current;
-        if (scenario === "noRead") await page.fill("#fixed",first);
-      } else assert.equal(first === current,pass === 3);
+      if (!addresses[label]) {
+        assert(!secrets.has(current), "Expected a new test value for " + label);
+        addresses[label] = current;
+      }
+      assert(addresses[label] === current, "Unexpected address on pass " + pass);
+      if (pass === 1 && scenario === "noRead") await page.fill("#fixed",current);
       secrets.add(current);
       secrets.add(sha(current));
       await trace.press("#startPass","Enter");
@@ -677,15 +694,22 @@ async function checkRepeatedAddress(page, popup, change, url) {
       // The real UI deliberately leaves a boundary-timestamped row unassigned.
       const started = await trace.evaluate(() => Date.now());
       await trace.waitForFunction(t => Date.now() > t, started);
+      // A missing request in the second unchanged pass must invalidate
+      // the pattern, even though every other pass matches its address.
+      if (scenario === "variable" && pass === 2) {
+        await trace.click("#endPass");
+        continue;
+      }
+      actions++;
       await trace.click("#return");
       await page.bringToFront();
       await page.fill("#sample",current);
       const fromReceiver = scenario === "readOnly" ? null :
         page.waitForResponse(r => new URL(r.url()).pathname === "/probe");
       await page.click("#perform");
-      await page.locator('#feedback[data-pass="' + pass + '"][data-ok="true"]').waitFor();
+      await page.locator('#feedback[data-pass="' + actions + '"][data-ok="true"]').waitFor();
       if (fromReceiver) {
-        const sent = ["noRead","independent"].includes(scenario) ? first :
+        const sent = ["noRead","independent"].includes(scenario) ? addresses.A :
           scenario === "digest" ? sha(current) : scenario === "unrelated" ? "counter" :
           scenario === "otherEncoding" ? Buffer.from(current).toString("base64") : current;
         const response = await fromReceiver;
@@ -694,7 +718,7 @@ async function checkRepeatedAddress(page, popup, change, url) {
         // Newest rows appear first. Require every observed response, not
         // just the oldest row, before advancing to the next interval.
         await trace.waitForFunction(n => [...document.querySelectorAll("#events .request")]
-          .filter(el => el.textContent.includes("HTTP 200")).length === n, pass);
+          .filter(el => el.textContent.includes("HTTP 200")).length === n, actions);
       }
       await trace.bringToFront();
       await trace.click("#endPass");
@@ -703,11 +727,11 @@ async function checkRepeatedAddress(page, popup, change, url) {
     await verdicts.first().waitFor();
     // Exercise the recovery offered to a user when the browser's start
     // timestamp is ambiguous. This observation must not count as any of
-    // the 24 clean passes. Never retry a wrong verdict or a missing link.
+    // the clean passes. Never retry a wrong verdict or a missing link.
     if (await trace.locator("#gaps").textContent() === "A request start arrived late or its timing was uncertain.") {
       assert.notEqual(scenario,"readOnly");
       assert.deepEqual(await verdicts.allTextContents(),["Inconclusive"]);
-      assert.equal(await trace.locator("#events .request").count(),3);
+      assert.equal(await trace.locator("#events .request").count(),actions);
       assert.match(await trace.innerText("#repeatResults"),/Clear rows and repeat the test/);
       checkClean(await trace.innerText("#repeatResults"));
       checkClean(await change("receipt"),true);
@@ -719,9 +743,10 @@ async function checkRepeatedAddress(page, popup, change, url) {
       continue;
     }
     assert.deepEqual(await verdicts.allTextContents(),[expected],scenario);
+    if (scenario === "variable") await storeShot(trace, "baseline-varied");
     if (scenario === "query") {
       assert(!await address.inputValue(), "A completed test still displays an address");
-      await storeShot(trace, "repeat");
+      await storeShot(trace, baseline ? "baseline" : "repeat");
       await trace.emulateMedia({media:"print"});
       assert(await trace.isHidden("#repeatResults"));
       await trace.emulateMedia({media:"screen"});
@@ -732,20 +757,33 @@ async function checkRepeatedAddress(page, popup, change, url) {
       await trace.emulateMedia({forcedColors:"none"});
       await trace.setViewportSize(size);
     }
-    assert.equal(await trace.locator("#events .request").count(),scenario === "readOnly" ? 0 : 3);
+    assert.equal(await trace.locator("#events .request").count(),scenario === "readOnly" ? 0 : actions);
     assert.equal(await trace.locator("#events .read,#events .call").count(),0);
     const ids = await trace.locator("#events .request").evaluateAll(items => items.map(el => el.dataset.id).reverse());
     const links = ids.map(id => "View row " + id);
     if (scenario !== "readOnly") {
       const rows = trace.locator("#repeatResults button");
-      for (let n = 1; n <= 3; n++) {
-        const link = trace.locator("#repeatResults li").nth(n - 1).locator("button");
+      const passes = trace.locator("#repeatResults article ol li");
+      assert.equal(await passes.count(),sequence.length);
+      let index = 0;
+      for (let n = 1; n <= sequence.length; n++) {
+        const link = passes.nth(n - 1).locator("button");
+        if (scenario === "variable" && n === 2) {
+          assert.equal(await link.count(),0);
+          continue;
+        }
         assert.equal(await link.count(),1, "Expected one trace link for pass " + n);
-        assert.equal(await link.innerText(),links[n-1]);
+        assert.equal(await link.innerText(),links[index++]);
       }
-      assert.equal(await rows.count(),3);
-      await rows.nth(1).press("Enter");
+      assert.equal(await rows.count(), actions);
+      if (baseline) {
+        assert.match(await trace.innerText("#repeatResults article"), /Company unknown/);
+        assert.match(await trace.innerText("#repeatResults"), /standard/i);
+      }
+      const selected = baseline ? 3 : 2;
+      await passes.nth(selected - 1).locator("button").press("Enter");
       await trace.locator("#details:focus").waitFor();
+      assert((await trace.innerText("#details")).includes("Pass " + selected));
       checkClean(await trace.innerText("#details"));
     }
     checkClean(await trace.innerText("#repeatResults"));
@@ -771,7 +809,7 @@ async function checkRepeatedAddress(page, popup, change, url) {
       await print.close();
       await popup.click("#back");
     }
-    if (scenario === "query") {
+    if (scenario === "query" && !baseline) {
       // The row count stays at 200 from the first eviction onwards. Wait
       // for the specific evictions before checking which links must remain.
       const more = count => page.evaluate(async n => {
@@ -801,13 +839,167 @@ async function checkRepeatedAddress(page, popup, change, url) {
   }
   await trace.click("#stop");
   assert.equal(await address.inputValue(),"");
-  await trace.click("#repeat");
+  await trace.click(start);
   await address.waitFor();
   await page.goto(url);
   await trace.locator("#repeatBox").waitFor({state:"hidden"});
   assert.equal(await address.inputValue(),"");
   await trace.close();
-  console.log("Repeat a test passed 24 live observations, 21 receiver checks, signed evidence separation and erasure.");
+  console.log(baseline ?
+    "Baseline passed 25 live passes, 24 receiver checks, signed evidence separation and erasure." :
+    "Repeat a test passed 24 live observations, 21 receiver checks, signed evidence separation and erasure.");
+}
+
+async function checkReceiptComparison(report, original) {
+  const repeat = await report.evaluate(snapshot => {
+    snapshot.events[2].status = 404;
+    return Receipts.create(snapshot);
+  }, original.snapshot);
+  // The selected finding in A shows just row 2. Compare the entire signed
+  // snapshot, including rows hidden by that selection. B has no canvas row.
+  const second = await report.evaluate(snapshot => {
+    const [, , analytics, image] = snapshot.events;
+    const time = new Date().toISOString();
+    return Receipts.create({...snapshot, events:[
+      {...image, host:"b.test", time},
+      {...analytics, time},
+      {...image, host:"z.test", status:204, time}
+    ]});
+  }, original.snapshot);
+  async function choose(record) {
+    const [picker] = await Promise.all([
+      report.waitForEvent("filechooser"), report.click("#chooseComparison")
+    ]);
+    assert.equal(await picker.element().getAttribute("id"),"compareFile");
+    await picker.setFiles({name:"comparison.json", mimeType:"application/json",
+      buffer:Buffer.from(JSON.stringify(record))});
+  }
+  const group = kind => report.locator('#comparisonRows .comparisonGroup[data-kind="' + kind + '"]');
+  const result = report.locator("#comparisonResult");
+  const error = report.locator("#comparisonError");
+  const evidence = report.locator("#comparisonEvidence tr[data-row]");
+  const story = await report.innerText("#story");
+  await report.press("#compareToggle","Enter");
+  await report.locator("#comparisonPanel").waitFor();
+  await choose(second);
+  await result.waitFor();
+  assert(await error.isHidden());
+  assert.match(await report.innerText("#comparisonWarnings"),/partial/i);
+  const keys = await report.textContent("#comparisonKeys");
+  for (const record of [original,second]) {
+    assert(keys.includes(record.checkpoint));
+    assert(keys.includes(record.fingerprint));
+  }
+  for (const [kind,host] of [["onlyA","a.test"],["onlyB","b.test"],["changed","z.test"]]) {
+    assert((await group(kind).innerText()).includes(host),kind);
+  }
+  assert(await group("same").isHidden());
+  await report.check("#includeSame");
+  assert((await group("same").innerText()).includes("analytics.google.com"));
+  for (const [kind,side,row] of [["onlyA","A",4],["onlyB","B",1],["changed","A",2],["changed","B",3]]) {
+    await group(kind).locator('button[data-side="' + side + '"]').press("Enter");
+    await report.locator('#comparisonEvidence tr[data-row="' + row + '"]').waitFor();
+    assert(await result.isVisible());
+    assert.deepEqual(await evidence.evaluateAll(rows => rows.map(r => Number(r.dataset.row))),[row]);
+    assert((await report.innerText("#comparisonEvidence")).includes("Receipt " + side));
+    if (kind === "changed") assert.match(await evidence.innerText(),side === "A" ? /Failed/ : /HTTP 204/);
+  }
+  await screenshot(report,"receipt-comparison");
+  await report.click("#repeatBaseline summary");
+  const addRepeat = () => report.setInputFiles("#baselineFile",{name:"repeat.json",
+    mimeType:"application/json", buffer:Buffer.from(JSON.stringify(repeat))});
+  await addRepeat();
+  await group("varied").waitFor();
+  assert.match(await group("varied").innerText(),/analytics\.google\.com/);
+  assert.match(await group("changed").innerText(),/z\.test/);
+  await group("varied").locator('[data-side="Repeat"]').press("Enter");
+  assert.match(await evidence.innerText(),/#3 .*HTTP 404/s);
+  await screenshot(report,"three-visits");
+  repeat.snapshot.events[2].host = "edited-repeat.test";
+  await addRepeat();
+  await error.waitFor();
+  assert.equal(await report.textContent("#comparisonRows"),"");
+  assert.equal(await report.textContent("#comparisonKeys"),"");
+  assert.doesNotMatch(await report.innerText("#comparisonPanel"), /edited-repeat\.test/);
+  await report.click("#removeBaseline");
+  await result.waitFor();
+  assert.equal(await report.locator("#comparisonSources > div").count(),2);
+  assert.equal(await group("varied").count(),0);
+
+  // A modified second file must clear the previous comparison, leaving A
+  // available for review. No value from the invalid file belongs in the UI.
+  second.snapshot.events[0].host = "tampered-b.test";
+  await choose(second);
+  await error.waitFor();
+  assert(await result.isHidden());
+  assert.equal(await report.locator("#comparisonRows .comparisonGroup").count(),0);
+  assert.equal(await evidence.count(),0);
+  assert.equal(await report.textContent("#comparisonKeys"),"");
+  assert.doesNotMatch(await report.innerText("#comparisonPanel"),/tampered-b\.test/);
+  await report.click("#closeComparison");
+  assert(await report.isHidden("#comparisonPanel"));
+  assert(await report.isVisible("#story"));
+  assert.equal(await report.innerText("#story"),story);
+  assert.equal(await report.innerText("#site"),original.snapshot.site);
+  console.log("Verified signed file comparison, original row numbers and rejection of edited second receipt.");
+}
+
+async function checkRepeatExpiry(report, record) {
+  // Keep A live and B imported. Only the additional history item should expire.
+  const {id,expires,b} = await report.evaluate(async snapshot => {
+    const repeat = await Receipts.create({...snapshot, events:snapshot.events.slice(0,3)});
+    const id = await SnapshotHistory.save(repeat,1);
+    const {expires} = (await SnapshotHistory.list()).find(row => row.id === id);
+    const b = await Receipts.create({...snapshot, events:snapshot.events.slice(1,3)});
+    Date.now = () => expires - 250;
+    return {id,expires,b};
+  },record.snapshot);
+  await report.click("#compareToggle");
+  await report.setInputFiles("#compareFile",{name:"b.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(b))});
+  await report.click("#repeatBaseline summary");
+  await report.selectOption("#baselineSaved",String(id));
+  await report.click("#useBaseline");
+  await report.locator("#baselineGuide").waitFor();
+  await report.evaluate(time => {Date.now = () => time;},expires);
+  await report.locator("#comparisonError").filter({hasText:/expired/}).waitFor();
+  assert.equal(await report.textContent("#comparisonRows"),"");
+  assert.equal(await report.textContent("#comparisonKeys"),"");
+  await report.click("#removeBaseline");
+  await report.locator("#comparisonResult").waitFor();
+  assert.equal(await report.locator("#comparisonSources > div").count(),2);
+  assert.equal(await report.evaluate(async () => (await SnapshotHistory.list()).length),0);
+  await report.close();
+  console.log("Verified repeat expiry and recovery of the original file comparison.");
+}
+
+async function checkComparisonExpiry(report, record) {
+  // Only this disposable inspector sees the simulated time. Its timers,
+  // history transactions and signature checks still use the real APIs.
+  const {expires, second} = await report.evaluate(async a => {
+    const id = await SnapshotHistory.save(a, 1);
+    const {expires} = (await SnapshotHistory.list()).find(row => row.id === id);
+    const second = await Receipts.create({...a.snapshot, events:a.snapshot.events.slice(1,3)});
+    Date.now = () => expires - 250;
+    return {expires, second};
+  }, record);
+  await report.click("#showHistory");
+  await report.click("#historyList .openHistory");
+  await report.locator("#origin").filter({hasText:/Local history/}).waitFor();
+  if (await report.isVisible("#historyPanel")) await report.click("#showHistory");
+  await report.click("#compareToggle");
+  await report.setInputFiles("#compareFile", {name:"second.json", mimeType:"application/json",
+    buffer:Buffer.from(JSON.stringify(second))});
+  await report.locator("#comparisonResult").waitFor();
+  assert(await report.isHidden("#historyPanel"));
+  assert(await report.locator("#comparisonRows .comparisonGroup").count() > 0);
+  await report.evaluate(time => { Date.now = () => time; }, expires);
+  await report.locator("#report").waitFor({state:"hidden"});
+  assert(await report.isHidden("#comparisonResult"));
+  assert.equal(await report.locator("#comparisonRows").textContent(),"");
+  assert.equal(await report.locator("#comparisonKeys").textContent(),"");
+  assert.equal(await report.evaluate(async () => (await SnapshotHistory.list()).length),0);
+  await report.close();
+  console.log("Verified expiry of receipt A while comparing a file with local history hidden.");
 }
 
 async function checkPageSummary(popup) {
@@ -879,24 +1071,30 @@ async function checkPageSummary(popup) {
   assert.deepEqual(await labels(report), expected);
   assert.equal(await report.locator("tbody tr").count(), 3);
   await jump.press("Enter");
-  const upload = () => report.setInputFiles("#file", {name:"summary.json",
-    mimeType:"application/json", buffer:Buffer.from(JSON.stringify(record))});
+  const upload = (file = record) => report.setInputFiles("#file", {name:"summary.json",
+    mimeType:"application/json", buffer:Buffer.from(JSON.stringify(file))});
   await upload();
   await report.locator("#origin").filter({hasText:/^Signature/}).waitFor();
   assert.deepEqual(await labels(report), expected);
   assert.equal(await report.locator("tbody tr").count(), 3);
   await jump.press("Enter");
-  record.snapshot.events[1].host = "edited.test";
-  await upload();
+  await checkReceiptComparison(report, record);
+  assert.deepEqual(await labels(report), expected);
+  const altered = structuredClone(record);
+  altered.snapshot.events[1].host = "edited.test";
+  await upload(altered);
   await report.locator("#notice").waitFor();
   assert(await report.isHidden("#report"));
   assert.equal(await report.locator("#groups tr, #findings li").count(), 0);
   assert.equal(await report.textContent("#story"), "");
+  if (await report.isHidden("#historyPanel")) await report.click("#showHistory");
   await report.click("#historyList .removeHistory");
   await report.click("#confirmDelete");
   await report.locator("#historyCount").filter({hasText:/No saved snapshots/}).waitFor();
   await report.close();
   console.log("Verified summary row focus, filters, print, history, import and rejection of edited JSON.");
+  await checkRepeatExpiry(await open("inspector"), record);
+  await checkComparisonExpiry(await open("inspector"), record);
 }
 
 async function checkAuditRegressions(page, popup, state, change, url) {
@@ -1217,6 +1415,7 @@ async function exercise(ctx, url) {
   console.log("Verified opt-in URL and audio signals, history, alias review and tab block at the receiver.");
   await checkAuditRegressions(page, popup, state, change, url);
   await checkRepeatedAddress(page, popup, change, url);
+  await checkRepeatedAddress(page, popup, change, url, true);
 
   // A separate site and a DNS-style destination allow testing both exact
   // hostname matching and the documented subdomain scope on the top frame.
@@ -1269,11 +1468,12 @@ try {
   await cp(source, addon, { recursive: true, filter: path => basename(path) !== "_metadata" });
   browser = await launch();
   console.log(values.edge ? browserName : "Chromium", browser.browser().version(), "extension", manifest.version);
-  if (values.repeat) {
+  if (values.repeat || values.baseline) {
     const page = browser.pages()[0];
     await page.goto(url);
     const {popup, change} = await openPopup(browser, page);
-    await checkRepeatedAddress(page, popup, change, url);
+    if (values.repeat) await checkRepeatedAddress(page, popup, change, url);
+    if (values.baseline) await checkRepeatedAddress(page, popup, change, url, true);
   } else if (values.restore) {
     await checkRestores(browser, url);
   } else {

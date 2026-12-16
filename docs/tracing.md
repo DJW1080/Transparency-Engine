@@ -1,5 +1,7 @@
 # Trace my data
 
+In **0.10.0** choose **Start controlled test** for five passes on a single test page. The extra A and B passes check whether the observations repeat with identical input. [Run the guided exercise](stage-10.md#run-a-live-test) or use **Flow lab → Controlled test** to try it offline. The three-pass **Repeat a test** remains available.
+
 From **0.7.1**, [follow a generated test address](stage-7.md#follow-a-test-address) on your own test page, or try the [two local email cases](stage-6.md#try-the-two-email-cases). Trace can check request URLs for email-shaped query values in memory without saving the values. This is separate from email field monitoring. It also supports optional audio buffer reports and shows when the browser prepared to send. From 0.7.0, the ordinary timeline independently records preparation to send and the start of a response when available. These flags can appear in signed snapshots and local history. The URL results and audio reports remain live only.
 
 Version 0.4.0 introduced three local tools to the [Firefox and Chrome pilots](../README.md). Click the shield on a regular website, then choose **Trace ↗**. Check the site shown before starting. You can use **Flow lab** and **Check an alias** without starting a watch.

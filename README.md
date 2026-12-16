@@ -2,6 +2,24 @@
 
 Open the shield to see a page's network activity and canvas signals, change protection and save a signed receipt. The Firefox, Chrome and Microsoft Edge desktop pilots run locally without an account. Each browser profile has its own settings and signing key.
 
+## Stage 10 · Does the change repeat?
+
+**0.10.0 desktop test builds** for Firefox, Chrome and Microsoft Edge. [Installation, examples and checks](docs/stage-10.md) · [Privacy](docs/privacy.md)
+
+- **Trace → Start controlled test** checks five passes on a page you control. Repeat fictional address A twice, try B twice and return to A. See which request patterns follow the value or its SHA-256 digest, which vary at baseline and which remain unclear. Open a row for its destination, outcome and available company evidence.
+- **Inspect → Compare receipts → Check an unchanged visit** adds a second unchanged visit between A and B. The inspector verifies each signature locally and separates ordinary variation from changes in B.
+- [Practise offline](output/Controlled-test-demo.html) or [compare three fictional receipts](output/Compare-receipts-demo.html). Open these HTML files locally. The simulations make no external requests.
+
+## Stage 9 · Compare two signed receipts
+
+**0.9.0 previous candidate** · [Stage 9 ZIPs and instructions](docs/stage-9.md). The published release remains [0.7.1](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.7.1). The 0.8.0 test record and links below refer to the previous candidate.
+
+Choose **Inspect → Compare receipts** to see how two records for the same site differ. Select a count on either side to open the original signed rows. Matching totals can hide a new destination or a changed outcome. The comparison cannot establish cause, consent or delivery.
+
+- [Walkthrough, scope and test results](docs/stage-9.md) · [Original brief and product research](docs/stage-9-research.md)
+- Run `node tools/receipt-demo.mjs` and open `output/Compare-receipts-demo.html` for a self-contained example with fictional data. The demo works offline without installation.
+- To examine your own signed JSON files offline, open [the Inspector](extension/inspector.html) directly from your local copy.
+
 ## Stage 8 · Does the request change with the address?
 
 **0.8.0 test candidate** for [Firefox](#firefox-080), [Chrome](#chrome-080) and [Microsoft Edge](#microsoft-edge-080). These unsigned builds are for desktop test profiles. For the full repeat comparison use Firefox 153+, Chrome 145+ or Edge 145+. The [published release is 0.7.1](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.7.1).
@@ -144,7 +162,7 @@ Use Node.js 22 or later, Python 3.9 or later and desktop Firefox on PATH. Set th
 ```sh
 node --test tests/*.test.mjs
 python3 tools/package.py
-python3 -B tests/firefox.py --addon output/transparency-engine-0.8.0-firefox.zip --rounds 100
+python3 -B tests/firefox.py --addon output/transparency-engine-0.9.0-firefox.zip --rounds 100
 ```
 
 The packaging script checks the manifest and ZIP contents. The integration runner uses a temporary profile, loopback server and Firefox’s built-in Marionette driver. It sets `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1` only for its temporary Firefox subprocess. Run it on a trusted development computer. It loads the popup document as a tab targeting the fixture, exercises the controls, checks the server counts, and verifies both original and altered receipts. Add `--screenshots /tmp/te-check` on Linux to capture images and an A4 sample PDF. Omit `--addon` to test the source directory.
@@ -153,4 +171,4 @@ For optional packaging checks, run `web-ext lint --source-dir=extension` with Mo
 
 ## Licence
 
-Copyright (c) 2026 DJW1080. The [MIT License](LICENSE) applies to this project and is included in all three 0.8.0 extension ZIPs.
+Copyright (c) 2026 DJW1080. The [MIT License](LICENSE) applies to this project and is included in all three 0.8.0 and 0.9.0 extension builds.

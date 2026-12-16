@@ -73,7 +73,8 @@
     return Promise.all(rows.reverse().map(async ({id, expires, receipt}) => {
       try {
         const {snapshot, issuedAt} = await verify(receipt);
-        return {id, expires, issuedAt, site:snapshot.site, gaps:RequestInspector.coverage(snapshot).join(" ")};
+        return {id, expires, issuedAt, site:snapshot.site, checkpoint:receipt.checkpoint,
+          gaps:RequestInspector.coverage(snapshot).join(" ")};
       } catch {
         return {id, expires};
       }

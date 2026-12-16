@@ -12,18 +12,31 @@ input {margin:0;width:17px;height:17px;accent-color:var(--blue)}
 #options p {margin:15px 0 18px;color:#364d67}
 .queryOption {border-top:1px solid #ccdef2;padding-top:16px;font-weight:650}
 #options #queryInfo,#options #testInfo {margin-top:6px}
-.repeatIntro {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;border-bottom:1px solid #ccdef2;padding-bottom:18px;margin-bottom:18px}
-.repeatIntro div {flex:1 1 460px}
+.repeatIntro {border-bottom:1px solid #ccdef2;padding-bottom:18px;margin-bottom:18px}
+.testChoices {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px;margin:16px 0 10px}
+.testChoices div {display:flex;flex-direction:column;align-items:start;background:white;border:1px solid #d6e6f7;padding:16px;border-radius:9px}
+.testChoices div:first-child {border-color:#90c6bd;background:#f6fffc}
+.testChoices button {margin-top:auto}
 #options .repeatIntro p {margin:6px 0 0;font-size:14px}
-#repeat,#startPass,#endPass {background:#086459;color:white;border-color:transparent}
-#repeat:hover,#startPass:enabled:hover,#endPass:enabled:hover {background:#064f49}
+#options .testChoices p {margin-bottom:14px}
+#baseline,#startPass,#endPass {background:#086459;color:white;border-color:transparent}
+#baseline:hover,#startPass:enabled:hover,#endPass:enabled:hover {background:#064f49}
+#passPlan {list-style:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;padding:0;margin:14px 0}
+#passPlan li {border:1px solid #cadfdc;border-radius:6px;background:white;padding:8px;color:#405b63;font-weight:650;text-align:center}
+#passPlan small {display:block;font-weight:450;overflow-wrap:anywhere}
+#passPlan li[data-done] {border-color:#95c8bc;color:#075447;background:#dcf5ed}
+#passPlan li[aria-current] {color:white;background:#086459;border-color:#086459;outline:2px solid currentColor;outline-offset:-4px}
+#passGuide {color:#075447;font-weight:600}
+.controlledSummary {font-weight:650;color:#13344c}
+#repeatResults article[data-result="variable"] h3 {color:#864209}
+#repeatResults article:is([data-result="literal"],[data-result="sha256"]) h3 {color:#075e54}
 #experiment,#repeatBox {padding:16px 20px;margin-bottom:16px;border:1px solid #a4cac5;border-radius:10px;background:#f1faf8}
 #experiment h2,#repeatBox h2,.repeatIntro h2 {font-size:18px;color:#064f49}
 #passActions .controls {margin:12px 0}
 #repeatResults {overflow-wrap:anywhere}
 #repeatResults article {margin:12px 0;background:white;border:1px solid var(--line);border-radius:8px;padding:12px 16px}
 #repeatResults h3 {font-size:17px;margin:6px 0}
-#repeatResults ol {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));list-style:none;padding:0;gap:10px;margin:12px 0 4px}
+#repeatResults ol {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));list-style:none;padding:0;gap:10px;margin:12px 0 4px}
 #repeatResults li {font-size:14px;border-top:1px solid var(--line);padding-top:6px}
 #repeatResults li span {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
 #repeatResults button {color:var(--blue);padding:6px 10px}
@@ -90,6 +103,10 @@ footer {margin:28px 0;padding-top:16px;border-top:1px solid var(--line)}
   #tracePrintNotice {display:block}
 }
 @media(max-width:740px) {
+  #repeatBox {padding:12px}
+  #passPlan {gap:4px}
+  #passPlan li {font-size:13px;padding:6px 1px}
+  #passPlan small {font-size:11px}
   #compareBox {padding:13px}
   #comparison thead th:first-child {width:46%}
   #comparison :is(th,td) {padding:8px 5px}
@@ -99,4 +116,8 @@ footer {margin:28px 0;padding-top:16px;border-top:1px solid var(--line)}
   #events {max-height:35vh}
   .filters select {width:100%}
   #events button {grid-template-columns:62px minmax(0,1fr);gap:1px 5px}
+}
+@media(max-width:410px) {
+  #passPlan li[aria-current] {outline:none;text-decoration:underline}
+  #passPlan li:not([data-done]) small {display:none}
 }

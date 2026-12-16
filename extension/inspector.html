@@ -49,7 +49,61 @@
     <div id="report" hidden>
       <section aria-labelledby="site">
         <div class="line"><span id="meta" class="label"></span><span id="origin"></span></div>
-        <h1 id="site" tabindex="-1"></h1>
+        <div class="line">
+          <h1 id="site" tabindex="-1"></h1>
+          <button id="compareToggle" aria-controls="comparisonPanel" aria-expanded="false">Compare receipts</button>
+        </div>
+      </section>
+      <section id="comparisonPanel" aria-labelledby="comparisonTitle" hidden>
+        <div class="line">
+          <h2 id="comparisonTitle" tabindex="-1">What changed between receipts?</h2>
+          <button id="closeComparison">Back to receipt A</button>
+        </div>
+        <p class="comparisonIntro">A is the receipt you opened. Choose B from the same site. You can then add a repeat of A to check for variation before the change. Verification runs on this device. No new copy is saved.</p>
+        <div class="controls compareControls">
+          <button id="chooseComparison">Choose JSON for B</button>
+          <input id="compareFile" type="file" accept=".json,application/json" hidden>
+          <div class="controls" id="compareHistory" hidden>
+            <select id="compareSaved" aria-label="Receipt B from local history"></select>
+            <button id="useComparison">Compare saved receipt</button>
+          </div>
+        </div>
+        <details id="repeatBaseline" hidden>
+          <summary>Check an unchanged visit</summary>
+          <p class="comparisonIntro">Choose a separate receipt made between A and B. Repeat the same action as A on the same page, for about the same time. Keep the browser and protection settings the same. Change just one thing for B.</p>
+          <div class="controls">
+            <button id="chooseBaseline">Choose JSON for repeat</button>
+            <input id="baselineFile" type="file" accept=".json,application/json" hidden>
+            <div class="controls" id="baselineHistory" hidden>
+              <select id="baselineSaved" aria-label="Repeat of A from local history"></select>
+              <button id="useBaseline">Check saved repeat</button>
+            </div>
+            <button id="removeBaseline" hidden>Remove repeat</button>
+          </div>
+        </details>
+        <p id="comparisonStatus" role="status"></p>
+        <p id="comparisonError" role="alert" hidden></p>
+        <div id="comparisonResult" hidden>
+          <div id="comparisonSources"></div>
+          <ul id="comparisonWarnings" hidden></ul>
+          <div class="line comparisonTools">
+            <h3 id="comparisonSummary" tabindex="-1" aria-describedby="comparisonWarnings comparisonLimit"></h3>
+            <label><input type="checkbox" id="includeSame" autocomplete="off"> Show unchanged</label>
+          </div>
+          <p class="comparisonIntro">Each group matches a destination, method and request type. Counts include attempts and redirect steps. A group changes when counts, outcomes or HTTP statuses differ. A missing row does not prove tracking stopped.</p>
+          <p class="comparisonIntro" id="baselineGuide" hidden><strong>Baseline varied</strong> means A and Repeat already differ. Other differences in B stand out because the first two records agree. These records cannot confirm whether visits were independent, actions were identical or the observation periods were equal.</p>
+          <div id="comparisonRows"></div>
+          <p id="noChanges" hidden></p>
+          <details id="comparisonRefs">
+            <summary>Check the source references</summary>
+            <p>Each signature matches its included key. Check the full fingerprints and checkpoints against separately saved references. They cannot prove a continuous record, the time of capture or who controlled the keys.</p>
+            <div id="comparisonKeys"></div>
+          </details>
+          <p class="comparisonIntro" id="comparisonLimit">Only the source receipts are signed. This local comparison cannot establish what caused a change, what was sent or who received it.</p>
+        </div>
+      </section>
+      <div id="singleReceipt">
+      <section id="receiptOverview" aria-label="Receipt summary">
         <p id="gaps" hidden></p>
         <p id="story"></p>
         <ul id="findings" aria-label="Findings and supporting rows" hidden></ul>
@@ -113,6 +167,7 @@
         <p id="stageSummary" hidden></p>
         <div id="groups"></div>
       </section>
+      </div>
     </div>
     <footer>Analysis stays on this device. References open external websites. Service labels are interpretations and do not change your protection settings.</footer>
   </main>
@@ -129,6 +184,8 @@
   <script src="identify.js"></script>
   <script src="evidence.js"></script>
   <script src="history.js"></script>
+  <script src="compare.js"></script>
+  <script src="comparison-view.js"></script>
   <script src="inspector.js"></script>
 </body>
 </html>

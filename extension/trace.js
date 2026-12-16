@@ -32,13 +32,27 @@
   };
   const labels = {
     literal:"Address followed the changes", sha256:"SHA-256 followed the changes",
-    fixed:"Same value each time", inconclusive:"Inconclusive"
+    variable:"Baseline varied", fixed:"Same value each time", inconclusive:"Inconclusive"
   };
+  const phases = ["Baseline", "Repeat", "Change", "Repeat", "Return"];
+  const guidance = [
+    "Use A for the first pass. Pick one action you can repeat without reloading the page.",
+    "Use the same A again. Keep the action and waiting time as close as possible to pass 1.",
+    "Change only the address to B. Keep the page and protection settings the same.",
+    "Repeat with B to check that the change happens again.",
+    "Switch back to the original A. Check whether the request switches back too."
+  ];
+  function duration(ms) {
+    return ms < 100 ? "under 0.1 s" : (ms / 1000).toFixed(1) + " s";
+  }
   function reason(log, group, gap) {
     if (gap) return gap;
     const [host, method] = group.key;
     if (!Policy.canonicalHost(host)) return "The browser reported an unsupported hostname.";
     if (method === "OTHER") return "The request method could not be identified.";
+    if (group.classification === "variable") return group.ids[0].length !== group.ids[1].length ?
+      "The request count changed between passes 1 and 2, before the switch to B. Background activity or different timing could explain it." :
+      "The query match changed between passes 1 and 2, while both passes asked for A. Repeat with the same action and timing.";
     if (group.ids.some(ids => ids.length > 1)) return "More than one request matched this pattern in a pass.";
     if (group.ids.some(ids => !ids.length)) return "This pattern was missing from at least one pass.";
     const values = group.ids.map(([id]) => log.observation(id).category);
@@ -46,23 +60,40 @@
     if (values.includes("mixed")) return "A request had more than one matching query value.";
     if (values.includes("none")) return "A query had no complete match. Other encodings and request bodies could hide a value.";
     if (group.classification === "fixed") return matches[values[0]] + " matched in every pass, even when the test address changed.";
-    if (group.classification === "literal") return "Complete query values matched A, then B, then A.";
+    if (group.classification === "literal") return log.sequence.length === 5 ?
+      "A whole query value matched A twice, then B twice, then A again." :
+      "Complete query values matched A, then B, then A.";
     if (group.classification === "sha256") return "The hashes matched in order. The address itself may never have appeared in the URL.";
+    if (values.length === 5 && values[2] !== values[3]) return "The two B passes gave different matches. The change did not repeat.";
+    if (values.length === 5 && values[0] !== values[4]) return "The last match differed from the first when the test returned to A.";
     return "The values or their formats did not follow the test sequence.";
   }
   function showResults(session) {
-    const {log, partial, limited} = session;
+    const {log, partial, limited, baseline} = session;
     session.shownDropped = log.dropped;
     const gap = log.dropped ? "Earlier rows were discarded. Clear rows to start again." :
       log.missingId ? "The browser could not identify the document for every request." :
       log.timingGap ? "A request start arrived late or its timing was uncertain. Clear rows and repeat the test." :
-      partial || limited ? "Coverage was incomplete. Some requests may be missing." : "";
+      partial || limited ? "Coverage was incomplete. Some requests may be missing." : session.modeGap || "";
     const results = $("repeatResults");
     const groups = log.results(Boolean(gap));
     results.replaceChildren();
+    if (baseline) {
+      const matched = groups.filter(g => ["literal","sha256"].includes(g.classification)).length;
+      const varied = groups.filter(g => g.classification === "variable").length;
+      const summary = make("p",gap ? "Check the limits below before interpreting these results." :
+        groups.length + (groups.length === 1 ? " pattern" : " patterns") + " observed · " +
+        matched + " followed the address · " + varied + " varied at baseline");
+      summary.className = "controlledSummary";
+      results.append(summary);
+      if (!session.modeGap) results.append(make("p","Protection mode · " + (session.sampledMode === "strict" ? "Strict" : "Standard") +
+        " at the start and end of each pass. Timing, page state and other scripts can affect the results."));
+      const order = {literal:0, sha256:0, variable:1, fixed:2, inconclusive:3};
+      groups.sort((a,b) => order[a.classification] - order[b.classification]);
+    }
     if (!groups.length) {
       results.append(make("h3",gap ? "Inconclusive" : "No request observed"),
-        make("p",gap || "Trace saw no requests during the three passes. Some activity can be missed."));
+        make("p",gap || "Trace saw no requests during these passes. Some activity can be missed."));
     } else {
       results.append(make("p","Different paths can share a pattern. Open a row to check browser stages, cache and outcome separately."));
     }
@@ -70,11 +101,20 @@
       const [host, method, type, endpoint, hop] = group.key;
       const details = [host, method, resource(type), endpoint, "Step " + hop].filter(Boolean);
       const article = document.createElement("article");
+      article.dataset.result = group.classification;
       article.append(make("strong",details.join(" · ")), make("h3",labels[group.classification]),
         make("p",reason(log, group, gap)));
+      if (baseline) {
+        const service = RequestInspector.describe({host,method,type,endpoint});
+        const company = RequestInspector.company(host);
+        const association = make("p",service.name + " · " + (company ?
+          "Associated company · " + company.name : "Company unknown") + ". Open a row for the basis and limits.");
+        association.className = "subtle";
+        article.append(association);
+      }
       const passes = document.createElement("ol");
       group.ids.forEach((ids,i) => {
-        const pass = make("li","Pass " + (i+1) + (ids.length ? "" : " · No request"));
+        const pass = make("li","Pass " + (i+1) + (baseline ? " · " + log.sequence[i] : "") + (ids.length ? "" : " · No request"));
         for (const id of ids) {
           const row = make("span",matches[log.observation(id).category]);
           const button = make("button","View row " + id);
@@ -96,6 +136,23 @@
   }
   function showPass(log) {
     const pass = log?.pass;
+    const controlled = log?.sequence.length === 5;
+    const plan = $("passPlan");
+    plan.hidden = !controlled;
+    plan.replaceChildren();
+    $("quickSequence").hidden = controlled;
+    $("passGuide").hidden = !controlled || !pass;
+    $("passGuide").textContent = controlled && pass ? guidance[pass-1] : "";
+    if (controlled) {
+      const times = log.durations;
+      phases.forEach((phase,i) => {
+        const step = make("li",(i+1) + " · " + log.sequence[i]);
+        if (i < times.length) step.dataset.done = "true";
+        if (i+1 === pass) step.setAttribute("aria-current","step");
+        step.append(make("small",i < times.length ? duration(times[i]) : phase));
+        plan.append(step);
+      });
+    }
     $("repeatBox").hidden = !log;
     $("passActions").hidden = Boolean(log?.finished);
     $("repeatAddress").value = log?.currentAddress() || "";
@@ -104,7 +161,7 @@
     $("endPass").disabled = !pass || !log.open;
     $("passStatus").textContent = !log ? "" : log.finished ? "Checking website access…" :
       !pass ? "Preparing test addresses…" :
-      "Pass " + pass + " of 3 · " + (pass === 2 ? "B" : "A") + (log.open ? " · Recording" : " · Ready");
+      "Pass " + pass + " of " + log.sequence.length + " · " + log.sequence[pass-1] + (log.open ? " · Recording" : " · Ready");
     $("repeatResults").hidden = true;
     $("repeatResults").replaceChildren();
   }
@@ -119,6 +176,8 @@
   async function prepareRepeat(session) {
     const generation = ++session.generation;
     session.checked = false;
+    session.modeChecks = [];
+    session.modeGap = session.sampledMode = "";
     showPass(session.log);
     try {
       const access = await fullAccess();
@@ -127,7 +186,7 @@
       session.partial ||= !access;
       session.access = access;
       if (!access) render();
-      const trial = await RepeatTest.prepare();
+      const trial = await RepeatTest.prepare(session.baseline);
       if (!current(session, generation)) return trial.erase();
       session.log.attachTrial(trial);
       showPass(session.log);
@@ -136,15 +195,29 @@
       if (current(session, generation)) stop("Could not prepare the test addresses. This trace was erased.");
     }
   }
+  function sampleMode(session) {
+    if (!session.baseline) return;
+    // Do not make recording wait for the background worker. Hold only
+    // its mode label, scoped to this generation of the controlled test.
+    session.modeChecks.push(api.runtime.sendMessage({type:"traceMode"}).catch(() => null));
+  }
   async function checkResults(session) {
     const {generation} = session;
     try {
-      const [page, access] = await Promise.all([info(), fullAccess()]);
+      const [page, access, modes] = await Promise.all([info(), fullAccess(), Promise.all(session.modeChecks)]);
       if (!current(session, generation)) return;
       if (!page?.active || (session.access && !access)) return ended();
       session.partial ||= !access;
+      if (session.baseline) {
+        if (modes.length !== session.log.sequence.length * 2 ||
+            modes.some(mode => !["standard","strict"].includes(mode))) {
+          session.modeGap = "The protection mode could not be checked for every pass. Start a fresh test.";
+        } else if (new Set(modes).size > 1) {
+          session.modeGap = "The protection mode changed during the test. Use one mode and try again.";
+        } else session.sampledMode = modes[0];
+      }
       session.checked = true;
-      $("passStatus").textContent = "All three passes complete";
+      $("passStatus").textContent = session.baseline ? "All five passes complete" : "All three passes complete";
       showResults(session);
       $("repeatResults").focus();
     } catch {
@@ -197,7 +270,6 @@
         "Do one thing on the page, then return here to compare." :
         "Before includes requests since Start or Clear rows. Mark just before one action.";
     } else {
-      const duration = ms => ms < 100 ? "under 0.1 s" : (ms / 1000).toFixed(1) + " s";
       $("beforeTime").textContent = duration(result.beforeMs);
       $("afterTime").textContent = duration(result.afterMs);
       hint.textContent = result.rows.length ?
@@ -391,7 +463,7 @@
   const options = ["canvas","audio","email","query","test"];
   function update() {
     $("start").disabled = Boolean(watch) || !options.some(id => $(id).checked);
-    $("repeat").disabled = Boolean(watch);
+    $("baseline").disabled = $("repeat").disabled = Boolean(watch);
     for (const id of options) $(id).disabled = Boolean(watch?.repeat);
   }
   async function info() {
@@ -413,12 +485,12 @@
     $("message").textContent = message || "Watch what scripts access and which requests the browser observes while you use this page.";
     update();
   }
-  async function start(repeat) {
+  async function start(repeat, baseline = false) {
     if (watch || (!repeat && $("start").disabled)) return;
     const [canvas, audio, email, query, test] = options.map(id => !repeat && $(id).checked);
     const reads = canvas && email ? "both" : canvas ? "canvas" : email ? "email" : "";
     const mode = [reads, audio && "audio"].filter(Boolean).join("+") || "network";
-    const session = watch = {cleanup: [], until:Date.now()+300000, repeat, generation:0};
+    const session = watch = {cleanup: [], until:Date.now()+300000, repeat, baseline, generation:0};
     update();
     const listen = (event, fn, ...args) => {
       event.addListener(fn, ...args);
@@ -450,7 +522,8 @@
           session.started = true;
           clearTimeout(timeout);
           session.partial = msg.partial || !documentId;
-          $("label").textContent = repeat ? "Watching · Repeat a test · Requests only" : "Watching · " + [canvas && "Canvas", audio && "Audio",
+          $("label").textContent = baseline ? "Watching · Controlled test · Requests only" :
+            repeat ? "Watching · Repeat a test · Requests only" : "Watching · " + [canvas && "Canvas", audio && "Audio",
             email && "Email fields", query && "URL check", test && "Test address"].filter(Boolean).join(" + ");
           $("options").hidden = $("more").hidden = true;
           $("live").hidden = $("running").hidden = false;
@@ -517,17 +590,20 @@
   };
   $("start").onclick = () => start(false);
   $("repeat").onclick = () => start(true);
+  $("baseline").onclick = () => start(true,true);
   $("selectRepeat").onclick = () => {
     $("repeatAddress").focus();
     $("repeatAddress").select();
   };
   $("startPass").onclick = () => {
     if (!watch?.repeat || !watch.log?.beginPass()) return;
+    sampleMode(watch);
     showPass(watch.log);
     $("return").focus();
   };
   $("endPass").onclick = () => {
     if (!watch?.repeat || !watch.log?.endPass()) return;
+    sampleMode(watch);
     showPass(watch.log);
     if (watch.log.finished) checkResults(watch);
     else $("selectRepeat").focus();

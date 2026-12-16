@@ -458,3 +458,15 @@ test("Firefox Clear persists the drawing reset before immediate suspension", asy
   assert.equal(events.length, 1);
   assert.equal(events[0].count, 1);
 });
+
+test("only the Firefox Trace page can request the mode sample without other tab data", async () => {
+  const {browser} = firefox({}, {mode:"strict"});
+  const trace = {id:popup.id, url:"moz-extension://pilot/trace.html#11.test"};
+  const sample = (sender, type = "traceMode") => browser.runtime.onMessage.fire({type,tabId:11}, sender);
+  assert.equal(await sample(trace), "strict");
+  assert.equal(await sample({...trace,url:page.url}),undefined);
+  assert.equal(await sample({...trace,id:"different"}),undefined);
+  assert.equal(await sample(trace,"state"),undefined);
+  const broken = firefox({}, {}, api => {api.storage.local.get = async () => { throw Error("Unavailable"); };});
+  assert.equal(await broken.browser.runtime.onMessage.fire({type:"traceMode"},trace),null);
+});

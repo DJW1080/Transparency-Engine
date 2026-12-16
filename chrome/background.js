@@ -358,8 +358,13 @@ async function command(msg) {
 }
 
 const popup = chrome.runtime.getURL("popup.html");
+const trace = chrome.runtime.getURL("trace.html");
 chrome.runtime.onMessage.addListener((msg, sender, respond) => {
   if (!msg || sender.id !== chrome.runtime.id) return;
+  if (msg.type === "traceMode" && sender.url?.split("#")[0] === trace) {
+    run(() => ruleWarning ? null : mode).then(respond, () => respond(null));
+    return true;
+  }
   if (msg.type === "page" || msg.type === "canvas") {
     run(() => signal(msg, sender));
     return;

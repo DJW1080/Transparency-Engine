@@ -373,8 +373,12 @@
   }
 
   const popup = browser.runtime.getURL("popup.html");
+  const trace = browser.runtime.getURL("trace.html");
   browser.runtime.onMessage.addListener((msg, sender) => {
     if (sender.id !== browser.runtime.id) return;
+    if (msg.type === "traceMode" && sender.url?.split("#")[0] === trace) {
+      return restore().then(() => settingsLoaded ? mode : null);
+    }
     if (msg.type === "page" || msg.type === "canvas") return signal(msg, sender);
     if (sender.url?.split("?")[0] === popup) {
       return ["mode", "resetAll", "rule"].includes(msg.type) ? editSettings(msg) : command(msg);

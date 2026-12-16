@@ -81,7 +81,7 @@ def run(*args):
     for line in result.stdout.splitlines():
         if re.fullmatch(r"(?:Firefox|Microsoft Edge|Chromium) [0-9.]+(?: extension [0-9.]+)?", line):
             print(line)
-        elif line.startswith(("Testing ", "Verified ", "Checked ", "Passed 24 ", "Repeat a test passed ",
+        elif line.startswith(("Testing ", "Verified ", "Checked ", "Passed 24 ", "Repeat a test passed ", "Baseline passed ",
                               "Cached Back ", "Strict persisted ", "Tab block and signed ", "ℹ tests ", "ℹ pass ")):
             if re.fullmatch(r"[\w .,()/→+\-]+", line):
                 print(line)
@@ -99,8 +99,8 @@ def main():
     args = parser.parse_args()
     if not (sys.platform == "win32" and os.getenv("GITHUB_ACTIONS") == "true" and
             os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and
-            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-8"):
-        parser.error("Only run on the disposable GitHub-hosted Stage 8 Windows jobs")
+            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-10"):
+        parser.error("Only run on the disposable GitHub-hosted Stage 10 Windows jobs")
     os.chdir(ROOT)
     print(platform.platform(), platform.version(), args.browser, args.track)
     os.environ["PYTHON"] = sys.executable
@@ -113,7 +113,8 @@ def main():
         run("node", "--test", *map(str, sorted(Path("tests").glob("*.test.mjs"))))
     # Test the candidate bytes checked into this branch. Compare both local rebuilds.
     subprocess.run([sys.executable, "-B", "tests/candidate.py"], check=True)
-    candidate = ROOT / f"output/transparency-engine-0.8.0-{browser}.zip"
+    version = json.loads((ROOT / "extension/manifest.json").read_text("utf-8"))["version"]
+    candidate = ROOT / f"output/transparency-engine-{version}-{browser}.zip"
     published = candidate.read_bytes()
     for _ in range(2):
         subprocess.run([sys.executable, "-B", "tools/package.py", *([] if browser == "firefox" else ["--" + browser])],
@@ -132,18 +133,23 @@ def main():
         match = re.search(r"^(?:Firefox|Microsoft Edge|Chromium) (\d+)\.", log, re.MULTILINE)
         if not match or int(match[1]) < required or (minimum and int(match[1]) != required):
             raise ValueError("Browser version did not meet the requested track")
-        if "Repeat a test passed 24 live observations" not in log:
+        if "Repeat a test passed 24 live observations, 21 receiver checks" not in log:
             raise ValueError("Missing repeat results")
+        if "Baseline passed 25 live passes, 24 receiver checks" not in log:
+            raise ValueError("Missing controlled test results")
         legacy = browser == "firefox" and args.track == "minimum"
-        if legacy != ("Document identity unavailable." in log):
+        limited = re.findall(r"Document identity unavailable[.] All ([0-9]+) comparisons required Inconclusive[.]", log)
+        if limited != (["8", "5"] if legacy else []):
             raise ValueError("Expected Firefox 140 alone to report limited comparisons")
         if legacy:
-            print("Compatibility only. Document identity unavailable. All eight verdicts were inconclusive.")
+            print("Compatibility only. Document identity unavailable. All 8 quick and 5 controlled verdicts were inconclusive.")
         else:
             print("Verified changing, hashed, fixed and unsupported cases with document identity.")
         if browser != "firefox":
             run(*driver, "--restore")
-        run(sys.executable, "-uB", "tests/flow_probe.py", "--browser", "chromium" if browser == "chrome" else browser)
+        observer = run(sys.executable, "-uB", "tests/flow_probe.py", "--browser", "chromium" if browser == "chrome" else browser)
+        if "Passed 24 cases and 21 receiver checks" not in observer:
+            raise ValueError("Missing independent receiver results")
         print("Automated checks passed", browser, args.track, rounds, "cycle(s)")
 
 

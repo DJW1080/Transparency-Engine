@@ -1,5 +1,7 @@
 # Chrome pilot 0.8.0
 
+For the 0.10.0 development build, see [Stage 10](stage-10.md). The archived instructions below refer to the 0.8.0 test ZIP.
+
 This is a local development build for desktop Chrome 145 or later. It uses Chrome's [declarative network rules](https://developer.chrome.com/docs/extensions/reference/api/declarativeNetRequest) for blocking. The browser can keep enforcing rules while the background worker sleeps.
 
 The 0.8.0 test candidate adds [Repeat a test](tracing.md#repeat-a-test-with-two-fictional-addresses) and [linked findings](receipts.md) in Inspect and print. Check the [validation record](stage-8-validation.md) before testing. The previous published release remains [0.7.1](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.7.1).

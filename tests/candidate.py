@@ -19,11 +19,11 @@ def verify(path, previous, expected):
             if archive.read(name) != data:
                 raise ValueError(f"Asset does not match source: {name}")
         reference = json.loads(prior.read("manifest.json"))
-        reference["version"] = "0.8.0"
+        reference["version"] = "0.10.0"
         if json.loads(archive.read("manifest.json")) != reference:
             raise ValueError("The manifest changed beyond the version bump")
-        if set(archive.namelist()) != set(prior.namelist()) | {"repeat-test.js", "LICENSE"}:
-            raise ValueError("Unexpected change from the 0.7.1 inventory")
+        if set(archive.namelist()) != set(prior.namelist()):
+            raise ValueError("Unexpected change from the 0.9.0 inventory")
     return sha256(path.read_bytes()).hexdigest()
 
 
@@ -31,8 +31,8 @@ def check(browser):
     expected = (package.chromium_files(browser) if browser in package.CHROMIUM else
                 {name: package.source(package.FIREFOX / name) for name in package.FIREFOX_FILES})
     expected["LICENSE"] = package.source(ROOT / "LICENSE")
-    previous = package.OUTPUT / f"transparency-engine-0.7.1-{browser}.zip"
-    path = package.OUTPUT / f"transparency-engine-0.8.0-{browser}.zip"
+    previous = package.OUTPUT / f"transparency-engine-0.9.0-{browser}.zip"
+    path = package.OUTPUT / f"transparency-engine-0.10.0-{browser}.zip"
     with TemporaryDirectory() as tmp:
         candidate = Path(tmp) / path.name
         for failure in ("missing", "altered", "extra"):

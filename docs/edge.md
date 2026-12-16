@@ -1,5 +1,7 @@
 # Microsoft Edge pilot 0.8.0
 
+For the 0.10.0 development build, see [Stage 10](stage-10.md). The archived instructions below refer to the 0.8.0 test ZIP.
+
 The Stage 5 desktop pilot adds Microsoft Edge to the [comparison workflow](stage-5.md). It shares the Chrome extension’s Manifest V3 code, permission set, seven Standard destinations and Strict rules. The build has its own description and receipt label. See Microsoft’s [porting guide](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/port-chrome-extension) and [extension API list](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/api-support).
 
 The 0.8.0 test candidate adds [Repeat a test](tracing.md#repeat-a-test-with-two-fictional-addresses) and [linked findings](receipts.md) in Inspect and print. Check the [validation record](stage-8-validation.md) before testing. The previous published release remains [0.7.1](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.7.1).

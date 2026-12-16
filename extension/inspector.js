@@ -67,7 +67,7 @@
     if (unknown) add("unknown", unknown);
   }
 
-  function evidence(events) {
+  function evidence(events, requests = report.requests) {
     const table = make("table");
     const row = table.createTHead().insertRow();
     for (const field of ["Row · UTC", "Request and context", "Policy at time", "Outcome"]) {
@@ -86,7 +86,7 @@
       };
       const decision = ["allow", "block"].includes(e.action) ? e.action + " · " + (reasons.get(e.reason) || "other") : "";
       const relationship = typeof e.thirdParty === "boolean" ? (e.thirdParty ? "Third party" : "Same party") : "";
-      const linked = RequestInspector.chain(e, report.requests);
+      const linked = RequestInspector.chain(e, requests);
       const info = RequestInspector.describe(e);
       cell("#" + e.row + " · " + fmt(e.time).slice(11), fmt(e.time).slice(0, 10));
       cell(e.method + " " + e.type.replaceAll("_", " "), RequestInspector.context(e),
@@ -235,6 +235,10 @@
   }
 
   function discardReport() {
+    clearTimeout(openExpiry);
+    fresh = openedId = null;
+    $("keep").hidden = true;
+    comparison.reset();
     report = null;
     $("report").hidden = true;
     clearFilters();
@@ -301,18 +305,35 @@
     $("search").focus();
   };
   $("open").onclick = () => $("file").click();
-  let fresh, openedId, expiryTimer, busy = false;
+  let fresh, openedId, expiryTimer, openExpiry, busy = false;
+  const comparison = ComparisonView.create({evidence, make, fmt, readFile, onOpen() {
+    if (!$("historyPanel").hidden) showHistory(false);
+    $("historyStatus").textContent = "";
+  }});
+
+  // Closing the history list must not suspend expiry of its open receipt
+  // or a derived comparison. Retention is fixed when the row is saved.
+  function expireOpenAt(expires) {
+    clearTimeout(openExpiry);
+    const remaining = expires - Date.now();
+    if (remaining > 0) {
+      openExpiry = setTimeout(() => expireOpenAt(expires), Math.min(86400000, remaining));
+      return;
+    }
+    discardReport();
+    $("empty").hidden = false;
+    $("historyStatus").textContent = "The displayed receipt expired. Its comparison has been cleared.";
+  }
 
   function setBusy(value) {
     busy = $("open").disabled = $("showHistory").disabled = $("saveHistory").disabled = value;
     $("historyPanel").inert = value;
+    $("compareToggle").disabled = value;
   }
 
-  async function load(read, live = false, historyId) {
+  async function load(read, live = false, historyId, expires) {
     if (busy) return;
     setBusy(true);
-    fresh = openedId = null;
-    $("keep").hidden = true;
     $("historyStatus").textContent = "";
     discardReport();
     $("empty").hidden = $("notice").hidden = true;
@@ -323,6 +344,7 @@
       await Receipts.verify(record);
       verified = true;
       display(record.snapshot, record.issuedAt);
+      comparison.setSource(record, historyId);
       if (live) {
         fresh = record;
         $("keep").hidden = false;
@@ -331,6 +353,7 @@
         openedId = historyId;
         $("origin").textContent = "Local history #" + historyId + " · Signature matches the included key";
         $("site").focus();
+        expireOpenAt(expires);
       }
     } catch {
       discardReport();
@@ -343,14 +366,16 @@
     }
   }
 
+  async function readFile(file) {
+    if (file.size > 2_000_000) throw new Error();
+    return JSON.parse(await file.text());
+  }
+
   $("file").onchange = () => {
     const file = $("file").files[0];
     if (!file) return;
     $("file").value = "";
-    load(async () => {
-      if (file.size > 2_000_000) throw new Error();
-      return JSON.parse(await file.text());
-    });
+    load(() => readFile(file));
   };
 
   // No access from the standalone file viewer. An arbitrary signed upload
@@ -389,7 +414,7 @@
     if (site) {
       const open = make("button", "Open", "openHistory");
       open.setAttribute("aria-label", "Open snapshot " + id + " for " + site);
-      open.onclick = () => load(() => SnapshotHistory.read(id), false, id);
+      open.onclick = () => load(() => SnapshotHistory.read(id), false, id, expires);
       controls.append(open);
     }
     const remove = make("button", "Delete", "removeHistory");
@@ -402,6 +427,7 @@
 
   async function refresh(change, message = "") {
     if (busy) return;
+    comparison.close();
     setBusy(true);
     $("historyStatus").textContent = "";
     showHistory(true);
@@ -418,10 +444,13 @@
       $("historyCount").textContent = rows.length ? rows.length + " of 30 saved · Newest first" :
         "No saved snapshots. Choose Inspect from the shield to save one.";
       $("historyList").replaceChildren(...rows.map(historyRow));
-      if (openedId && !rows.some(r => r.id === openedId && r.site)) {
-        openedId = null;
-        discardReport();
-        $("empty").hidden = false;
+      if (openedId) {
+        const opened = rows.find(r => r.id === openedId && r.site);
+        if (opened) expireOpenAt(opened.expires);
+        else {
+          discardReport();
+          $("empty").hidden = false;
+        }
       }
       $("clearHistory").hidden = !rows.length;
       $("clearHistory").onclick = null;
@@ -457,6 +486,7 @@
     if (!fresh) return;
     refresh(async () => {
       openedId = await SnapshotHistory.save(fresh, Number($("retention").value));
+      comparison.setSource(fresh, openedId);
       fresh = null;
       $("keep").hidden = true;
     }, "Saved this snapshot in this browser profile.");

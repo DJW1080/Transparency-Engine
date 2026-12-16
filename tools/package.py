@@ -23,7 +23,8 @@ def source(path):
 # Every packaged asset is named explicitly. Test data and scratch files must
 # never enter an archive simply because they have a recognised extension.
 SHARED = ("policy.js", "canvas.js", "receipts.js", "shield.svg", "identify.js", "evidence.js", "previews.js", "navigation.js", "signals.js",
-              "inspector.html", "inspector.css", "inspector.js", "history.js", "receipt-insights.js",
+              "inspector.html", "inspector.css", "inspector.js", "history.js", "compare.js", "comparison-view.js",
+              "receipt-insights.js",
               "popup-insights.js", "popup-insights.css",
               "trace.html", "trace.css", "trace.js", "trace-bridge.js", "trace-page.js", "trace-log.js", "repeat-test.js",
               "aliases.html", "aliases.css", "aliases.js", "alias-store.js",
