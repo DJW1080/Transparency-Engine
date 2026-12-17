@@ -4,7 +4,9 @@ Open the shield to see a page's network activity and canvas signals, change prot
 
 ## Stage 10 · Does the change repeat?
 
-**0.10.0 desktop test builds** for Firefox, Chrome and Microsoft Edge. [Installation, examples and checks](docs/stage-10.md) · [Windows results](docs/stage-10.md#windows-verification) · [Privacy](docs/privacy.md)
+[Download v0.10.0](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.10.0) for Firefox, Chrome and Microsoft Edge. Choose the ZIP for your browser under **Assets**. These unsigned desktop builds are for separate test profiles.
+
+[Installation and examples](docs/stage-10.md) · [ZIP checksums](docs/stage-10.md#local-verification) · [Windows results](docs/stage-10.md#windows-verification) · [Privacy](docs/privacy.md)
 
 - **Trace → Start controlled test** checks five passes on a page you control. Repeat fictional address A twice, try B twice and return to A. See which request patterns follow the value or its SHA-256 digest, which vary at baseline and which remain unclear. Open a row for its destination, outcome and available company evidence.
 - **Inspect → Compare receipts → Check an unchanged visit** adds a second unchanged visit between A and B. The inspector verifies each signature locally and separates ordinary variation from changes in B.
@@ -12,7 +14,7 @@ Open the shield to see a page's network activity and canvas signals, change prot
 
 ## Stage 9 · Compare two signed receipts
 
-**0.9.0 previous candidate** · [Stage 9 ZIPs and instructions](docs/stage-9.md). The published release remains [0.7.1](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.7.1). The 0.8.0 test record and links below refer to the previous candidate.
+**0.9.0 previous candidate** · [Stage 9 ZIPs and instructions](docs/stage-9.md). The previous GitHub release was [v0.7.1](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.7.1).
 
 Choose **Inspect → Compare receipts** to see how two records for the same site differ. Select a count on either side to open the original signed rows. Matching totals can hide a new destination or a changed outcome. The comparison cannot establish cause, consent or delivery.
 
@@ -22,7 +24,7 @@ Choose **Inspect → Compare receipts** to see how two records for the same site
 
 ## Stage 8 · Does the request change with the address?
 
-**0.8.0 test candidate** for [Firefox](#firefox-080), [Chrome](#chrome-080) and [Microsoft Edge](#microsoft-edge-080). These unsigned builds are for desktop test profiles. For the full repeat comparison use Firefox 153+, Chrome 145+ or Edge 145+. The [published release is 0.7.1](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.7.1).
+**0.8.0 test candidate** for [Firefox](#firefox-080), [Chrome](#chrome-080) and [Microsoft Edge](#microsoft-edge-080). These unsigned builds are for desktop test profiles. For the full repeat comparison use Firefox 153+, Chrome 145+ or Edge 145+.
 
 - **Shield → Trace ↗ → Repeat a test** compares three passes using fictional addresses A, B and A again. It can distinguish a changing query value or SHA-256 digest from an unchanged copy. [Try the local exercise](docs/tracing.md#repeat-a-test-with-two-fictional-addresses).
 - **Shield → Inspect** shows missing coverage, totals and up to three findings. **View rows** opens the original evidence, even after filtering or sorting. The same numbers appear in print and verified saved receipts.
@@ -171,4 +173,4 @@ For optional packaging checks, run `web-ext lint --source-dir=extension` with Mo
 
 ## Licence
 
-Copyright (c) 2026 DJW1080. The [MIT License](LICENSE) applies to this project and is included in all three 0.8.0 and 0.9.0 extension builds.
+Copyright (c) 2026 DJW1080. The [MIT License](LICENSE) applies to this project and is included in the Firefox, Chrome and Edge packages for 0.8.0, 0.9.0 and 0.10.0.
