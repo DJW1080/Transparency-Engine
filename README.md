@@ -2,9 +2,26 @@
 
 Open the shield to see a page's network activity and canvas signals, change protection and save a signed receipt. The Firefox, Chrome and Microsoft Edge desktop pilots run locally without an account. Each browser profile has its own settings and signing key.
 
-## Stage 10 · Does the change repeat?
+## Stage 10 in action
 
 [Download v0.10.0](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.10.0) for Firefox, Chrome and Microsoft Edge. Choose the ZIP for your browser under **Assets**. These unsigned desktop builds are for separate test profiles.
+
+[Screenshot walkthrough](docs/screenshots.md) · [Try the offline demos](docs/screenshots.md#offline-examples) · [Stage 10 source](https://github.com/DJW1080/Transparency-Engine/tree/v0.10.0)
+
+**What happens if you allow one image?** In [Firefox](docs/screenshots.md#firefox), open a blocked image request and choose **Allow once**. Only the second of three attempts reached our local server. The timeline shows the newest request first.
+
+<p align="center">
+  <a href="docs/screenshots/firefox-allow-once.png"><img src="docs/screenshots/firefox-allow-once.png" width="366" alt="Firefox shows a cancelled image request to 127.0.0.1 and offers Allow once."></a>
+  <a href="docs/screenshots/firefox-activity.png"><img src="docs/screenshots/firefox-activity.png" width="360" alt="Firefox Strict mode blocked the first and third requests. A one-time exception allowed the middle request."></a>
+</p>
+
+**Can you spot a hashed email address?** In this [Chrome test](docs/screenshots.md#chrome), the page put a SHA-256 hash in the URL. The hash changed when we switched from fictional address A to B. The original hash returned when we switched back.
+
+![Chrome matched the hashes of A, A, B, B and A in five consecutive requests. Each pass links to its original row.](docs/screenshots/chrome-hash-matches.png)
+
+See how to [follow an image redirect in Edge](docs/screenshots.md#edge) or [find differences between three signed receipts](docs/screenshots.md#compare-receipts).
+
+## Stage 10 · Does the change repeat?
 
 [Installation and examples](docs/stage-10.md) · [ZIP checksums](docs/stage-10.md#local-verification) · [Windows results](docs/stage-10.md#windows-verification) · [Privacy](docs/privacy.md)
 
