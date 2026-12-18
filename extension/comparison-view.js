@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const $ = id => document.getElementById(id);
-  const labels = {changed:"Changed", onlyA:"Only in A", onlyB:"Only in B", same:"Unchanged"};
+  const labels = {changed:"Changed", onlyA:"Only in A", onlyB:"Only in B", same:"Same recorded counts and outcomes"};
   const withRepeat = {...labels, changed:"Changed in B", onlyA:"Absent in B", varied:"Baseline varied"};
   const sourceName = side => side === "Repeat" ? "Repeat of A" : "Receipt " + side;
   const inExtension = SnapshotHistory.extension(location.protocol);
@@ -212,7 +212,7 @@
         $("comparisonRows").replaceChildren(...visible.map(g => groupCard(g, requests)));
         $("noChanges").hidden = visible.length > 0;
         $("noChanges").textContent = groups.length ?
-          "The recorded groups match. Select Show unchanged to inspect them." : "No request rows were recorded.";
+          "Same recorded counts and outcomes. Other details may differ. Show matching groups to inspect the rows." : "No request rows were recorded.";
       };
       include.onchange();
       result.hidden = false;

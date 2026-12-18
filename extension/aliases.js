@@ -22,6 +22,7 @@
 
   function clearMatch() {
     lookup++;
+    discardDraft();
     forgetReceipt();
     matched = null;
     $("match").textContent = "";
@@ -47,6 +48,46 @@
     $("match").focus();
     $("result").scrollIntoView({ block: "nearest" });
   }
+
+  // Use only the presence of notes to choose the questions. No alias, site,
+  // sender, date or receipt data is copied into the editable text.
+  function requestText(hasNotes) {
+    return [
+      "Hello privacy team,",
+      "Please provide a copy of the personal information you hold about me for [site or service]. My reference is [account ID or email alias].",
+      "How did you obtain and use this information? If recorded, who accessed or received it, when and for what purpose?",
+      hasNotes && "I received an email on [date] showing [sender domain]. Was it from you or a provider acting for you?",
+      "Please explain any gaps and how I can verify my identity securely if needed.",
+      "Thank you"
+    ].filter(Boolean).join("\n\n");
+  }
+
+  function discardDraft() {
+    $("draftText").value = "";
+    $("copyHint").textContent = "";
+    if ($("draftDialog").open) $("draftDialog").close();
+  }
+
+  $("draftRequest").onclick = () => {
+    if (!matched || $("draftDialog").open) return;
+    $("draftText").value = requestText(matched.senders.length > 0);
+    $("draftText").setSelectionRange(0, 0);
+    $("draftDialog").showModal();
+  };
+  $("selectDraft").onclick = () => {
+    const text = $("draftText");
+    text.focus();
+    text.select();
+    $("copyHint").textContent = text.value ?
+      "Use your browser’s Copy command. Closing this draft cannot clear your clipboard." : "Enter text to select.";
+  };
+  $("draftText").oninput = () => { $("copyHint").textContent = ""; };
+  $("discardDraft").onclick = discardDraft;
+  $("draftDialog").onclose = () => {
+    // Escape can close the dialog without the button. Ignore a late close
+    // event if the user has already started another draft.
+    if (!$("draftDialog").open) discardDraft();
+  };
 
   function showComparison({ matches, gaps }) {
     const panel = $("receiptReview");

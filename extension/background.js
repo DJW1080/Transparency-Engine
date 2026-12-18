@@ -279,7 +279,7 @@
     await ready;
     const { tabId, type } = msg;
     if (!settingsLoaded || !sessionLoaded) await restore();
-    if (["blockMatch", "removeBlock", "once"].includes(type) && !sessionLoaded) {
+    if (["blockMatch", "removeBlock", "undoBlock", "once"].includes(type) && !sessionLoaded) {
       throw new Error("Stored tab blocks are unavailable. Retry after storage recovers.");
     }
     if (type === "once" && !settingsLoaded) throw new Error("Saved protection is unavailable.");
@@ -288,17 +288,20 @@
     }
     const p = await forTab(tabId);
     const blocks = tabBlocks.get(tabId) || [];
-    if (type === "removeBlock") {
-      const remaining = blocks.filter(b => !Policy.matchesBlock(b, msg.block?.site, msg.block));
+    if (type === "removeBlock" || type === "undoBlock") {
+      const block = type === "undoBlock" ? Policy.undoScope(p, msg) : msg.block;
+      const remaining = blocks.filter(b => !Policy.matchesBlock(b, block?.site, block));
       if (remaining.length === blocks.length) throw new Error("The tab blocks changed. Reopen the shield.");
-      return saveBlocks(tabId, remaining);
+      await saveBlocks(tabId, remaining);
+      Policy.endCheck(p, block);
+      return;
     }
     if (type === "state") {
       await checkAccess();
       const current = p ? Engine.snapshot(p, mode) : { mode, site: "", events: [] };
       for (const e of current.events) e.canBlock = access && Boolean(Policy.blockScope(current.site, e));
       return {
-        ...current, access, storageWarning, pageId: p?.pageId, blocks,
+        ...current, access, storageWarning, pageId: p?.pageId, blocks, check:p?.check,
         settingsWarning: !settingsLoaded, blocksWarning: !sessionLoaded,
         grant: p?.grant?.expires > Date.now() ? p.grant : null,
         rules: rules.filter(r => r.site === current.site), ruleCount: rules.length
@@ -312,6 +315,11 @@
     }
     if (!p || p.site !== msg.site || (msg.pageId && p.pageId !== msg.pageId)) {
       throw new Error("The page changed. Reopen the extension.");
+    }
+    if (type === "dismissCheck" && p.check?.undo && p.check.token === msg.token) {
+      delete p.check;
+      changed(tabId);
+      return;
     }
     if (type === "receipt") {
       await checkAccess();
@@ -342,6 +350,7 @@
         const block = Policy.blockScope(p.site, event);
         if (!block || p.pageId !== msg.pageId) throw new Error("Select a current resource request.");
         await saveBlocks(tabId, [...blocks, block]);
+        Policy.startCheck(p, event);
         if (p.grant && Policy.matchesBlock(block, p.site, { ...p.grant, method: "GET" })) p.grant = null;
         return;
       }
@@ -350,6 +359,7 @@
     else if (type === "clear") {
       TabNavigation.resetCanvas(browser.tabs, tabId, p);
       p.events = [];
+      delete p.check;
       p.partial = true;
       p.dropped = 0;
       p.grant = null;

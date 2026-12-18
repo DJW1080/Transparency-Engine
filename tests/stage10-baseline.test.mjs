@@ -78,6 +78,7 @@ async function exercise(t, run) {
   }
   assert(log.finished && !log.beginPass());
   assert.equal(log.currentAddress(),"");
+  await log.routesReady;
   return {log,trial,request};
 }
 

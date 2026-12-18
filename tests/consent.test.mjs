@@ -470,3 +470,27 @@ test("only the Firefox Trace page can request the mode sample without other tab 
   const broken = firefox({}, {}, api => {api.storage.local.get = async () => { throw Error("Unavailable"); };});
   assert.equal(await broken.browser.runtime.onMessage.fire({type:"traceMode"},trace),null);
 });
+
+test("Firefox binds Undo to one committed block and keeps the cursor out of signed data", async () => {
+  const {browser,before,state,change} = firefox();
+  await before(page);
+  await commit(browser);
+  await before(image);
+  await change("blockMatch");
+  const {check} = await state();
+  assert.equal(check.from,3);
+  assert.equal(check.source,2);
+  const {token} = check;
+  await assert.rejects(change("undoBlock",{token:"another"}));
+  assert((await before({...image,requestId:"3"})).cancel);
+  await change("undoBlock",{token});
+  assert.equal((await state()).check.undo,4);
+  assert(!(await before({...image,requestId:"4"})).cancel);
+  browser.runtime.getManifest = () => ({version:"0.11.0"});
+  assert(!("check" in await change("receipt")));
+  await change("blockMatch");
+  await assert.rejects(change("undoBlock",{token}));
+  await change("clear");
+  assert(!(await state()).check);
+  assert.equal((await state()).blocks.length,1);
+});

@@ -6,7 +6,7 @@ from tools.windows import verify_version
 
 class BrowserVersionTests(unittest.TestCase):
     def test_exact_build_in_extension_and_observer(self):
-        for suffix in (" extension 0.10.0", ""):
+        for suffix in (" extension 0.11.0", ""):
             verify_version("edge", "edge-159", "Microsoft Edge 159.0.4402.55" + suffix + "\n")
 
     def test_pinned_job_rejects_substitutes_and_mixed_runs(self):
@@ -18,7 +18,7 @@ class BrowserVersionTests(unittest.TestCase):
 
     def test_existing_tracks_keep_their_version_boundaries(self):
         verify_version("edge", "current", "Microsoft Edge 158.0.4370.61")
-        verify_version("chrome", "minimum", "Chromium 145.0.7632.117 extension 0.10.0")
+        verify_version("chrome", "minimum", "Chromium 145.0.7632.117 extension 0.11.0")
         verify_version("firefox", "document-id", "Firefox 153.0")
         for browser, track, banner in (("edge", "current", "Microsoft Edge 144.0"),
                                        ("edge", "current", "Chromium 159.0.8154.107"),

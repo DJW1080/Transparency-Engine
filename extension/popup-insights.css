@@ -37,3 +37,33 @@
 #tabBlocks {align-self:flex-start;margin-top:8px;padding:6px 10px;border-color:#b5d6d1;color:#075e54;font-size:13px}
 .tab-rule {padding:12px;background:var(--ice);border-radius:8px}
 .tab-rule button {font-size:13px;padding:6px 10px;margin-top:8px}
+
+/* Keep the decision and evidence within reach in a native toolbar panel. */
+#beforeEntry {margin:9px 0 0; font-size:13px; line-height:1.4; color:var(--muted)}
+#protectionCheck {margin-top:9px; background:#edf5fc; border-radius:9px; padding:8px 11px 10px; font-size:13px; line-height:1.35}
+.check-heading, .check-rows {display:flex; gap:6px; align-items:center}
+.check-heading h3 {flex:1; font-size:14px}
+#protectionCheck button {padding:5px 10px; font-size:13px; color:#064f9d; border-color:#aec7df}
+#checkHost {font:12px/1.45 ui-monospace, monospace; color:#334f6e; margin-top:2px}
+.check-rows {margin-block:7px}
+#protectionCheck .check-rows button {display:grid; gap:1px; flex:1; min-width:0; padding:4px 2px; overflow-wrap:anywhere}
+#protectionCheck .check-rows span {font-size:12px; font-weight:500; color:#445870}
+#protectionCheck #tabBlocks {margin:0; align-self:center; color:#134a75}
+#protectionCheck .check-rows button:disabled {color:#465b70; background:transparent; border-style:dashed; opacity:1}
+#checkNote {color:#254460}
+#protectionCheck[data-result="failed"] #checkNote {color:#863708}
+#home:has(#protectionCheck:not([hidden])) .tabs {margin-top:3px}
+#home:has(#protectionCheck:not([hidden])) .site-line {margin-top:8px}
+#home:has(#protectionCheck:not([hidden])) #counts {margin-top:2px}
+#home:has(#protectionCheck:not([hidden])) .panel {min-height:71px; padding-block:1px}
+#home:has(#protectionCheck:not([hidden])) #notice {margin-top:4px; padding-block:3px}
+#home:has(#protectionCheck:not([hidden])) footer {padding:6px 0; gap:5px}
+#home:has(#protectionCheck:not([hidden])) .tabs button {padding-block:6px}
+#home:has(#protectionCheck:not([hidden])) label.mode {display:flex; align-items:center; gap:7px}
+@media (max-width:380px) {
+  #protectionCheck .check-heading button {font-size:12px; padding:5px}
+  #home:has(#protectionCheck:not([hidden])) label.mode {display:grid; gap:2px}
+  #home .tabs {gap:3px}
+  #home .tabs button {font-size:13px; padding-inline:4px}
+  #protectionCheck .check-rows button {font-size:12px}
+}

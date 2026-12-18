@@ -361,3 +361,38 @@ test("Chromium Trace can sample the protection mode without gaining popup comman
     assert.equal(chrome.runtime.onMessage.fire({type,tabId:12},source,assert.fail),undefined);
   }
 });
+
+test("Chromium excludes starts queued during a block or undo, and rejects a stale reversal", async () => {
+  const {dnr, chrome, change, state} = createWorker();
+  const edit = dnr.updateSessionRules;
+  let id = 2;
+  const start = () => chrome.webRequest.onBeforeRequest.fire({
+    tabId:tab.id, url:"https://media.test/another", frameId:0,
+    documentId:script.documentId, type:"image", method:"GET", requestId:String(++id)
+  });
+  dnr.updateSessionRules = async request => {
+    start();
+    await edit(request);
+  };
+  assert((await change("blockMatch")).ok);
+  let {check} = await state();
+  assert.equal(check.source,2);
+  assert.equal(check.from,4);
+  start(); // 4 is the first start after confirmation
+  const {token} = check;
+  assert(!(await change("undoBlock", {token:"stale"})).ok);
+  assert((await change("undoBlock",{token})).ok);
+  start();
+  ({check} = await state());
+  assert.equal(check.end,5); // 5 was queued during undo
+  assert.equal(check.undo,6);
+  assert.equal((await state()).events.length,6);
+  assert(!(await change("undoBlock",{token})).ok);
+  assert(!("check" in (await change("receipt")).value.snapshot));
+  assert((await change("blockMatch")).ok);
+  assert(!(await change("undoBlock",{token})).ok);
+  assert.equal((await state()).blocks.length,1);
+  assert((await change("clear")).ok);
+  assert(!(await state()).check);
+  assert.equal((await state()).blocks.length,1);
+});

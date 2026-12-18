@@ -117,6 +117,7 @@ test("only scoped starts in open passes count, even when responses cross a pass 
   assert.equal(log.events.length, 7);
   assert.equal(log.events[1].outcome, "cached");
   assert.deepEqual(RequestEvidence.stages(log.events[1]), ["Response started"]);
+  await log.routesReady;
   const [group] = log.results(false);
   assert.deepEqual(group.key, ["analytics.google.com","GET","xmlhttprequest","ga4-collect",1]);
   assert.deepEqual(group.ids, [[2],[4],[6]]);
@@ -130,6 +131,7 @@ test("pre-pass starts cannot earn an A/B/A result by arriving while a pass is op
   threePasses(log, trial, (n, address) => {
     log.network(hit(n, address, {timeStamp:Date.now() - 5000}), "start");
   });
+  await log.routesReady;
   assert.deepEqual(log.results(false), []);
   assert(log.timingGap);
   assert.equal(log.events.length, 3);
@@ -140,6 +142,7 @@ test("pre-pass starts cannot earn an A/B/A result by arriving while a pass is op
   threePasses(log, fresh, (n, address) => {
     log.network(hit(n, address, {timeStamp:Date.now() + .75}), "start");
   });
+  await log.routesReady;
   assert.equal(log.results(false)[0].classification, "literal");
 });
 
@@ -157,6 +160,7 @@ test("uncertain starts and queued between-pass requests invalidate an otherwise 
       log.network(hit(n, trial.address(n)), "start");
       log.endPass();
     }
+    await log.routesReady;
     assert.deepEqual(log.results(false)[0].ids, [[1],[3],[4]], scenario);
     assert.equal(log.results(false)[0].classification, "inconclusive", scenario);
     assert(log.timingGap);
@@ -173,6 +177,7 @@ test("an in-pass start delivered during the next pass belongs to the earlier one
       log.network(hit(n, address), "start");
     }
   });
+  await log.routesReady;
   assert.deepEqual(log.results(false)[0].ids, [[1],[2],[3]]);
   assert.equal(log.results(false)[0].classification, "inconclusive");
 });
@@ -185,6 +190,7 @@ test("redirect steps losing the value cannot borrow the previous step's match", 
     log.network({...first,statusCode:307}, "redirect");
     log.network(hit(n, ""), "start");
   });
+  await log.routesReady;
   const [first,second] = log.results(false);
   assert.deepEqual([first.key[4], second.key[4]], [1,2]);
   assert.deepEqual(second.ids, [[2],[4],[6]]);
@@ -200,6 +206,7 @@ test("a change in host, endpoint, method or resource type cannot complete a patt
       {url:"https://analytics.google.com/other?q=" + address},
       {url:"https://example.test/?q=" + address}]) log.network(hit(n, address, patch), "start");
   });
+  await log.routesReady;
   assert.equal(log.results(false).length, 5);
   for (const row of log.results(false)) assert.equal(row.classification, "inconclusive");
 });
@@ -215,6 +222,7 @@ test("unsupported identities, missing document IDs and skipped checks prevent fi
       if (scenario === "request" && n === 2) log.network({...row, documentId:undefined}, "start");
       log.network(row, "start");
     });
+    await log.routesReady;
     assert.equal(log.results(false)[0].classification, "inconclusive", scenario);
   }
 });
@@ -224,6 +232,7 @@ test("eviction withdraws a conclusion even when all three rows are still visible
   log.network(hit(0, ""), "start");
   threePasses(log, trial, n => log.network(hit(n, trial.address(1)), "start"));
   for (let n = 5; n <= 200; n++) log.network(hit(n, ""), "start");
+  await log.routesReady;
   assert.equal(log.results(false)[0].classification, "fixed");
   log.network(hit(201, ""), "start");
   assert.equal(log.dropped, 1);
@@ -369,6 +378,7 @@ test("the final pass waits for fresh website access and erases the test on loss"
     ui.endPass.onclick();
     assert.equal(ui.repeatResults.children.length, 0);
   }
+  await trial.finishRoutes();
   await flush();
   assert(ui.live.hidden);
   assert.equal(trial.address(1) + trial.address(2), "");
@@ -389,6 +399,7 @@ test("a duplicate start from pass 3 arriving after the verdict withdraws it and 
     if (n === 3) duplicate = hit(4, trial.address(n));
     ui.endPass.onclick();
   }
+  await trial.finishRoutes();
   await flush();
   assert.match(text(ui.repeatResults), /Address followed the changes/);
   webRequest.onBeforeRequest.fire(duplicate);
@@ -431,6 +442,7 @@ test("a late permission reply cannot replace a fresh pass with the previous resu
   access = true;
   ui.clear.onclick();
   await flush();
+  await first.finishRoutes();
   reply.resolve(true);
   await flush();
   assert(ui.repeatAddress.value === fresh.address(1));
@@ -459,6 +471,7 @@ test("controlled Trace samples the mode, links five matches to the company, and 
   }
   assert.deepEqual(addresses,[addresses[0],addresses[0],addresses[2],addresses[2],addresses[0]]);
   assert.notEqual(addresses[0],addresses[2]);
+  await pair.finishRoutes();
   await flush();
   const text = node => [node.textContent, ...node.children.map(text)].join(" ");
   const results = text(ui.repeatResults);
@@ -488,6 +501,7 @@ test("changed or unknown protection during a controlled run prevents a positive 
       webRequest.onBeforeRequest.fire(hit(pass,trial.address(pass)));
       ui.endPass.onclick();
     }
+    await trial.finishRoutes();
     await flush();
     const text = node => [node.textContent, ...node.children.map(text)].join(" ");
     assert.match(text(ui.repeatResults),/Inconclusive/);
@@ -513,6 +527,7 @@ test("a late mode sample cannot restore a controlled result after clearing", asy
   assert(ui.repeatResults.hidden);
   ui.clear.onclick();
   await flush();
+  await old.finishRoutes();
   pending.resolve("standard");
   await flush();
   assert(ui.repeatResults.hidden);
@@ -521,4 +536,29 @@ test("a late mode sample cannot restore a controlled result after clearing", asy
   assert.equal(old.address(1) + old.address(3),"");
   ui.stop.onclick();
   assert.equal(fresh.address(1) + fresh.address(3),"");
+});
+
+test("a matched result still flags failed delivery attempts, skipped URLs and uncertain origin", async () => {
+  const pair = await RepeatTest.prepare(true);
+  const {ui,webRequest} = await view({prepare:async () => pair,sampleMode:async () => "standard"});
+  await ui.baseline.onclick();
+  await flush();
+  for (let n=1; n<=5; n++) {
+    ui.startPass.onclick();
+    const event = hit(n,pair.address(n));
+    webRequest.onBeforeRequest.fire(event);
+    webRequest.onErrorOccurred.fire(event);
+    if (n === 3) webRequest.onBeforeRequest.fire(hit(6,"x".repeat(8200),{type:"image"}));
+    ui.endPass.onclick();
+  }
+  await pair.finishRoutes();
+  await flush();
+  const text = node => [node.textContent, ...node.children.map(text)].join(" ");
+  const output = text(ui.repeatResults);
+  assert.match(output,/Address followed the changes/);
+  assert.match(output,/1 URL exceeded 8,192.*skipped/);
+  assert.match(output,/separate copy.*delivery and later use are unknown/);
+  assert.equal(output.match(/Failed · May have arrived/g)?.length,5);
+  assert.doesNotMatch(output,/example\.invalid|[a-f0-9]{64}|\/g\/collect|key=/);
+  ui.stop.onclick();
 });

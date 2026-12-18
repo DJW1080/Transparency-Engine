@@ -1375,7 +1375,10 @@ async function exercise(ctx, url) {
   assert.equal(await hits(), 0);
   await popup.locator("#activity").getByText(/Canvas read/).first().waitFor();
   const setMode = async mode => {
+    if ((await state()).mode === mode) return;
     await popup.selectOption("#mode", mode);
+    assert.notEqual((await state()).mode, mode);
+    await popup.click("#confirmMode");
     await until(async () => (await state()).mode === mode, mode);
   };
   const imageEvents = async () => (await state()).events.filter(e =>

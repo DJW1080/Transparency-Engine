@@ -1,5 +1,9 @@
 # Checking a saved receipt
 
+## Reading a comparison in 0.11.0
+
+**Show matching groups** reveals groups labelled **Same recorded counts and outcomes**. Two observations can agree on these measures and differ in other ways. Open the original signed rows to check. The shield’s live comparison, Trace’s route checks and the alias draft stay out of receipts.
+
 ## Check an unchanged visit in 0.10.0
 
 After comparing A and B, expand **Check an unchanged visit**. Choose a different signed file or saved record for a repeat of A made before B. Each receipt must have a distinct checkpoint and the same site hostname. **Baseline varied** marks a request group whose counts or browser outcomes already differed in the first two records. Open the row numbers under **Repeat** to inspect that evidence. **Remove repeat** returns to the pair. [See the three-visit example](stage-10.md#compare-separate-visits).

@@ -54,11 +54,26 @@
       <button id="access">Grant access</button>
     </div>
     <p id="notice" role="status" hidden></p>
+    <p id="beforeEntry" hidden>Before entering details, open a request to see what it could reveal and how to limit repeats.</p>
+    <section id="protectionCheck" aria-labelledby="checkTitle" hidden>
+      <div class="check-heading">
+        <h3 id="checkTitle"></h3>
+        <button id="undoBlock">Undo block</button>
+        <button id="finishCheck" hidden>Done</button>
+      </div>
+      <p id="checkHost"></p>
+      <div class="check-rows" role="group" aria-label="Open the latest matching request in each period">
+        <button id="checkOriginal"></button>
+        <button id="checkDuring" hidden></button>
+        <button id="checkRow"></button>
+      </div>
+      <p id="checkNote" role="status"></p>
+    </section>
     <button id="tabBlocks" hidden></button>
     <div class="tabs" role="group" aria-label="Activity views">
       <button id="activityTab" aria-pressed="true" aria-controls="activity">Page activity</button>
       <button id="matches" aria-pressed="false" aria-controls="rules" disabled>Rule matches</button>
-      <button id="trace" title="Trace my data in a new tab" disabled>Trace ↗</button>
+      <button id="trace" title="Advanced tracing tools in a new tab" disabled>Trace ↗</button>
     </div>
     <section id="activity" class="panel" aria-label="Latest events"></section>
     <section id="rules" class="panel" aria-label="Recent rule matches across this tab" hidden></section>

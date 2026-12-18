@@ -2,6 +2,16 @@
 
 Open the shield to see a page's network activity and canvas signals, change protection and save a signed receipt. The Firefox, Chrome and Microsoft Edge desktop pilots run locally without an account. Each browser profile has its own settings and signing key.
 
+## Stage 11 · Try a tab block and check the result
+
+**0.11.0 development builds** · [Firefox](output/transparency-engine-0.11.0-firefox.zip) · [Chrome](output/transparency-engine-0.11.0-chrome.zip) · [Edge](output/transparency-engine-0.11.0-edge.zip) · [Install and try the local exercise](docs/stage-11.md)
+
+Before entering details, choose a request in the shield and review its destination. **Block in this tab** lets you limit future matches. Try a harmless action again and reopen the shield. Open the matching rows, then choose **Undo block** to remove the rule. The extension never replays a request for you.
+
+In our fictional shop the image arrived once before the block, zero times during it and once after undo. The shop could still check stock each time. Only the local test server could confirm those counts. **A failed request can still reach a server.**
+
+[Advanced Trace checks](docs/tracing.md) now flag route changes. [Check an alias](docs/tracing.md#check-an-alias) can draft a private follow-up for you to review. The [signed receiver experiment](docs/receiver-lab.md) runs separately. [Test results](docs/stage-11-validation.md) · [Pilot guide](docs/stage-11-pilot.md) · [Privacy](docs/privacy.md)
+
 ## Stage 10 in action
 
 [Download v0.10.0](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.10.0) for Firefox, Chrome and Microsoft Edge. Choose the ZIP for your browser under **Assets**. These unsigned desktop builds are for separate test profiles.
@@ -181,7 +191,7 @@ Use Node.js 22 or later, Python 3.9 or later and desktop Firefox on PATH. Set th
 ```sh
 node --test tests/*.test.mjs
 python3 tools/package.py
-python3 -B tests/firefox.py --addon output/transparency-engine-0.9.0-firefox.zip --rounds 100
+python3 -B tests/firefox.py --addon output/transparency-engine-0.11.0-firefox.zip --rounds 100
 ```
 
 The packaging script checks the manifest and ZIP contents. The integration runner uses a temporary profile, loopback server and Firefox’s built-in Marionette driver. It sets `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1` only for its temporary Firefox subprocess. Run it on a trusted development computer. It loads the popup document as a tab targeting the fixture, exercises the controls, checks the server counts, and verifies both original and altered receipts. Add `--screenshots /tmp/te-check` on Linux to capture images and an A4 sample PDF. Omit `--addon` to test the source directory.
@@ -190,4 +200,4 @@ For optional packaging checks, run `web-ext lint --source-dir=extension` with Mo
 
 ## Licence
 
-Copyright (c) 2026 DJW1080. The [MIT License](LICENSE) applies to this project and is included in the Firefox, Chrome and Edge packages for 0.8.0, 0.9.0 and 0.10.0.
+Copyright (c) 2026 DJW1080. The [MIT License](LICENSE) applies to this project and is included in the Firefox, Chrome and Edge packages for 0.8.0, 0.9.0, 0.10.0 and 0.11.0.

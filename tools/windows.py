@@ -99,7 +99,7 @@ def run(*args):
             report(line.rstrip("\r\n"))
     output = "".join(lines)
     if result.returncode:
-        for location in re.findall(r"(?:firefox\.py|chrome\.mjs|flow_probe\.py)(?:\x22, line |:)[0-9]+", output):
+        for location in re.findall(r"(?:firefox\.py|chrome\.mjs|flow_probe\.py|stage11\.(?:py|mjs))(?:\x22, line |:)[0-9]+", output):
             print("Failure location", location)
         raise RuntimeError(f"Test command failed with exit {result.returncode}. Reproduce locally for private diagnostics.")
     return output
@@ -128,8 +128,8 @@ def main():
     args = parser.parse_args()
     if not (sys.platform == "win32" and os.getenv("GITHUB_ACTIONS") == "true" and
             os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and
-            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-10"):
-        parser.error("Only run on the disposable GitHub-hosted Stage 10 Windows jobs")
+            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-11"):
+        parser.error("Only run on the disposable GitHub-hosted Stage 11 Windows jobs")
     os.chdir(ROOT)
     print(platform.platform(), platform.version(), args.browser, args.track)
     os.environ["PYTHON"] = sys.executable
@@ -158,6 +158,11 @@ def main():
             driver = [sys.executable, "-uB", "tests/firefox.py", "--addon", str(candidate)]
         else:
             driver = ["node", "tests/chrome.mjs", *(["--edge"] if browser == "edge" else [])]
+        check = run(sys.executable, "-uB", "tests/stage11.py", "--browser", browser)
+        verify_version(browser, args.track, check)
+        if f"{browser} optional image 1/0/1, stock 1/1/1." not in check:
+            raise ValueError("Missing Stage 11 block and undo results")
+        print("Verified Stage 11 block and undo. Optional image 1/0/1, stock 1/1/1.")
         log = run(*driver, "--rounds", rounds)
         verify_version(browser, args.track, log)
         if "Repeat a test passed 24 live observations, 21 receiver checks" not in log:

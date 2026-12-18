@@ -79,7 +79,12 @@
           <button id="forgetReceipt" hidden>Clear comparison</button>
         </div>
         <div id="receiptReview" role="status" aria-atomic="true"></div>
-        <p><strong>If the sender is unfamiliar,</strong> check the authenticated sender domain with your mail provider. Ask the site which provider it used and compare its explanation with the permissions you gave.</p>
+        <p>If the sender is unfamiliar, check the authenticated sender domain with your mail provider. Consider whether you reused this alias elsewhere.</p>
+      </div>
+      <div id="followUp">
+        <h3>Ask the original organisation</h3>
+        <p>Find its privacy contact independently of any unexpected message. Compare the reply with your notes and the permissions you gave. The organisation may have only a partial record of who accessed your information.</p>
+        <button id="draftRequest" aria-haspopup="dialog">Draft a request</button>
       </div>
     </section>
     <section id="saved" aria-labelledby="heading">
@@ -92,6 +97,18 @@
     </section>
     <footer>Names and dates are visible to anyone using this profile. Alias records stay separate from signed receipts. Removing a record leaves email forwarding active.</footer>
   </main>
+  <dialog id="draftDialog" aria-labelledby="draftTitle" aria-describedby="draftPrivacy">
+    <h2 id="draftTitle">Request for information</h2>
+    <p id="draftPrivacy">The extension leaves your details out. It never sends or saves your draft. Closing it or changing saved aliases clears your edits.</p>
+    <label for="draftText">Review and edit your request</label>
+    <textarea id="draftText" aria-describedby="draftHelp" autocomplete="off" autocorrect="off" spellcheck="false" rows="15" autofocus></textarea>
+    <p id="draftHelp">Review the full text. In the organisation’s verified contact form, replace or remove the bracketed prompts. Share only what it needs to find your record.</p>
+    <div class="controls">
+      <button id="selectDraft" class="primary">Select text</button>
+      <button id="discardDraft">Discard and close</button>
+    </div>
+    <p id="copyHint" role="status"></p>
+  </dialog>
   <dialog id="confirmDialog" aria-labelledby="confirmTitle" aria-describedby="confirmText">
     <h2 id="confirmTitle"></h2>
     <p id="confirmText"></p>

@@ -10,7 +10,7 @@
   };
   const reason = { default: "Default policy", site: "Site rule", once: "One-time exception",
     tracker: "Tracker list", strict: "Strict mode", tab: "Tab block" };
-  const tabControls = PopupInsights.tabControls({show, button, actions, back, change, subdomains:false});
+  const tabControls = PopupInsights.tabControls({show, button, actions, back, change, detail, fail, subdomains:false});
   const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const content = $("content");
   let tabId, state, sequence = 0, lastFocus, expiry, pendingDetail;
@@ -329,15 +329,10 @@
   $("rulesTab").onclick = () => switchTab(true);
   $("settings").onclick = () => state && settings();
   $("mode").disabled = true;
-  $("mode").onchange = async event => {
+  $("mode").onchange = event => {
     const mode = event.target.value;
     event.target.value = state.mode;
-    event.target.disabled = true;
-    try {
-      await command("mode", { mode });
-      await refresh();
-    } catch (err) { fail(err); }
-    finally { event.target.disabled = false; }
+    if (mode !== state.mode) tabControls.confirmMode(mode);
   };
   $("access").onclick = () => browser.permissions.request({ origins: ["http://*/*", "https://*/*"] }).then(refresh).catch(fail);
   $("revoke").onclick = () => command("revoke").then(refresh).catch(fail);

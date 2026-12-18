@@ -79,7 +79,7 @@
     // to its original pass, but a timing disagreement rules out a conclusion.
     const observations = new Map();
     const intervals = [];
-    let trial, closed = 0, open = false, missingId = false, timingGap = false;
+    let trial, routesReady, closed = 0, open = false, missingId = false, timingGap = false;
     function attachTrial(prepared) {
       if (!repeat || trial) return false;
       trial = prepared;
@@ -100,6 +100,7 @@
       if (interval.end <= interval.latest) timingGap = true;
       open = false;
       closed++;
+      if (closed === trial.sequence.length) routesReady = trial.finishRoutes();
       return true;
     }
     function passFor(timeStamp) {
@@ -137,6 +138,14 @@
           !Policy.canonicalHost(host) || method === "OTHER";
         const passes = group.ids.map(ids => ids.map(id => observations.get(id).category));
         group.classification = trial.classify(passes, incomplete);
+        // A coarse host and request type can hide a change in the path,
+        // scheme, port or matched parameter. A missing or pending check
+        // cannot establish a stable route, even with the right values.
+        if (["literal","sha256","fixed"].includes(group.classification)) {
+          group.route = trial.compareRoutes(group.ids.flat());
+          if (group.route === "baseline") group.classification = "variable";
+          else if (group.route !== "same") group.classification = "inconclusive";
+        }
       }
       return [...groups.values()];
     }
@@ -170,7 +179,9 @@
     function add(row) {
       events.push({id: next++, time: Date.now(), ...row});
       if (events.length > 200) {
-        observations.delete(events.shift().id);
+        const oldest = events.shift().id;
+        observations.delete(oldest);
+        trial?.forgetRoute(oldest);
         dropped++;
         resetComparison();
       }
@@ -196,7 +207,7 @@
       }
       if (phase === "start") {
         const fields = RequestInspector.capture({events, next}, d, host, browser);
-        if (pass) observations.set(next, {pass, category:trial.check(d.url)});
+        if (pass) observations.set(next, {pass, category:trial.check(d.url, next)});
         return add({kind: "request", host, type: d.type, ...fields,
           ...checkQuery(d.url, query, testAddress),
           method: methods.has(d.method) ? d.method : "OTHER",
@@ -215,7 +226,7 @@
     function clear() {
       if (testAddress) testAddress = newAddress();
       trial?.erase();
-      trial = null;
+      trial = routesReady = null;
       closed = intervals.length = 0;
       open = missingId = timingGap = false;
       observations.clear();
@@ -230,6 +241,11 @@
     }
     return {events, signal, network, clear, erase, mark, finishComparison, resetComparison,
       attachTrial, beginPass, endPass, results,
+      get routesReady() { return routesReady; },
+      get skippedQueries() {
+        return events.filter(e => observations.get(e.id)?.category === "skipped" ||
+          e.queryHint === "skipped" || e.testHint === "skipped").length;
+      },
       observation: id => observations.get(id),
       currentAddress: () => trial?.address(closed + 1) || "",
       get sequence() { return trial?.sequence || ""; },

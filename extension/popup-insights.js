@@ -73,10 +73,10 @@
 
     let caution;
     if (decision && event.action === "block") {
-      caution = event.outcome === "cancelled" ? "Firefox reported cancellation after the block decision." :
+      caution = event.outcome === "cancelled" ? "Firefox reported cancellation after the block decision. Delivery is unknown." :
         "Firefox could not confirm the requested block.";
     } else if (event.outcome === "failed" && !event.responseStage) {
-      caution = "A failure could come from a rule, another extension or the network. The cause is unknown.";
+      caution = "The cause is unknown. Even a failed request may have reached the server.";
     } else caution = RequestEvidence.delivery(event);
     limit.textContent = caution || "";
     limit.hidden = !caution;
@@ -122,6 +122,7 @@
 
     const facts = node("dl", "", "insight-details");
     const field = (label, value) => facts.append(node("dt", label), node("dd", value));
+    field("Activity ID", String(event.id));
     field("Page", state.site);
     field("Company", company ? company.name + " · Host association only" : "No reviewed match");
     if (company) {
@@ -141,9 +142,46 @@
     content.append(facts);
   }
 
+  // Compare only retained rows in the original document. These are starts
+  // observed after a local edit, never a join to a Chromium rule match.
+  function protectionCheck(state, subdomains) {
+    const block = Policy.checkScope(state);
+    if (!block) return null;
+    const {source, from, undo, token} = state.check;
+    const exact = state.blocks.some(rule => Policy.matchesBlock(rule, state.site, block));
+    if (!undo && !exact) return null;
+    const overlap = undo && state.blocks.some(rule => Policy.matchesBlock(rule, state.site, block, subdomains));
+    const original = state.events.find(e => e.id === source);
+    const matches = state.events.filter(e => e.id >= from && e.kind === "request" &&
+      Policy.matchesBlock(block, state.site, e));
+    const during = matches.filter(e => !undo || e.id < (state.check.end ?? undo));
+    const after = undo ? matches.filter(e => e.id >= undo) : [];
+    const recent = undo ? after : during;
+    const latest = recent.at(-1);
+    let note;
+    if (state.ruleWarning || state.blocksWarning || state.settingsWarning || !state.access || state.storageWarning) {
+      note = "Coverage is limited. Check site access and settings before relying on this rule.";
+    } else if (overlap) {
+      note = "Another tab block covers this pattern. Review your remaining blocks.";
+    } else if (!latest) {
+      note = undo ? "Other rules still apply. No new match recorded since undo." :
+        "No new match yet. Try a harmless action, then reopen the shield. Never resend a form to test.";
+    } else if (latest.outcome === "failed") {
+      note = "Cause unknown. A failed request may still have reached the server.";
+    } else if (latest.outcome === "cancelled" && latest.reason === "tab" && latest.action === "block") {
+      note = "Firefox reported cancellation under a tab block. Delivery is unknown.";
+    } else if (!undo && latest.outcome === "completed") {
+      note = "A match completed while the rule was set. Check the row before relying on the block.";
+    } else {
+      note = latest.outcome === "completed" && !latest.fromCache && !(latest.status >= 400) ?
+        "Response observed. Delivery and later use remain unknown." : RequestEvidence.delivery(latest);
+    }
+    return {token, block, original, undo, latest, during, after, note};
+  }
+
   // Keep the scope, duration and limits visible before a decision. Chromium
   // topDomains includes subdomains. Firefox matches the exact top host.
-  function tabControls({show, button, actions, back, change, subdomains}) {
+  function tabControls({show, button, actions, back, change, detail, fail, subdomains}) {
     const content = document.getElementById("content");
     const list = document.getElementById("tabBlocks");
     const visiting = site => site + (subdomains ? " and its subdomains" : "");
@@ -161,9 +199,93 @@
         content.append(item);
       });
     }
+    const panel = document.getElementById("protectionCheck");
+    const heading = panel.querySelector(".check-heading");
+    const get = id => document.getElementById(id);
+    function renderCheck(state) {
+      const check = protectionCheck(state, subdomains);
+      get("beforeEntry").hidden = !state.site || Boolean(check) || !state.access;
+      if (!check && !panel.hidden) {
+        delete panel.dataset.phase;
+        delete panel.dataset.result;
+        get("checkHost").textContent = get("checkNote").textContent = "";
+        for (const button of panel.querySelectorAll("button")) {
+          button.onclick = null;
+          if (button.closest(".check-rows")) {
+            button.replaceChildren();
+            button.removeAttribute("title");
+            button.removeAttribute("aria-label");
+          }
+        }
+      }
+      panel.hidden = !check;
+      if (!check) return;
+      const {token, block, undo, original, latest, during, after, note} = check;
+      panel.dataset.phase = undo ? "undo" : "block";
+      panel.dataset.result = latest?.outcome || "waiting";
+      const write = (id, value) => {
+        const target = get(id);
+        if (target.textContent !== value) target.textContent = value;
+      };
+      write("checkTitle", undo ? "Tab block removed" : "Tab block added");
+      write("checkHost", pattern(block));
+      write("checkNote", note);
+      const control = get("undoBlock");
+      const done = get("finishCheck");
+      control.hidden = Boolean(undo);
+      done.hidden = !undo;
+      control.onclick = () => update(control, "undoBlock", token);
+      done.onclick = () => update(done, "dismissCheck", token);
+      function evidence(id, name, entries) {
+        const button = get(id);
+        const event = entries.at(-1);
+        button.hidden = !entries.length && id === "checkDuring";
+        button.disabled = !event;
+        const label = name + (entries.length > 1 ? " (" + entries.length + ")" : "");
+        const summary = event ? RequestInspector.outcome(event).split(" · ")[0] : "No match";
+        const title = event ? label + " · " + summary + " · Open " +
+          (entries.length > 1 ? "latest " : "") + "request " + event.id : label + " · No match recorded";
+        if (button.title !== title) {
+          button.replaceChildren(node("span", label), node("strong", summary));
+          button.title = title;
+          button.setAttribute("aria-label", title);
+        }
+        button.onclick = event ? () => detail(event) : null;
+      }
+      evidence("checkOriginal", "Selected", [original]);
+      evidence("checkDuring", "Block on", undo ? during : []);
+      evidence("checkRow", undo ? "After undo" : "Block on", undo ? after : during);
+    }
+    async function update(control, type, token) {
+      control.disabled = true;
+      try {
+        await change(type, {token});
+        (type === "undoBlock" ? get("finishCheck") : get("activityTab")).focus();
+      } catch (error) { fail(error); }
+      finally { control.disabled = false; }
+    }
+    function confirmMode(mode) {
+      const label = mode === "strict" ? "Strict" : "Standard";
+      show("Use " + label + " on all sites?");
+      content.append(node("p", mode === "strict" ?
+        "Strict blocks covered third-party resources. Sign-in, payments and video may stop working." :
+        "Standard targets listed third-party trackers. More requests may pass than under Strict."),
+        node("p", "This changes the default for every tab and future visits. " +
+          (subdomains ? "Temporary allowances in all tabs will end." :
+            "One-time allowances will end. Your saved site rules still override this default.") +
+          " Tab blocks stay in place."));
+      actions(button("confirmMode", "Use " + label, () => change("mode", {mode}), true),
+        button("cancel", "Cancel", back));
+    }
     function render(state) {
+      renderCheck(state);
       list.hidden = !state.blocks.length;
-      list.textContent = "Tab blocks (" + state.blocks.length + ") · Manage";
+      if (!panel.hidden && list.parentElement !== heading) heading.insertBefore(list, get("undoBlock"));
+      if (panel.hidden && list.parentElement === heading) panel.after(list);
+      const count = state.blocks.length;
+      const label = panel.hidden ? "Tab blocks (" + count + ") · Manage" : "Manage (" + count + ")";
+      if (list.textContent !== label) list.textContent = label;
+      list.setAttribute("aria-label", "Manage tab blocks (" + count + ")");
       list.onclick = () => showBlocks(state);
     }
     function confirm(state, event) {
@@ -173,7 +295,7 @@
         node("p", service.name + ". " + service.possible + " Actual contents unknown."),
         node("p", limits),
         node("p", "Blocks future matches, including repeats. This can break features. It cannot undo transfers or filter individual fields."),
-        node("p", "Overrides other rules and removes matching temporary allowances."));
+        node("p", "This takes priority over other rules. Undo removes the block. Any temporary allowances it replaced stay revoked."));
       actions(button("confirmBlockMatch", "Block in this tab", () => change("blockMatch", {eventId:event.id}), true),
         button("cancel", "Cancel", back));
     }
@@ -185,7 +307,7 @@
       if (event.canBlock) buttons.push(button("blockMatch", "Block in this tab", () => confirm(state, event)));
       return false;
     }
-    return {render, addButton};
+    return {render, addButton, confirmMode};
   }
 
   // Only the home button creates a fresh snapshot. Reuse the signed record
@@ -260,6 +382,6 @@
 
   const privacy = "Receipts can include initiating and destination hosts, times, preparation to send, response starts, outcomes and fixed endpoint labels. They exclude paths, queries, cookies, request bodies and browser request IDs.";
   globalThis.PopupInsights = Object.freeze({
-    row, timeline, detail, refreshDetail, bindInspect, bindTrace, stopTrace, clearActivity, resource, privacy, privacyTools, tabControls
+    row, timeline, detail, refreshDetail, bindInspect, bindTrace, stopTrace, clearActivity, resource, privacy, privacyTools, tabControls, protectionCheck
   });
 })();

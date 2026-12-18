@@ -23,8 +23,9 @@ button.primary:hover {background:#004b99}
 #match {color:#076453}
 #note {display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:end; gap:12px}
 #note button {min-height:42px}
-#review {margin-top:20px; border-top:1px solid #b7dfd5; overflow-wrap:anywhere}
-#review h3 {margin:16px 0 6px; font-size:16px}
+#review,#followUp {margin-top:20px; border-top:1px solid #b7dfd5; overflow-wrap:anywhere}
+#result h3 {margin:16px 0 6px; font-size:16px}
+#draftRequest {margin-top:6px}
 #review .controls {margin:12px 0}
 #chronology {margin:0; padding:0; list-style:none; max-height:220px; overflow:auto}
 #chronology li {display:flex; gap:4px 16px; flex-wrap:wrap; font-size:14px; padding:3px 0}
@@ -46,9 +47,18 @@ button.primary:hover {background:#004b99}
 dialog {color:inherit; max-width:min(430px,92vw); overflow-wrap:anywhere}
 dialog::backdrop {background:rgba(8,32,65,.35)}
 dialog p {margin:15px 0 22px}
+#draftDialog {width:660px; max-width:92vw; max-height:92vh}
+#draftDialog p {margin:10px 0; color:var(--muted); font-size:14px}
+#draftText {display:block; width:100%; min-height:8em; max-height:48vh; resize:vertical;
+  border:1px solid #8196ad; border-radius:7px; padding:12px; font:inherit; color:inherit}
+#draftDialog .controls {margin-top:16px}
+#selectDraft {margin:0}
+#draftDialog #copyHint {margin-bottom:0; color:#076453}
+#copyHint:empty {display:none}
 #confirm {background:#a23318; margin:0}
 #confirm:hover {background:#87270f}
 @media(max-width:700px) {
+  #draftText {max-height:42vh}
   .forms,#note {grid-template-columns:minmax(0,1fr)}
   #note {gap:6px}
   #note button {margin-top:10px}

@@ -45,11 +45,20 @@
   function duration(ms) {
     return ms < 100 ? "under 0.1 s" : (ms / 1000).toFixed(1) + " s";
   }
+  function skippedNotice(count) {
+    return count + (count === 1 ? " URL exceeded" : " URLs exceeded") +
+      " 8,192 characters. Trace skipped those query checks. Other matches cover only the checked URLs.";
+  }
   function reason(log, group, gap) {
     if (gap) return gap;
     const [host, method] = group.key;
     if (!Policy.canonicalHost(host)) return "The browser reported an unsupported hostname.";
     if (method === "OTHER") return "The request method could not be identified.";
+    if (group.route === "unknown") return "Trace could not check whether the matching values used the same route. Clear rows and repeat the test.";
+    if (group.route === "baseline" || group.route === "changed") {
+      const when = group.route === "baseline" ? "between passes 1 and 2 while both used A" : "during the test";
+      return "The protocol, port, path or matching parameter name changed " + when + ". These values could belong to different requests.";
+    }
     if (group.classification === "variable") return group.ids[0].length !== group.ids[1].length ?
       "The request count changed between passes 1 and 2, before the switch to B. Background activity or different timing could explain it." :
       "The query match changed between passes 1 and 2, while both passes asked for A. Repeat with the same action and timing.";
@@ -68,6 +77,19 @@
     if (values.length === 5 && values[0] !== values[4]) return "The last match differed from the first when the test returned to A.";
     return "The values or their formats did not follow the test sequence.";
   }
+  // Late responses update just the status, preserving keyboard focus and
+  // each link to the underlying evidence.
+  function showOutcomes(session) {
+    if (!session.outcomes) return;
+    for (const event of session.log.events) {
+      const item = session.outcomes.get(event.id);
+      if (!item) continue;
+      const uncertain = event.outcome === "failed" || event.status >= 400;
+      const label = RequestInspector.outcome(event) + (uncertain ? " · May have arrived" : "");
+      if (item.textContent !== label) item.textContent = label;
+      item.className = uncertain ? "attention" : "subtle";
+    }
+  }
   function showResults(session) {
     const {log, partial, limited, baseline} = session;
     session.shownDropped = log.dropped;
@@ -78,6 +100,12 @@
     const results = $("repeatResults");
     const groups = log.results(Boolean(gap));
     results.replaceChildren();
+    session.outcomes = new Map();
+    if (log.skippedQueries) {
+      const warning = make("p",skippedNotice(log.skippedQueries));
+      warning.className = "attention";
+      results.append(warning);
+    }
     if (baseline) {
       const matched = groups.filter(g => ["literal","sha256"].includes(g.classification)).length;
       const varied = groups.filter(g => g.classification === "variable").length;
@@ -95,15 +123,20 @@
       results.append(make("h3",gap ? "Inconclusive" : "No request observed"),
         make("p",gap || "Trace saw no requests during these passes. Some activity can be missed."));
     } else {
-      results.append(make("p","Different paths can share a pattern. Open a row to check browser stages, cache and outcome separately."));
+      const limits = make("p","");
+      limits.className = "matchLimits";
+      limits.append(make("strong","Browser evidence only. "),
+        make("span","A match can come from a separate copy. The source field, script, delivery and later use are unknown. Even a failed request can reach a server."));
+      results.append(limits);
     }
     for (const group of groups) {
       const [host, method, type, endpoint, hop] = group.key;
       const details = [host, method, resource(type), endpoint, "Step " + hop].filter(Boolean);
       const article = document.createElement("article");
       article.dataset.result = group.classification;
+      const consistency = group.route === "same" ? " The protocol, port, path and matching parameter name stayed the same." : "";
       article.append(make("strong",details.join(" · ")), make("h3",labels[group.classification]),
-        make("p",reason(log, group, gap)));
+        make("p",reason(log, group, gap) + consistency));
       if (baseline) {
         const service = RequestInspector.describe({host,method,type,endpoint});
         const company = RequestInspector.company(host);
@@ -117,13 +150,15 @@
         const pass = make("li","Pass " + (i+1) + (baseline ? " · " + log.sequence[i] : "") + (ids.length ? "" : " · No request"));
         for (const id of ids) {
           const row = make("span",matches[log.observation(id).category]);
+          const status = make("small","");
+          session.outcomes.set(id, status);
           const button = make("button","View row " + id);
           button.onclick = () => {
             if (!log.observation(id)) return showResults(session);
             select(id);
             $("details").focus();
           };
-          row.append(button);
+          row.append(status, button);
           pass.append(row);
         }
         passes.append(pass);
@@ -131,7 +166,8 @@
       article.append(passes);
       results.append(article);
     }
-    results.append(make("p","A URL match cannot identify a script or prove delivery, later access, retention or sale. Only the independent test receiver can confirm arrival."));
+    showOutcomes(session);
+    results.append(make("p","Check a separate receiver record for arrival. Forwarding, later access, retention or sale need independent evidence."));
     results.hidden = false;
   }
   function showPass(log) {
@@ -176,6 +212,7 @@
   async function prepareRepeat(session) {
     const generation = ++session.generation;
     session.checked = false;
+    session.outcomes = null;
     session.modeChecks = [];
     session.modeGap = session.sampledMode = "";
     showPass(session.log);
@@ -204,7 +241,8 @@
   async function checkResults(session) {
     const {generation} = session;
     try {
-      const [page, access, modes] = await Promise.all([info(), fullAccess(), Promise.all(session.modeChecks)]);
+      const [page, access, modes] = await Promise.all([info(), fullAccess(), Promise.all(session.modeChecks),
+        session.log.routesReady]);
       if (!current(session, generation)) return;
       if (!page?.active || (session.access && !access)) return ended();
       session.partial ||= !access;
@@ -318,7 +356,8 @@
       if (watch.repeat) heading.textContent = observation ?
         "Pass " + observation.pass + " · " + matches[observation.category] : "No pass assigned";
       panel.append(heading, make("p",watch.repeat ?
-        (observation ? "Only complete query values were checked. A match cannot identify the source script or confirm delivery." :
+        (observation?.category === "skipped" ? "This URL exceeded 8,192 characters. Its query was skipped." :
+          observation ? "Only complete query values were checked. A match could come from another copy. Its source and delivery are unknown." :
           "This request was outside a pass or its start time was uncertain. Its query was not checked.") : info.data), make("p",info.limit),
         make("h4", service.name + " · " + service.basis), make("p",service.note), make("p",service.possible));
       if (service.source) panel.append(make("small","Reference · " + service.source));
@@ -382,10 +421,12 @@
     const { log, partial, limited, repeat } = watch;
     showTest(log);
     if (watch.checked && log.dropped !== watch.shownDropped) showResults(watch);
+    else if (watch.checked) showOutcomes(watch);
     const alerts = [];
     if (repeat && (partial || log.missingId)) alerts.push("Some website access or document identifiers were unavailable.");
     else if (partial) alerts.push("Some page hooks or document identifiers were unavailable.");
     if (log.timingGap) alerts.push("A request start arrived late or its timing was uncertain.");
+    if (log.skippedQueries) alerts.push(skippedNotice(log.skippedQueries));
     if (limited) alerts.push("The 1,000 page report limit was reached. Further page reports are omitted.");
     if (log.dropped) alerts.push(log.dropped + " older entries were discarded.");
     if (!repeat && log.dropped && (!$("mark").hidden || !$("resetComparison").hidden)) showComparison(log);

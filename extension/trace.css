@@ -34,11 +34,13 @@ input {margin:0;width:17px;height:17px;accent-color:var(--blue)}
 #experiment h2,#repeatBox h2,.repeatIntro h2 {font-size:18px;color:#064f49}
 #passActions .controls {margin:12px 0}
 #repeatResults {overflow-wrap:anywhere}
+#repeatResults .matchLimits {border-left:3px solid #996014;background:#fff8e9;padding:10px 14px;font-size:14px;color:#5d411f}
 #repeatResults article {margin:12px 0;background:white;border:1px solid var(--line);border-radius:8px;padding:12px 16px}
 #repeatResults h3 {font-size:17px;margin:6px 0}
 #repeatResults ol {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));list-style:none;padding:0;gap:10px;margin:12px 0 4px}
 #repeatResults li {font-size:14px;border-top:1px solid var(--line);padding-top:6px}
 #repeatResults li span {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
+#repeatResults li small {width:100%;font-size:13px;line-height:1.45}
 #repeatResults button {color:var(--blue);padding:6px 10px}
 .addressLine {display:flex;flex-wrap:wrap;gap:9px;margin-top:10px}
 #testAddress,#repeatAddress {flex:1 1 420px;width:100%;min-width:0;height:auto;font:14px/1.5 ui-monospace,monospace}

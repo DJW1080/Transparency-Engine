@@ -36,21 +36,22 @@
       <p id="message" role="status">Checking the selected page…</p>
       <div id="options" hidden>
         <div class="repeatIntro">
+          <div class="label">Advanced investigation</div>
           <h2>Does a request follow a fictional email address?</h2>
           <p id="repeatInfo">Use a test page you control. Repeat one action within five minutes without reloading. The page can send the address. Your clipboard and the server can keep copies.</p>
           <div class="testChoices">
             <div>
               <strong>Controlled test · 5 passes</strong>
               <p id="baselineInfo">Repeat A twice, then B twice, then return to A. Check whether the request varies even with the same input.</p>
-              <button id="baseline" aria-describedby="baselineInfo repeatInfo">Start controlled test</button>
+              <button id="baseline" aria-describedby="baselineInfo repeatInfo routeInfo">Start controlled test</button>
             </div>
             <div>
               <strong>Quick test · 3 passes</strong>
               <p id="quickInfo">Try A, then B, then A. A shorter check for a changing or fixed copy of the address.</p>
-              <button id="repeat" aria-describedby="quickInfo repeatInfo">Repeat a test</button>
+              <button id="repeat" aria-describedby="quickInfo repeatInfo routeInfo">Repeat a test</button>
             </div>
           </div>
-          <p>Both tests check browser requests only. Use the settings below for a separate trace.</p>
+          <p id="routeInfo">Both tests compare whole query values. For matches, short-lived codes check whether the protocol, port, path and parameter name stayed the same. Trace keeps the comparison local and leaves paths and values out of the results.</p>
         </div>
         <fieldset>
           <legend>Which reads should the page report?</legend>

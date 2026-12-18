@@ -1185,6 +1185,8 @@ def exercise(ff, server, directory, rounds, screenshots, repeat=False, baseline=
         mode.value = 'strict'
         mode.dispatchEvent(new Event('change', {bubbles: true}))
     """)
+    assert command()["mode"] == "standard"
+    ff.click("#confirmMode")
     wait_for(lambda: command()["mode"] == "strict", "Strict mode")
     attempt(0, "strict")
     row = '#activity .event[data-host="127.0.0.1"]'

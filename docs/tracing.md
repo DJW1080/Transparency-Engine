@@ -1,6 +1,6 @@
 # Trace my data
 
-In **0.10.0** choose **Start controlled test** for five passes on a single test page. The extra A and B passes check whether the observations repeat with identical input. [Run the guided exercise](stage-10.md#run-a-live-test) or use **Flow lab → Controlled test** to try it offline. The three-pass **Repeat a test** remains available.
+For an everyday check, [try a reversible tab block](stage-11.md). For an experiment with fictional data, choose **Start controlled test** for five passes on a single test page. The extra A and B passes check whether the observations repeat with identical input. [Run the guided exercise](stage-10.md#run-a-live-test) or use **Flow lab → Controlled test** to try it offline. The three-pass **Repeat a test** remains available.
 
 From **0.7.1**, [follow a generated test address](stage-7.md#follow-a-test-address) on your own test page, or try the [two local email cases](stage-6.md#try-the-two-email-cases). Trace can check request URLs for email-shaped query values in memory without saving the values. This is separate from email field monitoring. It also supports optional audio buffer reports and shows when the browser prepared to send. From 0.7.0, the ordinary timeline independently records preparation to send and the start of a response when available. These flags can appear in signed snapshots and local history. The URL results and audio reports remain live only.
 
@@ -37,7 +37,11 @@ The browser sees a request start. The exercise page separately checks a digest r
 
 ### What the comparison checks
 
-Trace groups requests by host, method, resource type, known endpoint and redirect step. Different paths can share a group. A positive result requires one unambiguous request per pass and a consistent representation. Only complete, once-decoded query values are compared, case sensitively. Keys, URL fragments, nested encodings, bodies, headers and other transformations are outside this check. The only values the extension hashes are its own generated fictional addresses.
+Trace groups requests by host, method, resource type, known endpoint and redirect step. Different paths can share a group. A positive result requires one unambiguous request per pass and a consistent representation. Only complete, once-decoded query values are compared, case sensitively. Trace checks for the fictional addresses or their SHA-256 digests. Fragments, nested encodings, bodies, headers and other transformations are outside this check.
+
+In 0.11.0, Trace also checks whether the protocol, normalised port, URL path and decoded name of the matching parameter stayed the same. A fresh key for this test produces temporary comparison codes for those four fields. Other parameters can still vary. The codes become row references when the final pass ends. A change between the first two A passes of an otherwise matching five-pass sequence gives **Baseline varied**. A later change or missing comparison gives **Inconclusive**. Groups with skipped checks and gaps may be incomplete.
+
+Read each browser outcome alongside its match. A failed request might have arrived. The same address could come from a different copy, even when the route stayed consistent. Delivery, onward transfers and later access need separate evidence.
 
 This mode watches requests for the selected top document. It does not activate page read hooks. Each pass is assigned by browser start time. Uncertain timing, missing coverage or loss of rows can invalidate a result. Trace retains up to 200 rows, skips checking URLs over 8,192 characters and erases the test on expiry, stop, document change, loss of access or tab closure. **Clear rows** starts a new pair without extending the clock. Generated values and matches stay out of activity receipts, saved history and printing. Ordinary request metadata such as a host and time may still appear there.
 
@@ -76,6 +80,10 @@ No site or account is required. The lab constructs requests in memory from two r
 The other cases cover a SHA-256 digest, a synthetic POST body, a copy used without reading the field, an isolated read, an unrelated request and an unsupported encoding. The optional body check operates only on simulated requests. A missed match is inconclusive. The extensions never request live request bodies or send test values to real services.
 
 ## Check an alias
+
+After **Check alias** finds a saved address, choose **Draft a request**. Review the questions. If there are sender notes, the draft also asks whether a provider sent a message. The extension fills in no personal details. Use **Select text** and your normal copy command if you wish to keep it. **Discard and close**, Escape, changing the match, changes from another alias tab or leaving the page erase the draft. Clipboard copies remain.
+
+Contact the organisation only through a channel you have verified separately. Supply only what is necessary to identify the record. There is no automatic contact or promise of a full access history. A new sender alone cannot establish disclosure.
 
 After a match, record a sender and date. **Choose signed JSON** compares the observed sender hostnames with a signed snapshot from the same site. [Review the comparison](stage-6.md#4-investigate-a-later-message) before attributing a message to anyone.
 

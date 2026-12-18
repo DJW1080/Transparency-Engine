@@ -6,6 +6,10 @@ importScripts("target.js", "policy.js", "identify.js", "rules.js", "engine.js", 
 const dnr = chrome.declarativeNetRequest;
 const origins = ["http://*/*", "https://*/*"];
 const pages = new Map();
+// Browser starts can queue behind an asynchronous rule edit. Exclude
+// callbacks already received by the time the browser confirms the edit.
+let startSerial = 0;
+const editedAt = new WeakMap();
 const navigation = TabNavigation.create(ChromeEngine);
 const dirty = new Set();
 let mode = "standard", sessionRules = [], ruleWarning = false, storageWarning = false;
@@ -189,7 +193,7 @@ async function currentPage(tabId) {
   return p?.site === site ? p : startPage(tabId, site, true, navigation.take(tabId,site));
 }
 
-async function observe(d, phase) {
+async function observe(d, phase, serial) {
   const { tabId } = d;
   const host = Policy.host(d.url);
   if (!host) return;
@@ -209,7 +213,15 @@ async function observe(d, phase) {
   if (!p) return;
   if (d.frameId === 0 && d.type !== "main_frame" && d.documentId && p.documentId &&
       d.documentId !== p.documentId) return;
-  if (phase === "start") ChromeEngine.begin(p, d, mode);
+  if (phase === "start") {
+    ChromeEngine.begin(p, d, mode);
+    if (p.check && serial <= editedAt.get(p)) {
+      if (p.check.undo) {
+        p.check.end ??= p.check.undo;
+        p.check.undo = p.next;
+      } else p.check.from = p.next;
+    }
+  }
   // A completion can arrive after Clear, eviction or navigation. Never
   // reconstruct an erased event from a late outcome.
   else if (!ChromeEngine.finish(p, d, phase)) return;
@@ -219,7 +231,10 @@ for (const [event, phase] of [["onBeforeRequest", "start"], ["onSendHeaders", "s
     ["onResponseStarted", "response"], ["onCompleted", "complete"],
     ["onBeforeRedirect", "redirect"], ["onErrorOccurred", "error"]]) {
   chrome.webRequest[event]?.addListener(d => {
-    if (d.tabId >= 0 && !d.incognito) run(() => observe(d, phase));
+    if (d.tabId >= 0 && !d.incognito) {
+      const serial = phase === "start" ? ++startSerial : 0;
+      run(() => observe(d, phase, serial));
+    }
   }, { urls: origins });
 }
 
@@ -294,7 +309,11 @@ async function setTabRule(tabId, p, eventId, block) {
       const scope = ChromeRules.scope(grant);
       return overlaps(ChromeRules.scope(rule), scope.site, {...scope, method:"GET"});
     });
-    return editRules(matching, rule);
+    await editRules(matching, rule);
+    Policy.startCheck(p, event);
+    editedAt.set(p, startSerial);
+    changed(tabId);
+    return;
   }
   return editRules(previous, ChromeRules.allowance(id, tabId, p.site, event, mode));
 }
@@ -304,10 +323,17 @@ async function command(msg) {
   if (!Number.isSafeInteger(tabId) || tabId < 0) throw new Error("Choose a browser tab.");
   if (type === "mode") return setMode(msg.mode);
   if (type === "revoke") return editRules(grantsFor(tabId));
-  if (type === "removeBlock") {
-    const existing = blocksFor(tabId).find(r => ChromeRules.same(ChromeRules.scope(r), msg.block));
+  if (type === "removeBlock" || type === "undoBlock") {
+    const page = type === "undoBlock" ? await currentPage(tabId) : pages.get(tabId);
+    const block = type === "undoBlock" ? Policy.undoScope(page, msg) : msg.block;
+    const existing = blocksFor(tabId).find(r => ChromeRules.same(ChromeRules.scope(r), block));
     if (!existing) throw new Error("The tab blocks changed. Reopen the shield.");
-    return editRules([existing]);
+    await editRules([existing]);
+    const ongoing = page?.check && !page.check.undo;
+    Policy.endCheck(page, block);
+    if (ongoing && page.check.undo) editedAt.set(page, startSerial);
+    changed(tabId);
+    return;
   }
   if (type === "matches") return matches(tabId);
   const p = await currentPage(tabId);
@@ -322,7 +348,7 @@ async function command(msg) {
       e.canBlock = enabled && ChromeRules.canBlock(p.site, e);
     }
     return {
-      ...snap, pageId: p?.pageId, access, storageWarning, ruleWarning, blocks,
+      ...snap, pageId: p?.pageId, access, storageWarning, ruleWarning, blocks, check:p?.check,
       grant: grant ? ChromeRules.scope(grant) : null
     };
   }
@@ -330,10 +356,16 @@ async function command(msg) {
     throw new Error("The page changed. Reopen the extension.");
   }
   if (type === "allow" || type === "blockMatch") return setTabRule(tabId, p, msg.eventId, type === "blockMatch");
+  if (type === "dismissCheck" && p.check?.undo && p.check.token === msg.token) {
+    delete p.check;
+    changed(tabId);
+    return;
+  }
   if (type === "clear") {
     await editRules(grantsFor(tabId));
     TabNavigation.resetCanvas(chrome.tabs, tabId, p);
     p.events = [];
+    delete p.check;
     p.partial = true;
     p.dropped = 0;
     changed(tabId);
