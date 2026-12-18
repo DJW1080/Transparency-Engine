@@ -4,7 +4,9 @@ Open the shield to see a page's network activity and canvas signals, change prot
 
 ## Stage 11 · Try a tab block and check the result
 
-**0.11.0 development builds** · [Firefox](output/transparency-engine-0.11.0-firefox.zip) · [Chrome](output/transparency-engine-0.11.0-chrome.zip) · [Edge](output/transparency-engine-0.11.0-edge.zip) · [Install and try the local exercise](docs/stage-11.md)
+[Download v0.11.0](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.11.0) for [Firefox](https://github.com/DJW1080/Transparency-Engine/releases/download/v0.11.0/transparency-engine-0.11.0-firefox.zip), [Chrome](https://github.com/DJW1080/Transparency-Engine/releases/download/v0.11.0/transparency-engine-0.11.0-chrome.zip) or [Edge](https://github.com/DJW1080/Transparency-Engine/releases/download/v0.11.0/transparency-engine-0.11.0-edge.zip). These unsigned desktop builds are for separate test profiles.
+
+[Install and try the local exercise](docs/stage-11.md) · [Screenshots](docs/stage-11.md#reading-the-shield) · [ZIP checksums](docs/stage-11.md#package-checks)
 
 Before entering details, choose a request in the shield and review its destination. **Block in this tab** lets you limit future matches. Try a harmless action again and reopen the shield. Open the matching rows, then choose **Undo block** to remove the rule. The extension never replays a request for you.
 
