@@ -45,11 +45,23 @@ def fetch(url, dest, digest):
     print("Browser archive SHA-256", actual)
 
 
+def installed_edge_matches(path):
+    # The runner may already have the pinned build. Do not reinstall it.
+    # Check the launched browser independently in every exercise as well.
+    result = subprocess.run([
+        "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+        "(Get-Item -LiteralPath $env:EDGE_TEST_PATH -ErrorAction Stop).VersionInfo.ProductVersion"
+    ], env={**os.environ, "EDGE_TEST_PATH": str(path)}, capture_output=True, text=True, timeout=30)
+    return result.returncode == 0 and result.stdout.strip() == EDGE_159
+
+
 def prepare(browser, track, folder):
     pinned = track != "current"
     if browser == "edge":
         path = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft/Edge/Application/msedge.exe"
-        if pinned:
+        if track == "edge-159" and installed_edge_matches(path):
+            print("Using the runner's exact Microsoft Edge build", EDGE_159)
+        elif pinned:
             # This job's disposable VM is destroyed after the run. Never do this on a workstation.
             msi = folder / "edge.msi"
             url, digest = ARCHIVES["edge-159" if track == "edge-159" else browser]

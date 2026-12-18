@@ -670,6 +670,18 @@ def check_repeated_address(ff, server, page, popup, tab_id, command, screenshots
               !document.querySelector("#startPass").disabled
         """, f"Pass {number} of {len(sequence)}"), f"Pass {number} ready")
 
+    def end_pass():
+        # Switching back to Trace and inserting rows can move the control.
+        # Wait for its centre to be hittable before the single WebDriver click.
+        wait_for(lambda: ff.js("""
+            const button = document.getElementById("endPass");
+            if (!button || button.disabled || !button.getClientRects().length) return false;
+            button.scrollIntoView({block:"center", behavior:"instant"});
+            const rect = button.getBoundingClientRect();
+            return button.contains(document.elementFromPoint(rect.x + rect.width/2, rect.y + rect.height/2));
+        """), "End pass ready for a click")
+        ff.click("#endPass")
+
     for scenario, expected in cases.items():
         print("Testing", sequence, scenario)
         ff.switch(page)
@@ -699,7 +711,7 @@ def check_repeated_address(ff, server, page, popup, tab_id, command, screenshots
             ff.call("WebDriver:ElementSendKeys", id=ff.element("#startPass"), text="\ue007")
             # Omitting the second unchanged action rules out a stable baseline.
             if scenario == "variable" and number == 2:
-                ff.click("#endPass")
+                end_pass()
                 continue
             actions += 1
             ff.switch(page)
@@ -720,7 +732,7 @@ def check_repeated_address(ff, server, page, popup, tab_id, command, screenshots
                     return [...document.querySelectorAll('#events .request')].filter(el =>
                       el.textContent.includes('HTTP 200')).length
                 """) == actions, "completed requests")
-            ff.click("#endPass")
+            end_pass()
         verdicts = wait_for(lambda: ff.js("""
             return [...document.querySelectorAll('#repeatResults h3')].map(el => el.textContent)
         """), "repeat verdict")

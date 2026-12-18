@@ -1,10 +1,39 @@
 """Check actual browser banners separately from installer selection."""
+from pathlib import Path
+import subprocess
 import unittest
+from unittest.mock import patch
 
-from tools.windows import verify_version
+from tools.windows import ARCHIVES, EDGE_159, prepare, verify_version
 
 
 class BrowserVersionTests(unittest.TestCase):
+    @patch.dict("os.environ", {"ProgramFiles(x86)": "runner"})
+    @patch("tools.windows.fetch")
+    @patch("tools.windows.subprocess.run")
+    def test_reuse_only_the_exact_edge_build(self, run, fetch):
+        run.return_value = subprocess.CompletedProcess([], 0, EDGE_159 + "\r\n")
+        self.assertEqual(prepare("edge", "edge-159", Path("work")),
+                         ("MSEDGE", Path("runner/Microsoft/Edge/Application/msedge.exe")))
+        fetch.assert_not_called()
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(run.call_args.args[0][0], "powershell.exe")
+
+    @patch.dict("os.environ", {"ProgramFiles(x86)": "runner"})
+    @patch("tools.windows.fetch")
+    @patch("tools.windows.subprocess.run")
+    def test_other_versions_and_failed_lookups_use_the_checked_installer(self, run, fetch):
+        for track, status, version in (("edge-159", 0, "159.0.4402.56"), ("edge-159", 1, EDGE_159),
+                                       ("minimum", 0, EDGE_159)):
+            with self.subTest(track=track, version=version):
+                fetch.reset_mock()
+                run.side_effect = ([subprocess.CompletedProcess([], status, version)] if track == "edge-159" else []) + [
+                    subprocess.CompletedProcess([], 0)]
+                prepare("edge", track, Path("work"))
+                url, digest = ARCHIVES["edge" if track == "minimum" else "edge-159"]
+                fetch.assert_called_once_with(url, Path("work/edge.msi"), digest)
+                self.assertEqual(run.call_args.args[0][0], "msiexec.exe")
+
     def test_exact_build_in_extension_and_observer(self):
         for suffix in (" extension 0.11.0", ""):
             verify_version("edge", "edge-159", "Microsoft Edge 159.0.4402.55" + suffix + "\n")

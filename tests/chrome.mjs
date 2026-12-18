@@ -80,10 +80,14 @@ async function launch() {
   return ctx;
 }
 
+async function extensionWorker(ctx) {
+  const predicate = w => w.url().endsWith("/" + manifest.background.service_worker);
+  return ctx.serviceWorkers().find(predicate) || ctx.waitForEvent("serviceworker", { predicate });
+}
+
 async function openPopup(ctx, page) {
   if (values.edge) assert.match(await page.evaluate(() => navigator.userAgent), /Edg\//, "Expected Microsoft Edge");
-  const predicate = w => w.url().endsWith("/" + manifest.background.service_worker);
-  const worker = ctx.serviceWorkers().find(predicate) || await ctx.waitForEvent("serviceworker", { predicate });
+  const worker = await extensionWorker(ctx);
   // Use a packaged extension page to look up the fixture tab. A service worker
   // can be asleep after a restart even when Playwright still lists its URL.
   const popup = await ctx.newPage();
@@ -1286,6 +1290,11 @@ async function checkAuditRegressions(page, popup, state, change, url) {
 // separately and fail if the browser reloaded either document instead.
 async function checkRestores(ctx, url) {
   const page = ctx.pages()[0];
+  // A fresh profile can show a page before the unpacked observer starts.
+  // Establish the initial document with the listener already registered.
+  const worker = await extensionWorker(ctx);
+  await until(() => worker.evaluate(() => chrome.webRequest.onBeforeRequest.hasListeners()),
+    "request observer before the first navigation");
   const first = url + "cacheable";
   const second = first.replace("localhost", "127.0.0.1");
   await page.addInitScript(() => {
@@ -1295,7 +1304,6 @@ async function checkRestores(ctx, url) {
   const { popup, tabId, change } = await openPopup(ctx, page);
   const popupUrl = popup.url();
   await popup.goto("about:blank");
-  const worker = ctx.serviceWorkers()[0];
   const ids = new Set();
   async function probe(expected, restored) {
     await page.waitForFunction(expected => window.restored === expected, restored);
