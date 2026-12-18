@@ -1,8 +1,8 @@
 # Stage 11 · Validation record
 
-17 December 2026 · [Unsigned desktop packages and reproduction commands](stage-11.md) · [Facilitator guide](stage-11-pilot.md)
+17–19 December 2026 · [Unsigned desktop packages and reproduction commands](stage-11.md) · [Windows results](#windows-verification) · [Facilitator guide](stage-11-pilot.md)
 
-## Result
+## Linux verification
 
 The 0.11.0 ZIPs passed automated Linux validation using synthetic inputs and isolated browser profiles. The local shop still returned stock on all three attempts. Each browser could limit the optional image and remove that rule without creating an exception.
 
@@ -52,6 +52,37 @@ The Browser plugin was unavailable. The project uses Playwright for Chromium bro
 
 The visual check used Playwright's persistent context, page locators, viewport changes, keyboard events, console monitoring and screenshot capture. The packaged integration suite also verified block and undo behaviour in Firefox and Edge.
 
+## Windows verification
+
+The [Windows Server 2025 run](https://github.com/DJW1080/Transparency-Engine/actions/runs/50357108962) tested [commit 4d99345](https://github.com/DJW1080/Transparency-Engine/commit/4d99345af4caa4abc9d91f529b7582d7ebdbe602) on 19 December 2026 Melbourne time. All jobs used synthetic requests in disposable browser profiles. The test drivers opened the popup document in a tab. The physical toolbar and Windows 11 desktop remain separate checks.
+
+**All eight configurations passed, completing 404 protection cycles across the successful jobs.** In each shop test, the receiver saw the optional image once before the block, zero times during it and once after undo. Stock checks arrived on all three attempts.
+
+| Browser and job log | Track | Protection cycles | Result |
+| --- | --- | ---: | --- |
+| [Firefox 162.0](https://github.com/DJW1080/Transparency-Engine/actions/runs/50357108962/job/155349245716) | Current | 100 | Passed |
+| [Firefox 153.0](https://github.com/DJW1080/Transparency-Engine/actions/runs/50357108962/job/155349246054) | Document ID | 1 | Passed |
+| [Firefox 140.0](https://github.com/DJW1080/Transparency-Engine/actions/runs/50357108962/job/155349246429) | Minimum | 1 | Passed |
+| [Chrome for Testing 159.0.8154.112](https://github.com/DJW1080/Transparency-Engine/actions/runs/50357108962/job/155349246264) | Current | 100 | Passed |
+| [Chrome for Testing 145.0.7632.117](https://github.com/DJW1080/Transparency-Engine/actions/runs/50357108962/job/155349257230) | Minimum | 1 | Passed |
+| [Microsoft Edge 145.0.3800.97](https://github.com/DJW1080/Transparency-Engine/actions/runs/50357108962/job/155349246105) | Minimum | 1 | Passed |
+| [Microsoft Edge 159.0.4402.55](https://github.com/DJW1080/Transparency-Engine/actions/runs/50357108962/job/155352152668) | Current | 100 | Passed on retry |
+| [Microsoft Edge 159.0.4402.55](https://github.com/DJW1080/Transparency-Engine/actions/runs/50357108962/job/155352152863) | Pinned 159 | 100 | Passed on retry |
+
+Each job ran 24 three-pass observations and 25 five-pass observations. Firefox 140 correctly returned **Inconclusive** for all 13 comparisons because document identity was unavailable. The separate Flow Lab observer completed 192 cases and 168 receiver checks across the eight jobs.
+
+Each job compared the three ZIPs with their source and 0.10.0 permission sets. It built its own target twice and required identical bytes. The [published build checksums](stage-11.md#package-checks) match the values logged by the runners. Each browser checked its identity in the Stage 11 exercise and again in the longer suite.
+
+### Why some jobs ran again
+
+The [earlier run](https://github.com/DJW1080/Transparency-Engine/actions/runs/50356341641) had three passes and five failures. The pinned Edge installer returned 1603. Its [runner image](https://github.com/actions/runner-images/blob/win25-vs2026/20261213.340/images/windows/Windows2025-VS2026-Readme.md) already included the requested build. The updated setup checks the installed version before invoking the installer and still requires Edge 159.0.4402.55 at launch. The five version guard tests also cover a failed version lookup and the wrong patch level.
+
+Firefox 140 could not click **End pass**. Chrome 145 timed out observing the first page of its restoration test. The drivers now wait for the control to be reachable and for the request listener to be registered before the initial navigation. The two other Edge jobs stopped after repeated timing warnings. [These changes](https://github.com/DJW1080/Transparency-Engine/compare/512d8548fa28c958720e87c5f0cbec03a8f8d352...4d99345af4caa4abc9d91f529b7582d7ebdbe602) affected test code only. All three extension packages stayed byte-for-byte identical.
+
+On the [new run’s first attempt](https://github.com/DJW1080/Transparency-Engine/actions/runs/50357108962/attempts/1), all Firefox and Chrome jobs passed. Edge 145 passed after the independent-copy case reported uncertain timing and a fresh trial completed. [Current Edge](https://github.com/DJW1080/Transparency-Engine/actions/runs/50357108962/job/155349246014) reported 36 future or invalid starts across 60 local clock probes without five consecutive usable timestamps. [Pinned Edge 159](https://github.com/DJW1080/Transparency-Engine/actions/runs/50357108962/job/155349246226) flagged timing twice when the test sent a separate copy. Both had already passed the new shop exercise and 100 protection cycles.
+
+Only the two Edge 159 jobs ran again. Both passed on fresh runners with the same commit and checks. The pinned job also passed the deliberate timing-gap test and five fresh SHA-256 passes. The cause of the earlier timing failures remains unresolved. An uncertain timestamp still yields an inconclusive result.
+
 ## Still open
 
-Run the Windows matrix, test native toolbar interaction on physical Windows 11, verify actual screen-reader output, and complete the consent-based pilot before claiming user success. No live partner signed a receipt. Later access and forwarding require separate evidence from each service. A browser or desktop monitor alone cannot establish either. A wider desktop monitor and any public reporting remain deferred until a pilot establishes the need and a safe data source.
+Test native toolbar interaction on physical Windows 11, verify actual screen-reader output, and complete the consent-based pilot before claiming user success. No live partner signed a receipt. Later access and forwarding require separate evidence from each service. A browser or desktop monitor alone cannot establish either. A wider desktop monitor and any public reporting remain deferred until a pilot establishes the need and a safe data source.

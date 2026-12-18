@@ -12,6 +12,8 @@ In our fictional shop the image arrived once before the block, zero times during
 
 [Advanced Trace checks](docs/tracing.md) now flag route changes. [Check an alias](docs/tracing.md#check-an-alias) can draft a private follow-up for you to review. The [signed receiver experiment](docs/receiver-lab.md) runs separately. [Test results](docs/stage-11-validation.md) · [Pilot guide](docs/stage-11-pilot.md) · [Privacy](docs/privacy.md)
 
+[Windows results](docs/stage-11-validation.md#windows-verification) · All eight configurations passed on Windows Server 2025. The two Edge 159 jobs needed a retry after timing warnings.
+
 ## Stage 10 in action
 
 [Download v0.10.0](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.10.0) for Firefox, Chrome and Microsoft Edge. Choose the ZIP for your browser under **Assets**. These unsigned desktop builds are for separate test profiles.

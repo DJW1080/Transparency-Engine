@@ -82,7 +82,9 @@ node tests/chrome.mjs --edge --digest-recovery
 python3 -B tests/flow_probe.py --browser all
 ```
 
-Automated tests run on controlled pages in temporary profiles. Firefox automation uses privileged Marionette in the test profile. The popup document opens in its own tab. Check the physical toolbar separately. The [Windows workflow](../.github/workflows/stage-11-windows.yml) is configured for the Stage 11 branch. A passing earlier release does not establish a Windows result for this build.
+Automated tests run on controlled pages in temporary profiles. Firefox automation uses privileged Marionette in the test profile. The popup document opens in its own tab. Check the physical toolbar separately.
+
+All eight configurations in the [Windows workflow](../.github/workflows/stage-11-windows.yml) passed on Windows Server 2025. See the [job logs and results](stage-11-validation.md#windows-verification) for the two Edge 159 retries and the limits of these checks.
 
 ## Package checks
 
