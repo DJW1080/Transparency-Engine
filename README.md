@@ -12,6 +12,8 @@ In this fictional example four rows match across three receipts from two page ho
 
 [Install and try two local pages](docs/stage-13.md) · [Validation and checksums](docs/stage-13-validation.md) · [Pilot guide](docs/stage-13-pilot.md) · [Privacy](docs/privacy.md)
 
+[Windows results](docs/stage-13-validation.md#windows-verification) · All eight configurations passed the new search on the first attempt. The full suite passed after retries on Firefox 162 and Edge 159.
+
 ![Saved destination search for media.test showing a partial receipt and an excluded save](docs/screenshots/stage-13-destination.png)
 
 ## Stage 12 · What changed during one action?

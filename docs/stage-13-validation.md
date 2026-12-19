@@ -57,8 +57,35 @@ All 263 Node tests and 10 local Windows runner tests passed. The updated runner 
 
 The packages contain the same MIT licence and privileges as 0.12.0. Two shared JavaScript files were added. Two fresh rebuilds matched each candidate byte for byte. The inventory check also rejected missing, altered and extra files and the previous release.
 
-## Outstanding checks
+## Windows verification
 
-The [Windows workflow](../.github/workflows/stage-13-windows.yml) has yet to run on this candidate. Require 8/8 jobs covering current and minimum browsers, Firefox 153 and pinned Edge 159. Require one successful saved search and an independent Stage 12 outcome per job, 404 protection cycles overall, the shop counts above and 192 observer cases with 168 receiver checks. Keep all warnings and first attempts.
+[Stage 13 Windows](https://github.com/DJW1080/Transparency-Engine/actions/runs/50483041452) · Windows Server 2025 · [Tested commit 33bedd8](https://github.com/DJW1080/Transparency-Engine/commit/33bedd8827b8d7e40ec681ed53b6858e0c223e95) · 19 December 2026
+
+**All eight configurations passed the saved destination search on their first attempt.** Five completed the entire suite on that attempt. Firefox current and Edge current passed on their second attempt. Pinned Edge 159 passed on its third. All attempts used the same commit and ZIPs. The table links to each actual job in order.
+
+| Browser and version | Track | Stage 13 | Stage 12 | Cycles | Full suite by attempt |
+| --- | --- | --- | --- | ---: | --- |
+| Firefox 162.0 | Current | Passed | Full | 100 | [Failed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50483041452/job/155769055703) → [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50483041452/job/155771179137) |
+| Firefox 153.0 | Document identity | Passed | Full | 1 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50483041452/job/155769055679) |
+| Firefox 140.0 | Minimum | Passed | Limited | 1 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50483041452/job/155769055626) |
+| Chrome for Testing 159.0.8154.112 | Current | Passed | Full | 100 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50483041452/job/155769055665) |
+| Chrome for Testing 145.0.7632.117 | Minimum | Passed | Full | 1 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50483041452/job/155769055460) |
+| Microsoft Edge 159.0.4402.55 | Current | Passed | Full | 100 | [Failed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50483041452/job/155769055638) → [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50483041452/job/155771178869) |
+| Microsoft Edge 159.0.4402.55 | Pinned 159 | Passed | Full | 100 | [Failed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50483041452/job/155769055654) → [Failed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50483041452/job/155771179138) → [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50483041452/job/155772852637) |
+| Microsoft Edge 145.0.3800.97 | Minimum | Passed | Full | 1 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50483041452/job/155769055652) |
+
+Each successful job checked all three ZIPs against the source, rebuilt its own package twice and verified the running extension version as 0.13.0. Counting each successful configuration once gives **404 protection cycles, 192 observer cases and 168 receiver checks**. The local shop recorded optional image arrivals of 1 / 0 / 1 before, during and after a block. Stock requests arrived 1 / 1 / 1.
+
+Firefox 140 could search saved receipts. Its separate live comparison and all 13 fictional-address comparisons stayed inconclusive because document identity was unavailable. The two Edge 159 tracks ran the same browser build. Edge 145 completed the five-pass query check that produced [a warning in Stage 12](stage-12-validation.md#edge-145-timing-warning).
+
+### First failures and retries
+
+- **Firefox 162** passed the saved search, one-action comparison and shop exercise. In the later inspector regression the driver timed out waiting for the Open button after Save to history. The log does not establish whether saving failed or the button was late. The retry passed.
+- **Both Edge 159 jobs** correctly withdrew findings for the deliberately injected future start. Later, in a separate Stage 12 control, each logged an unplanned warning that a request appeared to start after it was observed. The comparison stayed inconclusive and the driver stopped. Both passed that check on retry. The timing discrepancy remains unexplained.
+- **Pinned Edge 159** completed the injected digest recovery test and 100 cycles on its second attempt. The independent observer then failed while invoking its Chromium driver. The public log does not identify the underlying cause. The same observer passed 24 cases and 21 receiver checks on Linux with Edge 159.0.4402.55. The third Windows attempt passed the entire job.
+
+GitHub also reported that it used Node.js 24 for actions declaring Node.js 20. This warning came from the workflow tooling. Passing retries do not establish that an intermittent problem has been fixed.
+
+## Outstanding checks
 
 Physical Windows 11 toolbar, keyboard and screen-reader checks remain separate. The automated exercises open the shield as a browser tab. The [consent-based pilot](stage-13-pilot.md) has no participants or results yet.
