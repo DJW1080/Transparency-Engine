@@ -3,6 +3,8 @@ import test from "node:test";
 import "../extension/receipts.js";
 import "../extension/policy.js";
 import "../extension/identify.js";
+import "../extension/compare.js";
+import "../extension/destination-history.js";
 import "../extension/history.js";
 
 // Node lacks IndexedDB. Use the real signing, verification and retention logic
@@ -140,4 +142,196 @@ test("the capacity limit refuses a save and preserves all prior snapshots", asyn
   await assert.rejects(SnapshotHistory.save(await sample("last.test"), 1), /full/);
   assert.equal(rows.size, 30);
   assert.equal((await SnapshotHistory.read(1)).snapshot.site, "0.test");
+});
+
+const destination = "media.test";
+const entry = (host = destination) => ({kind:"request", host, method:"GET", type:"image",
+  time:"2025-02-02T00:00:00.000Z", outcome:"failed"});
+const matching = () => sample("shop.test", {events:[entry(), {kind:"canvas"}, entry("other.test"), entry()]});
+
+// Interleave a change with real signature verification, after the detached
+// read. No sleeps or assumptions about how long the browser takes.
+function duringVerification(t, change) {
+  const verify = crypto.subtle.verify;
+  t.mock.method(crypto.subtle, "verify", async function(...args) {
+    await change();
+    return verify.apply(this, args);
+  }, {times:1});
+}
+
+test("destination searches distinguish empty history, a single save and an unreadable store", async t => {
+  await setup(t);
+  const first = await SnapshotHistory.findDestination(destination);
+  assert.deepEqual([first.total, first.expires], [0, null]);
+  await SnapshotHistory.save(await matching(), 7);
+  assert.equal((await SnapshotHistory.validate(first)).current, false);
+  const result = await SnapshotHistory.findDestination(destination);
+  assert.deepEqual([result.total, result.checked, result.rowCount], [1,1,2]);
+  t.mock.method(indexedDB, "open", () => { throw new Error("Read failed"); });
+  await assert.rejects(SnapshotHistory.findDestination(destination), /Read failed/);
+  await assert.rejects(SnapshotHistory.validate(result), /Read failed/);
+});
+
+test("all 30 full receipts can be searched after a refused save", async t => {
+  await setup(t);
+  for (let i = 0; i < 30; i++) {
+    await SnapshotHistory.save(await sample(i + ".test", {events:Array(200).fill(entry())}), 1);
+  }
+  await assert.rejects(SnapshotHistory.save(await matching(), 7), /full/);
+  const result = await SnapshotHistory.findDestination(destination);
+  assert.deepEqual([result.total, result.checked, result.matchCount, result.rowCount], [30,30,30,6000]);
+});
+
+test("the earliest expiry includes nonmatches and unavailable saves, excluding expired rows", async t => {
+  const rows = await setup(t);
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  await SnapshotHistory.save(await matching(), 30);
+  await SnapshotHistory.save(await sample("other.test"), 7);
+  await SnapshotHistory.save(await sample("unavailable.test"), 1);
+  rows.get(3).receipt.signature = "";
+  const first = await SnapshotHistory.findDestination(destination);
+  assert.equal(first.expires - now, 86400000);
+  assert.deepEqual([first.total, first.unavailable], [3,1]);
+  now += 86400000;
+  assert.equal((await SnapshotHistory.validate(first)).current, false);
+  const next = await SnapshotHistory.findDestination(destination);
+  assert.equal(next.expires - now, 6 * 86400000);
+  assert.deepEqual([next.total, next.checked, next.matchCount], [2,2,1]);
+  assert.equal(rows.size, 2);
+});
+
+for (const operation of ["search", "detail"]) {
+  for (const mutation of ["expiry", "deletion", "replacement", "close"]) {
+    test(operation + " discards late responses after " + mutation + " during verification", async t => {
+      const rows = await setup(t);
+      let now = Date.now();
+      t.mock.method(Date, "now", () => now);
+      const controller = new AbortController();
+      const record = await matching();
+      const replacement = await sample("changed.test");
+      await SnapshotHistory.save(record, 7);
+      await SnapshotHistory.save(await sample("other.test"), 1);
+      duringVerification(t, async () => {
+        if (mutation === "expiry") now += 86400000;
+        if (mutation === "deletion") await SnapshotHistory.remove([1]);
+        if (mutation === "replacement") rows.get(1).receipt = replacement;
+        if (mutation === "close") controller.abort();
+      });
+      const options = {signal:controller.signal};
+      await assert.rejects(operation === "search" ? SnapshotHistory.findDestination(destination, options) :
+        SnapshotHistory.readMatch(1, record.checkpoint, destination, [1,4], options),
+        mutation === "close" ? {name:"AbortError"} : SnapshotHistory.HistoryError);
+    });
+  }
+}
+
+test("details recheck signed positions and supply only the selected receipt's full context", async t => {
+  const rows = await setup(t);
+  const record = await matching();
+  await SnapshotHistory.save(record, 7);
+  const result = await SnapshotHistory.findDestination(destination);
+  const open = (positions, host = destination) => SnapshotHistory.readMatch(1, record.checkpoint, host, positions, {result});
+  const {entries, allRequests} = await open([1,4]);
+  assert.deepEqual(entries.map(e => e.row), [1,4]);
+  assert.deepEqual(allRequests.map(e => e.row), [1,3,4]);
+  for (const positions of [[], [1], [1,3], [4,1], [1,1], ["1",4], Array(2)]) {
+    await assert.rejects(open(positions));
+  }
+  await assert.rejects(open([1,4], "other.test"));
+  await assert.rejects(open([], "empty.test"));
+  rows.get(1).receipt.signature = "";
+  await assert.rejects(open([1,4]));
+});
+
+test("opening a match verifies the content even with an unchanged checkpoint and signature", async t => {
+  const rows = await setup(t);
+  const record = await matching();
+  const id = await SnapshotHistory.save(record, 7);
+  const result = await SnapshotHistory.findDestination(destination);
+  rows.get(id).receipt.snapshot.events[0].method = "POST";
+  await assert.rejects(SnapshotHistory.readMatch(id, record.checkpoint, destination, [1,4], {result}),
+    ReceiptComparison.ComparisonError);
+});
+
+test("a checkpoint swapped before opening cannot supply rows even with identical positions", async t => {
+  const rows = await setup(t);
+  const record = await matching();
+  await SnapshotHistory.save(record, 7);
+  rows.get(1).receipt = await sample("new.test", {events:record.snapshot.events});
+  await assert.rejects(SnapshotHistory.readMatch(1, record.checkpoint, destination, [1,4]), SnapshotHistory.HistoryError);
+});
+
+test("revalidation distinguishes an absent source from a change to the denominator", async t => {
+  const rows = await setup(t);
+  const record = await matching();
+  const source = {id:await SnapshotHistory.save(record, 7), checkpoint:record.checkpoint};
+  await SnapshotHistory.save(await sample("other.test"), 1);
+  const result = await SnapshotHistory.findDestination(destination);
+  assert.deepEqual(await SnapshotHistory.validate(result, source), {current:true, present:true});
+  await SnapshotHistory.remove([2]);
+  assert.deepEqual(await SnapshotHistory.validate(result, source), {current:false, present:true});
+  await assert.rejects(SnapshotHistory.readMatch(1, source.checkpoint, destination, [1,4], {result}));
+  rows.get(1).receipt = await sample("changed.test");
+  assert.equal((await SnapshotHistory.validate(null, source)).present, false);
+  await SnapshotHistory.remove([1]);
+  assert.equal((await SnapshotHistory.validate(null, source)).present, false);
+});
+
+test("committed changes notify this inspector and another one without disclosing content", {timeout:3000}, async t => {
+  await setup(t);
+  const local = SnapshotHistory;
+  const other = new BroadcastChannel("transparency-engine-history");
+  t.after(() => other.close());
+  let notifications = 0;
+  const stop = local.onChange((...args) => {
+    assert.equal(args.length, 0);
+    notifications++;
+  });
+  t.after(stop);
+  const received = Promise.withResolvers();
+  other.onmessage = event => received.resolve(event.data);
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const a = await matching();
+  await local.save(a, 1);
+  assert.equal(notifications, 1);
+  assert.equal(await received.promise, null);
+  await assert.rejects(local.save(a, 1));
+  await local.remove([99]);
+  assert.equal(notifications, 1);
+  await local.save(await sample("other.test"), 7);
+  await local.remove([2]);
+  assert.equal(notifications, 3);
+  now += 86400000;
+  await local.list();
+  assert.equal(notifications, 4);
+  const changed = Promise.withResolvers();
+  const unsubscribe = local.onChange(changed.resolve);
+  t.after(unsubscribe);
+  other.postMessage(null);
+  await changed.promise;
+  assert.equal(notifications, 5);
+  stop();
+  await local.save(a, 1);
+  assert.equal(notifications, 5);
+});
+
+test("a malformed checkpoint cannot hide other saves or supply a valid source", async t => {
+  const rows = await setup(t);
+  await SnapshotHistory.save(await matching(), 1);
+  await SnapshotHistory.save(await sample("other.test"), 7);
+  rows.get(2).receipt.checkpoint = {invalid:true};
+  const result = await SnapshotHistory.findDestination(destination);
+  assert.deepEqual([result.total, result.unavailable, result.matchCount], [2,1,1]);
+  assert.deepEqual(await SnapshotHistory.validate(result, {id:2, checkpoint:null}), {current:true, present:false});
+});
+
+test("a changed signature invalidates the previous checked count on return", async t => {
+  const rows = await setup(t);
+  const receipt = await matching();
+  await SnapshotHistory.save(receipt, 1);
+  const result = await SnapshotHistory.findDestination(destination);
+  rows.get(1).receipt.signature = "0".repeat(128);
+  assert.equal((await SnapshotHistory.validate(result)).current, false);
 });

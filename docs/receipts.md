@@ -1,5 +1,13 @@
 # Checking a saved receipt
 
+## Find one destination in 0.13.0
+
+In the installed inspector, expand a destination from a live snapshot or a saved receipt and select **Find in saved receipts**. This searches unexpired local saves across page hostnames, including any matching saved source. It does not search imported files, aliases, Trace or other profiles. No search is available from an imported file or the standalone viewer.
+
+Each result identifies an original signed array position within a checkpoint. The local save number and expiry are unsigned. The signature only checks integrity against the included key. A missing request hostname makes the whole receipt invalid. A readable receipt can fail the stricter search checks if the page hostname is unsupported. If a request hostname is readable but unsupported, the search skips that row and can still use the receipt’s other valid rows. Review the coverage notes before drawing conclusions.
+
+A search leaves the signed data unchanged. To share evidence, review the original receipt separately. It can contain other site names, times and request details. [Try two local pages and read the counts](stage-13.md).
+
 ## Reading a comparison in 0.11.0
 
 **Show matching groups** reveals groups labelled **Same recorded counts and outcomes**. Two observations can agree on these measures and differ in other ways. Open the original signed rows to check. The shield’s live comparison, Trace’s route checks and the alias draft stay out of receipts.

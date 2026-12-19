@@ -1,0 +1,81 @@
+// Search detached, unexpired local saves. Only row references and the limits
+// of the evidence survive the search. Opening a match requires a fresh read.
+(() => {
+  "use strict";
+
+  function canonicalHost(value) {
+    const name = Policy.canonicalHost(value);
+    return name && Policy.host("https://" + name) === name ? name : "";
+  }
+
+  // RequestInspector already normalises supported names and numbers each
+  // request in the original event array, including gaps for page signals.
+  function matchingEntries(host, requests) {
+    const target = canonicalHost(host);
+    if (!target) throw new Error("Choose a supported destination hostname.");
+    return requests.filter(entry => entry.host === target);
+  }
+  const matchingRows = (host, requests) => matchingEntries(host, requests).map(entry => entry.row);
+
+  async function inspectSave(host, row) {
+    const {id, expires, receipt} = row ?? {};
+    if (!Number.isSafeInteger(id) || id < 1 || !Number.isSafeInteger(expires) ||
+        !Number.isFinite(new Date(expires).getTime())) return null;
+    let record;
+    try { record = await ReceiptComparison.inspectOne(receipt, ""); }
+    catch (error) {
+      if (error instanceof ReceiptComparison.ComparisonError) return null;
+      throw error;
+    }
+    const {site, issued, checkpoint, fingerprint, partial, warnings, requests} = record;
+    // Coverage already warns for malformed names. Also exclude bare names
+    // rewritten by URL, such as shortened IPv4 addresses.
+    if (requests.some(e => Policy.canonicalHost(e.host) && !canonicalHost(e.host))) {
+      warnings.push("Some request hostnames are unsupported and were skipped.");
+    }
+    const times = requests.map(e => Date.parse(e.time));
+    const match = {id, expires, issued, checkpoint, fingerprint, warnings, rows:matchingRows(host, requests)};
+    return {site, match, partial, first:Math.min(...times), last:Math.max(...times)};
+  }
+
+  async function find(value, rows) {
+    const host = canonicalHost(value);
+    if (!host) throw new Error("Choose a supported destination hostname.");
+    if (!Array.isArray(rows) || rows.length > 30) throw new Error("Expected up to 30 saved receipts.");
+    // Start every detached inspection before yielding. Never deduplicate by
+    // an unverified checkpoint, even when the newest save appears identical.
+    const inspected = await Promise.all(rows.map(row => inspectSave(host, row)));
+    const usable = inspected.filter(Boolean).sort((a,b) => b.match.id - a.match.id);
+    const sites = new Map(), issues = new Map(), checkpoints = new Set(), keys = new Set();
+    const ranges = [];
+    let partial = 0, matchCount = 0, rowCount = 0, overlap = false;
+    for (const record of usable) {
+      const {site, match, first, last} = record;
+      if (checkpoints.has(match.checkpoint)) continue;
+      checkpoints.add(match.checkpoint);
+      keys.add(match.fingerprint);
+      if (record.partial) partial++;
+      for (const text of match.warnings) {
+        if (!issues.has(text)) issues.set(text, []);
+        issues.get(text).push(match.id);
+      }
+      if (ranges.some(prev => prev.first <= last && first <= prev.last)) overlap = true;
+      ranges.push({first, last});
+      if (!match.rows.length) continue;
+      if (!sites.has(site)) sites.set(site, {site, matches:[]});
+      sites.get(site).matches.push(match);
+      matchCount++;
+      rowCount += match.rows.length;
+    }
+
+    const warnings = [...issues].map(([text, ids]) =>
+      (ids.length === 1 ? "Receipt " : "Receipts ") + ids.join(", ") + " · " + text);
+    if (keys.size > 1) warnings.push("The signing keys differ across the checked receipts.");
+    if (overlap) warnings.push("Request time ranges overlap. The same activity may appear in several receipts.");
+    return {host, total:inspected.length, checked:checkpoints.size, unavailable:inspected.length - usable.length,
+      duplicates:usable.length - checkpoints.size, partial, matchCount, rowCount,
+      sites:[...sites.values()].sort((a,b) => a.site.localeCompare(b.site)), warnings};
+  }
+
+  globalThis.DestinationHistory = Object.freeze({canonicalHost, matchingEntries, matchingRows, find});
+})();

@@ -192,3 +192,27 @@ table {min-width:580px}
   .comparisonGroup {break-inside:avoid}
   .comparisonCount button {padding:0;border:none;color:inherit;text-align:left}
 }
+
+.destinationAction {margin:16px 0; padding:12px 16px; background:var(--soft); border-radius:8px}
+.destinationAction span {flex:1 1 350px; color:var(--muted)}
+.destinationAction button,#destinationHistory :is(button,summary) {color:var(--blue); font-weight:600}
+.destinationAction button:hover,#destinationHistory button:hover {border-color:var(--blue); background:var(--soft)}
+#destinationHistory {margin-top:16px; padding-top:20px; border-top:1px solid var(--line); overflow-wrap:anywhere}
+#destinationTitle {margin:4px 0}
+#destinationStatus {margin:12px 0; font-weight:600}
+.destinationWarnings {padding:10px 14px 10px 32px; color:#793c0b; background:#fff5e1; border-radius:7px; font-size:14px}
+.destinationCounts {display:flex; flex-wrap:wrap; gap:8px; margin:16px 0 10px}
+.destinationCounts div {flex:1 1 170px; padding:12px 16px; border-radius:8px; background:var(--soft); font-weight:550}
+.destinationCounts strong {font-size:22px; color:var(--blue); margin-right:4px}
+#destinationHistory p {max-width:none}
+#destinationHistory h3 {margin:20px 0 6px}
+.destinationMatch {padding:12px 0; border-top:1px solid var(--line)}
+.destinationMatch div {flex:1 1 420px}
+#destinationHistory small {display:block; color:var(--muted); margin-top:3px; font-size:13px}
+#destinationDetail details {font-size:14px; margin:12px 0}
+.destinationRows {display:flex; flex-wrap:wrap; gap:6px 16px; margin:16px 0 8px}
+.destinationRows a {padding:3px 0}
+.card summary:focus-visible {outline-offset:-4px}
+@media print {
+  #destinationHistory,.destinationAction {display:none}
+}

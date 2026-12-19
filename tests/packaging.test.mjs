@@ -19,6 +19,8 @@ test("Edge builds separately with the same protection and permissions as Chrome"
   assert.deepEqual(file("chrome/LICENSE"), readFileSync(join(dir,"LICENSE")));
   const chrome = JSON.parse(original);
   build("--edge");
+  assert.equal(readdirSync(join(dir, "output/chrome")).length,53);
+  assert.equal(readdirSync(join(dir, "output/edge")).length,53);
   const edge = JSON.parse(file("edge/manifest.json"));
   assert.deepEqual(file("edge/LICENSE"), readFileSync(join(dir,"LICENSE")));
   assert.match(edge.description, /Microsoft Edge/);
@@ -39,6 +41,9 @@ test("Edge builds separately with the same protection and permissions as Chrome"
     for (const source of [firefox(html),file("chrome/"+html),file("edge/"+html)]) {
       assert.match(source.toString(), /src="identify\.js"[\s\S]+src="evidence\.js"[\s\S]+<script/);
     }
+  }
+  for (const name of ["destination-history.js","destination-history-view.js"]) {
+    for (const browser of ["chrome","edge"]) assert.deepEqual(file(browser+"/"+name),firefox(name));
   }
   const zip = "transparency-engine-" + chrome.version + "-edge.zip";
   const first = file(zip);
@@ -71,6 +76,7 @@ test("Firefox ignores local samples and retains all release assets", t => {
   expected.push("LICENSE");
   const license = python("-c", "from zipfile import ZipFile; import sys; sys.stdout.buffer.write(ZipFile(sys.argv[1]).read('LICENSE'))",archive);
   assert.equal(license, readFileSync(join(root,"LICENSE"),"utf8"));
+  assert.equal(files.length,46);
   assert.deepEqual(files.sort(),expected.sort());
 });
 
@@ -80,6 +86,10 @@ test("each shipped page loads its expected scripts once", () => {
     for (const name of readdirSync(dir).filter(n=>n.endsWith(".html"))) {
       const scripts = [...readFileSync(new URL(name,dir),"utf8").matchAll(/<script\b[^>]*src="([^"]+)"/g)].map(m=>m[1]);
       assert.equal(new Set(scripts).size,scripts.length, target + "/" + name);
+      if (name === "inspector.html") {
+        const chain = ["compare.js","destination-history.js","destination-history-view.js","inspector.js"];
+        assert.deepEqual(scripts.filter(s => chain.includes(s)),chain);
+      }
       if (["popup.html","inspector.html","trace.html","receipt.html"].includes(name)) {
         assert(scripts.includes("evidence.js"), name);
       }

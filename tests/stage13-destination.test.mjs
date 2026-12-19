@@ -1,0 +1,152 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import "../extension/policy.js";
+import "../extension/identify.js";
+import "../extension/receipts.js";
+import "../extension/compare.js";
+import "../extension/destination-history.js";
+
+const key = () => crypto.subtle.generateKey({name:"ECDSA", namedCurve:"P-256"}, false, ["sign", "verify"]);
+const pair = await key();
+const canvas = {kind:"canvas", host:"shop.test", api:"toBlob", count:2};
+const request = (host = "media.test", changes) => ({kind:"request", host, method:"GET", type:"image",
+  outcome:"completed", time:"2025-01-01T00:00:01.000Z", ...changes});
+
+// Node has no IndexedDB. Return the supplied key for the real extension signer.
+async function save(id, events, fields = {}, signer = pair) {
+  globalThis.indexedDB = {open() {
+    const request = {result:{close() {}, transaction() {
+      const tx = {objectStore:() => ({get() {
+        const result = {result:signer};
+        queueMicrotask(() => { result.onsuccess(); tx.oncomplete(); });
+        return result;
+      }})};
+      return tx;
+    }}};
+    queueMicrotask(() => request.onsuccess());
+    return request;
+  }};
+  try {
+    const receipt = await Receipts.create({site:"shop.test", browser:"Firefox", mode:"standard",
+      version:"0.13.0", policyVersion:"1", identificationVersion:1, instrumented:true,
+      fullHostAccess:true, partial:false, dropped:0, ...fields, events});
+    return {id, expires:Date.now() + 86400000, receipt};
+  } finally {
+    delete globalThis.indexedDB;
+  }
+}
+
+test("five saves, two page hosts count only verified receipts and original matching positions", async () => {
+  const other = request("static.test");
+  const fiveSaves = [
+    await save(7, [other,other,other,other,request("media.test",{outcome:"failed"})], {site:"other.test"}),
+    await save(9, [canvas,request(),other,request("MEDIA.test.")], {partial:true}),
+    await save(12, [other,other,request()], {site:"SHOP.TEST."}),
+    await save(13, [request("sub.media.test")]),
+    await save(14, [request()])
+  ];
+  fiveSaves[4].receipt.snapshot.site = "rejected.test";
+  const r = await DestinationHistory.find("MEDIA.test.", fiveSaves);
+  assert.deepEqual([r.total, r.checked, r.unavailable, r.partial], [5, 4, 1, 1]);
+  assert.deepEqual([r.sites.length, r.matchCount, r.rowCount], [2, 3, 4]);
+  assert.deepEqual(r.sites.flatMap(s => s.matches.map(m => [m.id, m.rows])),
+    [[7, [5]], [12, [3]], [9, [2, 4]]]);
+  assert.equal(r.host, "media.test");
+  assert.deepEqual(r.sites.map(s => s.site), ["other.test", "shop.test"]);
+  const match = r.sites[1].matches[1], {receipt, expires} = fiveSaves[1];
+  assert.deepEqual([match.checkpoint, match.fingerprint, match.issued, match.expires],
+    [receipt.checkpoint, receipt.fingerprint, Date.parse(receipt.issuedAt), expires]);
+  assert.match(match.warnings.join(" "), /partial/i);
+  assert.doesNotMatch(JSON.stringify(r), /rejected|static\.test|sub\.media|publicKey|snapshot|signature/i);
+});
+
+test("parent, child, sibling, lookalike, page, initiator and same-company names cannot match", async () => {
+  const rows = [await save(1, [request("test"), request("sub.media.test"), request("images.test"),
+    request("media.test.invalid"), request("m3dia.test"), request("assets.test",{initiator:"media.test"}),
+    request("www.googletagmanager.com")], {site:"media.test"})];
+  for (const target of ["media.test", "analytics.google.com"]) {
+    const r = await DestinationHistory.find(target, rows);
+    assert.deepEqual([r.checked, r.matchCount, r.rowCount, r.sites], [1,0,0,[]]);
+  }
+});
+
+test("malformed page hosts, invalid UTC and over-limit receipts stay unavailable and unnamed", async () => {
+  const rows = [
+    await save(1, [request()], {site:"secret..test"}),
+    await save(2, [request("media.test", {time:"2026-02-30T00:00:00Z"})], {site:"private.test"}),
+    await save(3, Array(201).fill(request())),
+    await save(4, [request()], {extra:"é".repeat(1_000_000)}),
+    await save(5, [request()], {site:"127.1"})
+  ];
+  const r = await DestinationHistory.find("media.test", rows);
+  assert.deepEqual([r.total, r.checked, r.unavailable, r.matchCount, r.sites], [5,0,5,0,[]]);
+  assert.doesNotMatch(JSON.stringify(r), /secret|private|2026|127\.1/);
+});
+
+test("only supported bare names round-trip, unsupported observations preserve readable evidence", async () => {
+  for (const name of ["", "media.test..", "https://media.test", "media.test:443", "media.test/x", "127.1"]) {
+    await assert.rejects(DestinationHistory.find(name, []), /hostname/i);
+  }
+  for (const [unsupported, target] of [["media.test..","media.test"], ["127.1","127.0.0.1"]]) {
+    const rows = [await save(2,[request(unsupported), request(target)])];
+    const r = await DestinationHistory.find(target, rows);
+    assert.deepEqual(r.sites[0].matches[0].rows, [2]);
+    assert.match(r.warnings.join(" "), /unsupported/i);
+    assert.doesNotMatch(JSON.stringify(r), /media\.test\.\.|127\.1/);
+  }
+});
+
+test("only newest verified checkpoint copies count, overlapping records and differing keys stay visible", async () => {
+  const first = await save(1, [request()], {fullHostAccess:false});
+  const second = await save(2, [request()], {}, await key());
+  const newest = {...first, id:8};
+  const altered = {...structuredClone(first), id:9};
+  altered.receipt.snapshot.partial = true;
+  const pending = DestinationHistory.find("media.test", [first,second,altered,newest]);
+  second.receipt.snapshot.site = "changed.test";
+  newest.id = 10;
+  const r = await pending;
+  assert.deepEqual([r.total, r.checked, r.duplicates, r.unavailable, r.partial], [4,2,1,1,1]);
+  assert.deepEqual([r.matchCount, r.rowCount, r.sites[0].matches.map(m => m.id)], [2,2,[8,2]]);
+  assert.match(r.warnings.join(" "), /overlap/i);
+  assert.match(r.warnings.join(" "), /signing keys/i);
+});
+
+test("coverage and clock warnings survive even without a match", async () => {
+  const row = await save(1, [request("other.test",{time:"2025-01-01T00:00:02Z"}),request("other.test")],
+    {access:false, dropped:3, version:undefined});
+  const r = await DestinationHistory.find("media.test", [row]);
+  assert.deepEqual([r.checked, r.partial, r.matchCount], [1,1,0]);
+  for (const pattern of [/omitted.*3/i, /clock/i, /unknown/i]) assert.match(r.warnings.join(" "), pattern);
+});
+
+test("same-host cache hits, failures, pending responses and every redirect step have separate rows", async () => {
+  const hit = (outcome, extra) => request("media.test", {outcome,...extra});
+  const row = await save(1, [hit("cached"), hit("failed"), hit("unconfirmed"),
+    hit("redirected", {chain:1,hop:1}), hit("redirected", {chain:1,hop:2}),
+    hit("completed", {chain:1,hop:3})], {site:"media.test"});
+  const r = await DestinationHistory.find("media.test", [row]);
+  assert.equal(r.rowCount, 6);
+  assert.deepEqual(r.sites[0].matches[0].rows, [1,2,3,4,5,6]);
+});
+
+test("empty history is distinct from bad save metadata and an out-of-bounds read", async () => {
+  const row = await save(1, [request()]);
+  const empty = await DestinationHistory.find("media.test", []);
+  assert.deepEqual([empty.total, empty.checked, empty.unavailable, empty.sites], [0,0,0,[]]);
+  const broken = await DestinationHistory.find("media.test", [null, {...row,id:"hidden"}, {...row,expires:"hidden"}]);
+  assert.deepEqual([broken.total, broken.checked, broken.unavailable, broken.sites], [3,0,3,[]]);
+  assert.doesNotMatch(JSON.stringify(broken), /hidden/);
+  await assert.rejects(DestinationHistory.find("media.test", Array(31).fill(row)), /30/);
+});
+
+test("changing the caller's list during verification cannot change totals or group unrelated warnings", async () => {
+  const rows = [await save(1, [request()], {partial:true}),
+    await save(2, [request("other.test",{time:"2025-01-01T00:00:02Z"})], {partial:true})];
+  const pending = DestinationHistory.find("media.test", rows);
+  rows.length = 0;
+  const r = await pending;
+  assert.deepEqual([r.total, r.checked, r.unavailable, r.partial], [2,2,0,2]);
+  assert.equal(r.warnings.length, 1);
+  assert.match(r.warnings[0], /2, 1.*partial/i);
+});

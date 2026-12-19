@@ -2,6 +2,18 @@
 
 Open the shield to see a page's network activity and canvas signals, change protection and save a signed receipt. The Firefox, Chrome and Microsoft Edge desktop pilots run locally without an account. Each browser profile has its own settings and signing key.
 
+## Stage 13 · Where else did I see this destination?
+
+**0.13.0 unsigned desktop builds** · [Firefox](output/transparency-engine-0.13.0-firefox.zip) · [Chrome](output/transparency-engine-0.13.0-chrome.zip) · [Edge](output/transparency-engine-0.13.0-edge.zip)
+
+Open **Inspect**, expand a destination and choose **Find in saved receipts**. See which pages in this profile’s saved history made requests to the exact same hostname. Select a receipt and a row number to check what the browser observed. You decide which snapshots to save. Searching changes no protection settings.
+
+In this fictional example four rows match across three receipts from two page hostnames. Two saves can contain the same request. The result cannot tell you how many times you visited, whether a server received data or whether anyone linked the activity.
+
+[Install and try two local pages](docs/stage-13.md) · [Validation and checksums](docs/stage-13-validation.md) · [Pilot guide](docs/stage-13-pilot.md) · [Privacy](docs/privacy.md)
+
+![Saved destination search for media.test showing a partial receipt and an excluded save](docs/screenshots/stage-13-destination.png)
+
 ## Stage 12 · What changed during one action?
 
 **0.12.0 unsigned desktop builds** · [Firefox](output/transparency-engine-0.12.0-firefox.zip) · [Chrome](output/transparency-engine-0.12.0-chrome.zip) · [Edge](output/transparency-engine-0.12.0-edge.zip)

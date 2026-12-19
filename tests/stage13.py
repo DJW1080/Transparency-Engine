@@ -1,0 +1,120 @@
+"""Check destination search in the packaged inspector using a disposable profile."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+
+from firefox import browser, open_panel, ROOT, wait_for
+from fixture import serve
+
+FIXTURE = Path(__file__).with_name("stage13-fixture.js").read_text("utf-8")
+
+
+def check_files(ff, directory, bundle):
+    # Even importing a byte-for-byte copy of a local save must not enable search.
+    receipt = ff.js("return SnapshotHistory.read(9)")
+    imported = directory / "receipt.json"
+    imported.write_text(json.dumps(receipt), "utf-8")
+    with ZipFile(bundle) as archive:
+        archive.extractall(directory / "extension")
+    original = ff.call("WebDriver:GetWindowHandle")["value"]
+    ff.switch(ff.call("WebDriver:NewWindow", type="tab")["handle"])
+    standalone = (directory / "extension/inspector.html").as_uri()
+    for url in (ff.popup_url.replace("popup.html", "inspector.html"), standalone):
+        ff.navigate(url)
+        ff.call("WebDriver:ElementSendKeys", id=ff.element("#file"), text=str(imported))
+        ff.click("#groups .card summary")
+        assert ff.js("""return ![...document.querySelectorAll("button")].some(
+            button => button.textContent === "Find in saved receipts") &&
+            document.querySelector("#destinationHistory").hidden && !document.body.innerText.includes("other.test")""")
+        if url == standalone:
+            assert ff.js("return document.querySelector('#showHistory').hidden")
+    ff.call("WebDriver:CloseWindow")
+    ff.switch(original)
+
+
+def check_history(ff, directory, bundle):
+    live = ff.call("WebDriver:GetWindowHandle")["value"]
+    ff.js('return window.stage13.seed("Firefox")')
+    ff.js("return window.stage13.zero()")
+    check_files(ff, directory, bundle)
+    saved = ff.call("WebDriver:NewWindow", type="window")["handle"]
+    ff.switch(saved)
+    ff.navigate(ff.popup_url.replace("popup.html", "inspector.html#history"))
+    ff.js(FIXTURE)
+    ff.js("return window.stage13.openSource()")
+    ff.call("WebDriver:ElementSendKeys", id=ff.element("#groups .card[open] .destinationAction button"), text="\ue007")
+    ff.js("return window.stage13.lifecycle()")
+    ff.switch(live)
+    ff.js("return window.stage13.remove(false)")
+    ff.switch(saved)
+    ff.js("return window.stage13.afterDelete()")
+    ff.switch(live)
+    ff.js("return window.stage13.remove(true)")
+    ff.switch(saved)
+    ff.js("return window.stage13.afterClear()")
+    ff.switch(live)
+    ff.js("return window.stage13.saveLive()")
+
+
+def firefox_check(directory, bundle, site, version):
+    with browser(directory, bundle) as ff:
+        ff.navigate(site)
+        assert ff.js("return request(1)") == [True]
+        ff.switch(ff.call("WebDriver:NewWindow", type="tab")["handle"])
+        ff.navigate(ff.popup_url)
+        installed = ff.js("return browser.runtime.getManifest().version")
+        print("Firefox", ff.version, "extension", installed, flush=True)
+        assert installed == version
+        tab_id = ff.js("return browser.tabs.query({}).then(tabs => tabs.find(t => t.url === arguments[0]).id)", site)
+        ff.navigate(f"{ff.popup_url}?tabId={tab_id}")
+        open_panel(ff, "#inspect", "inspector.html", "#report #groups .card")
+        ff.js(FIXTURE)
+        ff.js("""
+            const search = document.querySelector("#search");
+            search.value = "127.0.0.1";
+            search.dispatchEvent(new Event("input"));
+            const cards = [...document.querySelectorAll("#groups .card")];
+            const card = cards.find(c => c.querySelector(".host").textContent === "127.0.0.1");
+            card.querySelector("summary").click();
+            const find = [...card.querySelectorAll("button")].find(b => b.textContent === "Find in saved receipts");
+            if (!find) throw Error("Missing search control");
+            if (!/across sites.*anyone watching/i.test(card.innerText)) throw Error("Missing privacy explanation");
+            find.click();
+        """)
+        wait_for(lambda: ff.js("return /no saved/i.test(document.querySelector('#destinationHistory').innerText)"),
+                 "empty history explanation")
+        assert ff.js("return SnapshotHistory.list().then(rows => rows.length)") == 0
+        ff.click("#closeDestination")
+        assert ff.js("""return document.activeElement.textContent === "Find in saved receipts" &&
+            document.querySelector("#search").value === "127.0.0.1" """)
+        check_history(ff, directory, bundle)
+
+
+def run(name):
+    version = json.loads((ROOT / "extension/manifest.json").read_text("utf-8"))["version"]
+    bundle = ROOT / "output" / f"transparency-engine-{version}-{name}.zip"
+    with TemporaryDirectory() as temp, serve() as fixture:
+        directory = Path(temp)
+        if name == "firefox":
+            firefox_check(directory, bundle, fixture.url, version)
+        else:
+            with ZipFile(bundle) as archive:
+                archive.extractall(directory / "extension")
+            subprocess.run(["node", str(Path(__file__).with_suffix(".mjs")), name, temp, fixture.url, version],
+                           check=True, timeout=120)
+        assert fixture.hits == 1
+        print("Verified Stage 13", name, "saved destination search", flush=True)
+
+
+if __name__ == "__main__":
+    targets = ("firefox", "chrome", "edge")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--browser", choices=[*targets, "all"], default="all")
+    args = parser.parse_args()
+    if not __debug__:
+        parser.error("Run without -O to enable assertions.")
+    for target in targets if args.browser == "all" else (args.browser,):
+        run(target)

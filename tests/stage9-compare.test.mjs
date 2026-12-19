@@ -153,3 +153,20 @@ test("bound event and UTF-8 sizes, with no dependence on later changes to input 
   await assert.rejects(compare(valid, await sign(Array(201).fill(canvas))), /200/);
   await assert.rejects(compare(await sign([], {extra:"é".repeat(1_000_000)}), valid), /2 MB/);
 });
+
+test("single inspection verifies a detached receipt and retains signed positions and evidence limits", async () => {
+  const record = await sign([canvas, image(2, {row:77, host:"STATIC.TEST."})],
+    {site:"SHOP.TEST.", partial:true});
+  const {checkpoint, fingerprint} = record;
+  const pending = ReceiptComparison.inspectOne(record, "Source");
+  record.snapshot.events[1].host = "changed.test";
+  const one = await pending;
+  assert.equal(one.site, "shop.test");
+  assert.equal(one.issued, Date.parse(stamp(30)));
+  assert.deepEqual(one.requests.map(r => [r.host, r.row]), [["static.test", 2]]);
+  assert.deepEqual([one.checkpoint, one.fingerprint], [checkpoint, fingerprint]);
+  assert.match(one.warnings.join(" "), /Source.*partial/i);
+  await assert.rejects(ReceiptComparison.inspectOne(record, "Source"), ComparisonError);
+  await assert.rejects(ReceiptComparison.inspectOne(await sign([], {}, "tomorrow"), "Source"), ComparisonError);
+  await assert.rejects(ReceiptComparison.inspectOne(await sign([], {dropped:-1}), "Source"), ComparisonError);
+});

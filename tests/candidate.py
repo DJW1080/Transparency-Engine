@@ -19,13 +19,13 @@ def verify(path, previous, expected):
             if archive.read(name) != data:
                 raise ValueError(f"Asset does not match source: {name}")
         reference = json.loads(prior.read("manifest.json"))
-        if reference.get("version") != "0.11.0":
-            raise ValueError("Expected a 0.11.0 reference package")
-        reference["version"] = "0.12.0"
+        if reference.get("version") != "0.12.0":
+            raise ValueError("Expected a 0.12.0 reference package")
+        reference["version"] = "0.13.0"
         if json.loads(archive.read("manifest.json")) != reference:
             raise ValueError("The manifest changed beyond the version bump")
-        if sorted(archive.namelist()) != sorted(prior.namelist() + ["action-check.js"]):
-            raise ValueError("Unexpected change from the 0.11.0 inventory")
+        if sorted(archive.namelist()) != sorted(prior.namelist() + ["destination-history.js", "destination-history-view.js"]):
+            raise ValueError("Unexpected change from the 0.12.0 inventory")
     return sha256(path.read_bytes()).hexdigest()
 
 
@@ -33,8 +33,16 @@ def check(browser):
     expected = (package.chromium_files(browser) if browser in package.CHROMIUM else
                 {name: package.source(package.FIREFOX / name) for name in package.FIREFOX_FILES})
     expected["LICENSE"] = package.source(ROOT / "LICENSE")
-    previous = package.OUTPUT / f"transparency-engine-0.11.0-{browser}.zip"
-    path = package.OUTPUT / f"transparency-engine-0.12.0-{browser}.zip"
+    if len(expected) != (46 if browser == "firefox" else 53):
+        raise AssertionError("Unexpected package size")
+    previous = package.OUTPUT / f"transparency-engine-0.12.0-{browser}.zip"
+    path = package.OUTPUT / f"transparency-engine-0.13.0-{browser}.zip"
+    try:
+        verify(previous, previous, expected)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Accepted the previous release")
     with TemporaryDirectory() as tmp:
         candidate = Path(tmp) / path.name
         for failure in ("missing", "altered", "extra"):

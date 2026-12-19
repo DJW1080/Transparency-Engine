@@ -32,6 +32,7 @@ ARCHIVES = {
         "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/9f23c1fb-a743-4cb6-b882-100a949c53ab/MicrosoftEdgeEnterpriseX64.msi",
         "9c8bfc0a2b32eb8843732d334fae4de72fb6801b5e0f8d45461d4a6244a2ab9c")
 }
+CANDIDATE = "0.13.0"
 MINIMUM = {"firefox": 140, "chrome": 145, "edge": 145}
 
 
@@ -90,8 +91,8 @@ def prepare(browser, track, folder):
     return "CHROMIUM", folder / "chrome-win64/chrome.exe"
 
 
-BANNER = re.compile(r"^(Firefox|Microsoft Edge|Chromium) ([0-9]+(?:\.[0-9]+)+)(?: extension ([0-9.]+))?$",
-                    re.MULTILINE)
+BROWSER = r"(Firefox|Microsoft Edge|Chromium)"
+BANNER = re.compile(BROWSER + r" ([0-9]+(?:\.[0-9]+)+)(?: extension ([0-9.]+))?")
 EDGE_TIMING = {
     "Verified Stage 12 injected future start withdrew both findings.",
     "Verified Stage 12 fresh clean comparison after injection."
@@ -118,6 +119,7 @@ MILESTONES = {
 def report(line):
     # Never copy free-form text from a page, assertion, network log or profile into public CI.
     if (line in MILESTONES or BANNER.fullmatch(line) or
+            re.fullmatch(r"Verified Stage 13 (?:chrome|edge|firefox) saved destination search", line) or
             re.fullmatch(r"Verified Stage 12 (?:chrome|edge|firefox) (?:limited|full) comparison", line) or
             re.fullmatch(r"Testing Stage 12 real timing warning (?:future|invalid|late|boundary|clock|timer)", line) or
             re.fullmatch(r"Testing timestamp recovery over [0-9]{1,2} loopback requests with [0-9]{1,2} future or invalid starts", line) or
@@ -139,7 +141,7 @@ def run(*args):
             report(line.rstrip("\r\n"))
     output = "".join(lines)
     if result.returncode:
-        for location in re.findall(r"(?:firefox\.py|chrome\.mjs|flow_probe\.py|stage1[12]\.(?:py|mjs))(?:\x22, line |:)[0-9]+", output):
+        for location in re.findall(r"(?:firefox\.py|chrome\.mjs|flow_probe\.py|stage1[123]\.(?:py|mjs))(?:\x22, line |:)[0-9]+", output):
             print("Failure location", location)
         raise RuntimeError(f"Test command failed with exit {result.returncode}. Reproduce locally for private diagnostics.")
     return output
@@ -148,7 +150,13 @@ def run(*args):
 def verify_version(browser, track, log):
     name = {"edge": "Microsoft Edge", "chrome": "Chromium", "firefox": "Firefox"}[browser]
     required = 153 if track == "document-id" else MINIMUM[browser]
-    versions = BANNER.findall(log)
+    versions = []
+    for line in log.splitlines():
+        if re.match(BROWSER + r" [0-9]", line):
+            banner = BANNER.fullmatch(line)
+            if not banner or banner[3] not in (None, CANDIDATE):
+                raise ValueError("Malformed browser banner or incorrect extension version")
+            versions.append(banner.groups(default=""))
     if not versions or len({v[:2] for v in versions}) != 1 or versions[0][0] != name:
         raise ValueError("Missing, mixed or incorrect browser identity")
     version = versions[0][1]
@@ -161,13 +169,24 @@ def verify_version(browser, track, log):
     return [extension for _, _, extension in versions]
 
 
-def verify_stage12(browser, track, log):
+def verify_candidate(browser, track, log):
     extensions = verify_version(browser, track, log)
     # Firefox prints the launched browser once before opening the extension popup.
     if browser == "firefox" and not extensions[0]:
         extensions = extensions[1:]
-    if set(extensions) != {"0.12.0"}:
-        raise ValueError("Missing, mixed or incorrect Stage 12 extension version")
+    if extensions != [CANDIDATE]:
+        raise ValueError("Expected one installed candidate extension banner")
+
+
+def verify_stage13(browser, track, log):
+    verify_candidate(browser, track, log)
+    results = [line for line in log.splitlines() if line.startswith("Verified Stage 13 ")]
+    if results != [f"Verified Stage 13 {browser} saved destination search"]:
+        raise ValueError("Missing, mixed or incorrect Stage 13 saved destination result")
+
+
+def verify_stage12(browser, track, log):
+    verify_candidate(browser, track, log)
     expected = "limited" if browser == "firefox" and track == "minimum" else "full"
     results = re.findall(r"^Verified Stage 12 (\w+) (\w+) comparison$", log, re.MULTILINE)
     if results != [(browser, expected)]:
@@ -181,8 +200,8 @@ def main():
     args = parser.parse_args()
     if not (sys.platform == "win32" and os.getenv("GITHUB_ACTIONS") == "true" and
             os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and
-            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-12"):
-        parser.error("Only run on the disposable GitHub-hosted Stage 12 Windows jobs")
+            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-13"):
+        parser.error("Only run on the disposable GitHub-hosted Stage 13 Windows jobs")
     os.chdir(ROOT)
     print(platform.platform(), platform.version(), args.browser, args.track)
     os.environ["PYTHON"] = sys.executable
@@ -211,6 +230,8 @@ def main():
             driver = [sys.executable, "-uB", "tests/firefox.py", "--addon", str(candidate)]
         else:
             driver = ["node", "tests/chrome.mjs", *(["--edge"] if browser == "edge" else [])]
+        search = run(sys.executable, "-uB", "tests/stage13.py", "--browser", browser)
+        verify_stage13(browser, args.track, search)
         action = run(sys.executable, "-uB", "tests/stage12.py", "--browser", browser)
         verify_stage12(browser, args.track, action)
         if browser == "edge" and not EDGE_TIMING.issubset(action.splitlines()):
@@ -230,6 +251,8 @@ def main():
             raise ValueError("Missing repeat results")
         if "Baseline passed 25 live passes, 24 receiver checks" not in log:
             raise ValueError("Missing controlled test results")
+        if browser == "edge" and "Testing AABBA query" not in log.splitlines():
+            raise ValueError("Missing Edge five-pass query exercise")
         legacy = browser == "firefox" and args.track == "minimum"
         limited = re.findall(r"Document identity unavailable[.] All ([0-9]+) comparisons required Inconclusive[.]", log)
         if limited != (["8", "5"] if legacy else []):

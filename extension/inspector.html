@@ -28,7 +28,7 @@
   </header>
   <main class="wrap">
     <p id="notice" role="alert" hidden></p>
-    <p id="historyStatus" role="status"></p>
+    <p id="historyStatus" role="status" tabindex="-1"></p>
     <section id="historyPanel" aria-labelledby="historyTitle" hidden>
       <div class="line">
         <h2 id="historyTitle" tabindex="-1">Local history</h2>
@@ -101,6 +101,18 @@
           </details>
           <p class="comparisonIntro" id="comparisonLimit">Only the source receipts are signed. This local comparison cannot establish what caused a change, what was sent or who received it.</p>
         </div>
+      </section>
+      <section id="destinationHistory" aria-labelledby="destinationTitle" hidden>
+        <div class="line">
+          <div>
+            <span class="label">Saved receipts in this profile</span>
+            <h2 id="destinationTitle" tabindex="-1"></h2>
+          </div>
+          <button id="closeDestination">Close</button>
+        </div>
+        <p id="destinationStatus" role="status"></p>
+        <div id="destinationResults"></div>
+        <div id="destinationDetail" hidden></div>
       </section>
       <div id="singleReceipt">
       <section id="receiptOverview" aria-label="Receipt summary">
@@ -186,6 +198,8 @@
   <script src="history.js"></script>
   <script src="compare.js"></script>
   <script src="comparison-view.js"></script>
+  <script src="destination-history.js"></script>
+  <script src="destination-history-view.js"></script>
   <script src="inspector.js"></script>
 </body>
 </html>

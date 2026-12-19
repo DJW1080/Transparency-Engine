@@ -58,7 +58,7 @@
     let requests;
     try { ({requests} = RequestInspector.summarise(snapshot)); }
     catch { throw invalid; }
-    const warn = text => warnings.push(label + " · " + text);
+    const warn = text => warnings.push(label ? label + " · " + text : text);
     for (const gap of RequestInspector.coverage(snapshot)) warn(gap);
     if ([browser, version, mode, snapshot.partial, snapshot.instrumented,
       snapshot.fullHostAccess ?? snapshot.access, dropped, identificationVersion].includes(undefined)) {
@@ -82,6 +82,16 @@
     if (mode && requests.some(e => e.mode && e.mode !== mode)) warn("A request used a different mode from the export.");
     if (requests.some(e => e.method === "OTHER")) warn("OTHER can combine different request methods.");
     return {site, requests, first, last, issued};
+  }
+
+  async function inspectOne(record, label = "Receipt") {
+    const receipt = copy(record, label);
+    await verify(receipt, label);
+    const warnings = [];
+    const {site, issued, requests} = inspect(receipt, label, warnings);
+    const {snapshot, checkpoint, fingerprint} = receipt;
+    const partial = snapshot.partial === true || snapshot.fullHostAccess === false || snapshot.access === false;
+    return {site, issued, requests, warnings, checkpoint, fingerprint, partial};
   }
 
   // Keep the original rows in signed order, but compare the mix independently
@@ -151,5 +161,5 @@
     const groups = groupRows(first.requests, visits.at(-1).requests, visits.length === 3 ? visits[1].requests : undefined);
     return {site:first.site, warnings, groups};
   }
-  globalThis.ReceiptComparison = Object.freeze({compare, ComparisonError});
+  globalThis.ReceiptComparison = Object.freeze({compare, inspectOne, ComparisonError});
 })();
