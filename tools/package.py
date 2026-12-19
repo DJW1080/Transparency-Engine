@@ -26,7 +26,7 @@ SHARED = ("policy.js", "canvas.js", "receipts.js", "shield.svg", "identify.js", 
               "inspector.html", "inspector.css", "inspector.js", "history.js", "compare.js", "comparison-view.js",
               "receipt-insights.js",
               "popup-insights.js", "popup-insights.css",
-              "trace.html", "trace.css", "trace.js", "trace-bridge.js", "trace-page.js", "trace-log.js", "repeat-test.js",
+              "trace.html", "trace.css", "trace.js", "trace-bridge.js", "trace-page.js", "trace-log.js", "repeat-test.js", "action-check.js",
               "aliases.html", "aliases.css", "aliases.js", "alias-store.js",
               "lab.html", "lab.css", "lab.js", "lab-engine.js")
 FIREFOX_FILES = SHARED + ("manifest.json", "background.js", "engine.js",

@@ -4,7 +4,7 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from tools.windows import ARCHIVES, EDGE_159, prepare, verify_version
+from tools.windows import ARCHIVES, EDGE_159, prepare, report, verify_stage12, verify_version
 
 
 class BrowserVersionTests(unittest.TestCase):
@@ -37,6 +37,39 @@ class BrowserVersionTests(unittest.TestCase):
     def test_exact_build_in_extension_and_observer(self):
         for suffix in (" extension 0.11.0", ""):
             verify_version("edge", "edge-159", "Microsoft Edge 159.0.4402.55" + suffix + "\n")
+
+    def test_stage12_requires_the_candidate_on_every_banner(self):
+        browser = "Microsoft Edge " + EDGE_159
+        candidate = browser + " extension 0.12.0"
+        previous = browser + " extension 0.11.0"
+        for banner in (previous, candidate + "\n" + previous, browser, candidate + "\n" + browser):
+            with self.subTest(banner=banner), self.assertRaises(ValueError):
+                verify_stage12("edge", "edge-159", banner + "\nVerified Stage 12 edge full comparison\n")
+
+    def test_stage12_checks_identity_and_one_matching_result(self):
+        for browser, track, banner, expected in (
+                ("firefox", "minimum", "Firefox 140.0\nFirefox 140.0", "limited"),
+                ("firefox", "document-id", "Firefox 153.0\nFirefox 153.0", "full"),
+                ("firefox", "current", "Firefox 162.0", "full"),
+                ("chrome", "minimum", "Chromium 145.0.7632.117", "full"),
+                ("edge", "edge-159", "Microsoft Edge " + EDGE_159, "full")):
+            header = banner + " extension 0.12.0\n"
+            result = f"Verified Stage 12 {browser} {expected} comparison\n"
+            wrong = result.replace(expected, "limited" if expected == "full" else "full")
+            verify_stage12(browser, track, header + result)
+            for log in (header, header + wrong, header + result + wrong, header + result.replace(browser, "other"),
+                        banner + "\n" + result, header.replace("0.12.0", "0.11.0") + result):
+                with self.subTest(log=log), self.assertRaises(ValueError):
+                    verify_stage12(browser, track, log)
+
+    @patch("builtins.print")
+    def test_public_report_only_forwards_known_milestones(self, output):
+        for line in ("Verified Stage 12 edge full comparison with private data", "Testing example.com",
+                     "Testing Stage 12 real timing warning private", "Verified a secret"):
+            report(line)
+        output.assert_not_called()
+        report("Testing Stage 12 real timing warning future")
+        output.assert_called_once_with("Testing Stage 12 real timing warning future", flush=True)
 
     def test_pinned_job_rejects_substitutes_and_mixed_runs(self):
         for banner in ("Microsoft Edge 158.0.4370.61", "Microsoft Edge 159.0.4402.56",

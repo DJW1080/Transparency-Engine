@@ -163,6 +163,12 @@ class Handler(BaseHTTPRequestHandler):
         pages = ("localhost", "shop.test", "child.shop.test", "other.test")
         destinations = ("127.0.0.1", "media.test", "sub.media.test")
         loopback = host in {f"localhost:{port}", f"127.0.0.1:{port}"}
+        if loopback and path == "/lost-reply":
+            # The browser cannot infer delivery from the connection failure.
+            with self.server.lock:
+                self.server.lost_replies += 1
+            self.close_connection = True
+            return
         if loopback and path == "/nothing":
             self.send_response(204)
             self.send_header("Cache-Control", "no-store")
@@ -251,7 +257,7 @@ class Handler(BaseHTTPRequestHandler):
 def serve(port=0, verbose=False):
     with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
         server.nothing, server.begin, server.finish = Event(), Event(), Event()
-        server.hits = 0
+        server.hits = server.lost_replies = 0
         server.lock = Lock()
         server.verbose = verbose
         server.url = f"http://localhost:{server.server_port}/"

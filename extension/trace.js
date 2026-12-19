@@ -209,6 +209,332 @@
     stop("Five minutes elapsed. The live trace was erased.");
     return false;
   }
+  const title = document.title;
+  const periods = ["Quiet 1", "Quiet 2", "Action"];
+  const gaps = {
+    document:"The browser could not identify the document for every request.",
+    rows:"Earlier rows were discarded.",
+    invalid:"The browser did not supply a usable request start time.",
+    future:"A request appeared to start after it was received.",
+    boundary:"A request started on a period boundary.",
+    late:"A request start arrived after its period ended.",
+    clock:"The clocks disagreed or ran backwards.",
+    timer:"The timer ran early or more than one second late.",
+    focus:"Trace could not confirm the watched tab stayed active in the original window.",
+    mode:"Protection mode changed or could not be verified.",
+    deadline:"There is too little time left for another full period."
+  };
+  const findings = {
+    actionOnly:["Only in action period", "Neither quiet period had this request pattern."],
+    quietOnly:["Only in quiet periods", "This pattern appeared in both quiet periods and was absent during the action."],
+    count:["Count changed", "The quiet periods matched. The number of requests changed in the action period."],
+    outcome:["Outcome changed", "Counts matched, but the browser outcomes changed in the action period."],
+    varied:["Already varied", "Counts or browser outcomes differed between the two quiet periods."],
+    pending:["Outcome pending", "At least one request is unfinished. This result will update if a response arrives."],
+    same:["Same counts and outcomes", "All three periods matched for this pattern."],
+    inconclusive:["Inconclusive", "Trace could not identify the host or method reliably."]
+  };
+  function patternName({host, method, type}) {
+    return [host, method, resource(type)].join(" · ");
+  }
+  function actionPattern(group) {
+    const article = document.createElement("article");
+    const description = document.createElement("div");
+    description.append(make("h3",group.host), make("span",group.method + " · " + resource(group.type)),
+      make("strong",""), make("p",""));
+    const counts = make("ol","");
+    counts.className = "actionCounts";
+    group.ids.forEach((ids,i) => {
+      const cell = make("li","");
+      cell.append(make("span",periods[i]));
+      if (ids.length) {
+        const button = make("button",String(ids.length));
+        button.setAttribute("aria-label",ids.length + (ids.length === 1 ? " request" : " requests") +
+          " · " + periods[i] + " · " + patternName(group));
+        button.onclick = () => openActionRows(group, i, button);
+        cell.append(button);
+      } else cell.append(make("span","0"));
+      counts.append(cell);
+    });
+    article.append(description, counts);
+    return article;
+  }
+  function closeActionRows(session) {
+    $("details").querySelector("button")?.remove();
+    $("actionRows").replaceChildren();
+    $("actionRows").hidden = true;
+    session.backToResults = session.outcomes = null;
+    $("actionResults").hidden = false;
+  }
+  function openActionRows(group, periodIndex, trigger) {
+    const session = watch;
+    if (session?.step !== "results" || !trigger.isConnected || !current(session, session.generation)) return;
+    const rows = $("actionRows");
+    session.outcomes = new Map();
+    session.backToResults = () => {
+      if (!current(session, session.generation) || !trigger.isConnected) return;
+      closeActionRows(session);
+      render();
+      trigger.focus();
+    };
+    rows.replaceChildren(make("h3",periods[periodIndex] + " · " + patternName(group)));
+    const list = make("ol","");
+    for (const id of group.ids[periodIndex]) {
+      const item = make("li","");
+      const button = make("button","View row " + id);
+      button.dataset.id = id;
+      button.onclick = () => {
+        if (!button.isConnected || !current(session, session.generation)) return;
+        select(id);
+        $("details").focus();
+      };
+      const outcome = make("span","");
+      session.outcomes.set(id, outcome);
+      item.append(button, outcome);
+      list.append(item);
+    }
+    const back = make("button","Back to results");
+    back.onclick = session.backToResults;
+    rows.append(list, back);
+    showOutcomes(session);
+    $("actionResults").hidden = true;
+    rows.hidden = false;
+    rows.focus();
+  }
+  function showActionResults(session) {
+    const {gap, groups, hostCount} = session.action.result(session.log.events);
+    const panel = $("actionResults");
+    const focused = document.activeElement;
+    // Row IDs stay fixed through response updates. Rebuild only if the
+    // evidence itself changes, e.g. a delayed start or a discarded row.
+    const keys = groups.map(group => JSON.stringify(group.ids));
+    const rebuild = session.actionGap !== gap || session.patterns?.size !== groups.length ||
+      keys.some(key => !session.patterns.has(key));
+    if (rebuild) {
+      const reviewing = panel.contains(focused) || $("actionRows").contains(focused);
+      closeActionRows(session);
+      session.actionGap = gap;
+      session.patterns = new Map();
+      panel.replaceChildren();
+      if (gap) panel.append(make("h3","Inconclusive"),make("p",gaps[gap]));
+      if (groups.length) {
+        const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+        panel.append(make("h3",plural(hostCount,"host") + " · " + plural(groups.length,"request pattern")),
+          make("p","Select a count to inspect each request. Timing alone cannot tell us what triggered it."));
+        groups.forEach((group,i) => session.patterns.set(keys[i],actionPattern(group)));
+        const note = make("p","Counts include failed attempts, cached responses and each redirect step. " +
+          "Different paths and ports can share a pattern. To review a block, find the host, method and type in the shield. Trace row numbers are separate.");
+        note.className = "subtle";
+        panel.append(note);
+      } else if (!gap) panel.append(make("p","No browser requests observed in these periods. Some activity can be missed."));
+      if (reviewing) panel.focus();
+    }
+    // A completed request may move its pattern up or down in the list.
+    let cursor = panel.querySelector("article") || panel.lastElementChild;
+    groups.forEach(({kind},i) => {
+      const article = session.patterns.get(keys[i]);
+      if (article.dataset.result !== kind) {
+        article.dataset.result = kind;
+        const [label, explanation] = findings[kind];
+        article.querySelector("strong").textContent = label;
+        article.querySelector("p").textContent = gap ? "Coverage was incomplete. Inspect the individual requests below." : explanation;
+      }
+      if (article !== cursor) panel.insertBefore(article,cursor);
+      cursor = article.nextElementSibling;
+    });
+    if (!rebuild && panel.contains(focused) && document.activeElement !== focused) focused.focus();
+    showOutcomes(session);
+  }
+
+  function eraseAction(session) {
+    clearTimeout(session.actionTimer);
+    session.patterns = session.backToResults = session.outcomes = null;
+    session.finishPeriod = null;
+    document.title = title;
+    $("actionBox").hidden = $("actionConfirm").hidden = $("actionGuide").hidden = true;
+    $("beginPeriod").disabled = true;
+    $("beginPeriod").textContent = "";
+    for (const item of $("actionSteps").children) {
+      item.removeAttribute("aria-current");
+      item.removeAttribute("data-done");
+    }
+    $("actionInstruction").textContent = $("actionStatus").textContent = "";
+    for (const id of ["actionResults","actionRows"]) {
+      $(id).replaceChildren();
+      $(id).hidden = true;
+    }
+  }
+  function actionStep(session, step) {
+    const {action, durationMs} = session;
+    const index = action.closed;
+    session.step = step;
+    const ready = step === "ready";
+    const status = {
+      ready:periods[index] + " · Ready",
+      switching:"Opening the watched tab…",
+      recording:periods[index] + " · Recording",
+      return:periods[index-1] + " complete. Return to Trace.",
+      confirm:"Three periods complete.",
+      declined:"No comparison. You can still inspect the individual observations below.",
+      interrupted:"The check stopped. Choose Clear rows to start again.",
+      results:"Three periods complete · " + (session.sampledMode === "strict" ? "Strict" : "Standard") +
+        " at each start and end."
+    };
+    $("actionStatus").textContent = (action.gap ? "Inconclusive. " + gaps[action.gap] + " " : "") + status[step];
+    $("actionBox").hidden = false;
+    $("actionConfirm").hidden = step !== "confirm";
+    $("actionGuide").hidden = !ready;
+    $("beginPeriod").disabled = !ready;
+    [...$("actionSteps").children].forEach((item,i) => {
+      item.toggleAttribute("data-done", i < index);
+      if (i === index && (ready || step === "switching" || step === "recording")) item.setAttribute("aria-current","step");
+      else item.removeAttribute("aria-current");
+    });
+    if (ready) {
+      $("actionInstruction").textContent = "Trace will open the watched tab for " + durationMs / 1000 +
+        " seconds. " + (index < 2 ? "Leave the page alone." :
+          "Do one harmless action once, without leaving the page. Avoid purchases, payments, sign-ups and form submissions.") +
+        " Keep settings unchanged. Stay on that tab until the Trace tab says “Return to Trace”, then switch back yourself. The watch ends after five minutes.";
+      $("beginPeriod").textContent = index < 2 ? "Start quiet check " + (index+1) : "Start action period";
+    }
+  }
+  function resetAction(session) {
+    session.generation++;
+    eraseAction(session);
+    session.samples = 0;
+    session.sampledMode = "";
+    actionStep(session, "ready");
+    $("beginPeriod").focus();
+  }
+  function interruptAction(session, reason) {
+    eraseAction(session);
+    session.action.invalidate(reason);
+    document.title = "Check interrupted · Trace";
+    actionStep(session, "interrupted");
+  }
+  async function verifiedTraceTab(session, watching) {
+    const [trace, watched, win] = await Promise.all([api.tabs.getCurrent(), api.tabs.get(tabId),
+      api.windows.get(session.windowId)]);
+    return win.focused && trace.windowId === win.id && watched.windowId === win.id &&
+      trace.active === !watching && watched.active === watching ? trace : null;
+  }
+  async function sampleAction(session, generation) {
+    try {
+      const [page, access, mode, active] = await Promise.all([info(), fullAccess(),
+        api.runtime.sendMessage({type:"traceMode"}), verifiedTraceTab(session, true)]);
+      if (!current(session, generation)) return;
+      if (!page?.active || !access) return ended();
+      if (session.action.aborted) return;
+      if (!active) return interruptAction(session, "focus");
+      if (!["standard","strict"].includes(mode) || (session.sampledMode && session.sampledMode !== mode))
+        return interruptAction(session, "mode");
+      session.sampledMode = mode;
+      session.samples++;
+    } catch {
+      if (current(session, generation)) interruptAction(session, "mode");
+    }
+  }
+  function enoughTime(session) {
+    return Date.now() + session.durationMs < session.until;
+  }
+  function countdown(session) {
+    const seconds = Math.max(1, Math.ceil((session.deadline - performance.now()) / 1000));
+    document.title = seconds + "s · Stay on page · Trace";
+  }
+  function recordPeriod(session) {
+    const {action, generation, durationMs} = session;
+    clearTimeout(session.actionTimer);
+    if (!enoughTime(session)) return interruptAction(session, "deadline");
+    const epoch = Date.now(), start = performance.now();
+    if (!action.begin(epoch, start)) return interruptAction(session, action.gap);
+    session.deadline = start + durationMs;
+    // Background timers can be coalesced. Let either the countdown tick or
+    // the one-shot timer close the same fixed interval, never before both
+    // clocks reach its deadline. ActionCheck rejects clock drift and overruns.
+    session.finishPeriod = async (tick = false) => {
+      if (!current(session, generation) || !action.open) return;
+      const now = Date.now(), monotonic = performance.now();
+      const left = Math.max(epoch + durationMs - now, session.deadline - monotonic);
+      if (left > 0 && (tick || left <= 20)) {
+        if (!tick) session.actionTimer = setTimeout(session.finishPeriod, Math.ceil(left));
+        return;
+      }
+      clearTimeout(session.actionTimer);
+      session.finishPeriod = null;
+      if (!action.end(now, monotonic)) return interruptAction(session, action.gap);
+      await sampleAction(session, generation);
+      if (!current(session, generation) || action.aborted) return;
+      if (session.samples !== 2 * action.closed) return interruptAction(session, "mode");
+      actionStep(session, "return");
+      document.title = "Return to Trace";
+    };
+    session.actionTimer = setTimeout(session.finishPeriod, durationMs);
+    sampleAction(session, generation);
+    actionStep(session, "recording");
+    countdown(session);
+  }
+  async function beginPeriod(session) {
+    if (session?.step !== "ready" || !current(session, session.generation)) return;
+    if (!enoughTime(session)) return interruptAction(session, "deadline");
+    const {generation} = session;
+    session.requested = false;
+    actionStep(session, "switching");
+    session.actionTimer = setTimeout(() => {
+      if (current(session, generation) && session.step === "switching") interruptAction(session, "focus");
+    }, 4000);
+    try {
+      const [page, trace] = await Promise.all([info(), verifiedTraceTab(session, false)]);
+      if (!current(session, generation) || session.step !== "switching") return;
+      if (!page?.active) return ended();
+      if (!trace || !enoughTime(session)) return interruptAction(session, trace ? "deadline" : "focus");
+      session.traceId = trace.id;
+      session.requested = true;
+      await api.tabs.update(tabId, {active:true});
+    } catch {
+      if (current(session, generation)) interruptAction(session, "focus");
+    }
+  }
+  function watchAction(session, listen, windowId) {
+    session.windowId = windowId;
+    session.cleanup.push(() => eraseAction(session));
+    const busy = () => watch === session && ["switching","recording","return"].includes(session.step);
+    listen(api.windows.onFocusChanged, id => {
+      if (busy() && id !== windowId) interruptAction(session, "focus");
+    });
+    listen(api.tabs.onDetached, id => {
+      if (watch !== session || (id !== tabId && id !== session.traceId)) return;
+      if (!session.started || ["results","declined"].includes(session.step)) return ended();
+      interruptAction(session, "focus");
+    });
+    listen(api.tabs.onActivated, ({tabId:id, windowId:win}) => {
+      if (win !== windowId || !busy() || !current(session, session.generation)) return;
+      if (id === tabId && session.step === "switching" && session.requested)
+        return recordPeriod(session);
+      // A focus check and a switch cannot be atomic. The only automatic
+      // switch is the one the person explicitly requested at the start.
+      if (id === session.traceId && session.step === "return") {
+        document.title = title;
+        const finished = session.action.closed === 3;
+        actionStep(session, finished ? "confirm" : "ready");
+        $(finished ? "actionYes" : "beginPeriod").focus();
+        return;
+      }
+      interruptAction(session, "focus");
+    });
+  }
+  function confirmAction(yes) {
+    const session = watch;
+    if (session?.step !== "confirm" || !current(session, session.generation)) return;
+    actionStep(session, yes ? "results" : "declined");
+    if (yes) {
+      showActionResults(session);
+      $("actionResults").focus();
+    } else $("clear").focus();
+  }
+  function startAction(durationMs) {
+    if ([10000,30000].includes(durationMs)) start(false, false, durationMs);
+  }
+
   async function prepareRepeat(session) {
     const generation = ++session.generation;
     session.checked = false;
@@ -320,18 +646,21 @@
   }
   function showDetails(log) {
     const panel = $("details");
+    const focused = watch.action && panel.contains(document.activeElement) ? document.activeElement : null;
     const event = log.events.find(e => e.id === selected);
     panel.replaceChildren();
     if (!event) {
       panel.append(make("h3","What left this page?"),
-        make("p",watch.repeat ? "Select a row to check its query match and browser outcome." :
+        make("p",watch.action ? "Select a request to check its destination and browser outcome." :
+          watch.repeat ? "Select a row to check its query match and browser outcome." :
           "Select a request to check its destination, possible contents and outcome. Select a read to see what the page reported."));
       return;
     }
     const request = event.kind === "request";
-    const info = TraceLog.explain(event, log.events);
+    const info = TraceLog.explain(event, log.events, Boolean(watch.action));
     const label = make("div",(request ? "Browser observation" : "Page report") + " · " + clock.format(event.time));
-    if (watch.repeat) label.textContent += " · Row " + event.id;
+    if (watch.repeat || watch.action) label.textContent += " · Row " + event.id;
+    if (watch.action) label.textContent += " · " + (periods[watch.action.periodOf(event.id)] || "No period assigned");
     label.className = "label";
     panel.append(label, make("h3",name(event)));
     if (request) {
@@ -383,6 +712,16 @@
         make("p",info.frequency + " retained " + (info.frequency === 1 ? "report" : "reports") + " for this API."),
         make("p",info.limit));
     }
+    if (watch.action) {
+      if (watch.backToResults) {
+        const back = make("button","Back to results");
+        back.onclick = watch.backToResults;
+        panel.append(back);
+        if (focused?.tagName === "BUTTON") back.focus({preventScroll:true});
+      }
+      if (focused?.href) [...panel.querySelectorAll("a")].find(link => link.href === focused.href)?.focus({preventScroll:true});
+      return;
+    }
     if (watch.repeat) return;
     // Show context on both sides of the selection. The two channels can
     // arrive out of order. No inferred edges or links enter a receipt.
@@ -400,7 +739,7 @@
   }
   function select(id) {
     selected = id;
-    $("filter").value = "all";
+    if (!watch.action) $("filter").value = "all";
     render();
     $("events").querySelector('[aria-pressed="true"]')?.scrollIntoView({block:"nearest"});
   }
@@ -418,21 +757,22 @@
   }
   function render() {
     if (!watch) return;
-    const { log, partial, limited, repeat } = watch;
+    const { log, partial, limited, repeat, action } = watch;
+    if (watch.step === "results") showActionResults(watch);
     showTest(log);
     if (watch.checked && log.dropped !== watch.shownDropped) showResults(watch);
     else if (watch.checked) showOutcomes(watch);
     const alerts = [];
-    if (repeat && (partial || log.missingId)) alerts.push("Some website access or document identifiers were unavailable.");
-    else if (partial) alerts.push("Some page hooks or document identifiers were unavailable.");
+    if (!action && repeat && (partial || log.missingId)) alerts.push("Some website access or document identifiers were unavailable.");
+    else if (!action && partial) alerts.push("Some page hooks or document identifiers were unavailable.");
     if (log.timingGap) alerts.push("A request start arrived late or its timing was uncertain.");
     if (log.skippedQueries) alerts.push(skippedNotice(log.skippedQueries));
     if (limited) alerts.push("The 1,000 page report limit was reached. Further page reports are omitted.");
     if (log.dropped) alerts.push(log.dropped + " older entries were discarded.");
-    if (!repeat && log.dropped && (!$("mark").hidden || !$("resetComparison").hidden)) showComparison(log);
+    if (!action && !repeat && log.dropped && (!$("mark").hidden || !$("resetComparison").hidden)) showComparison(log);
     $("gaps").hidden = !alerts.length;
     $("gaps").textContent = alerts.join(" ");
-    $("counts").textContent = (repeat ? ["request"] : ["read","call","request"]).map(kind => {
+    $("counts").textContent = (repeat || action ? ["request"] : ["read","call","request"]).map(kind => {
       const n = log.events.filter(e => e.kind === kind).length;
       return n + " " + kind + (n === 1 ? "" : "s");
     }).join(" · ");
@@ -441,7 +781,7 @@
       e.queryHint === filter || e.testHint === filter);
     $("none").hidden = visible.length > 0;
     $("none").textContent = log.events.length ? "No matching events yet." :
-      "No events yet. Return to the watched page and interact with it.";
+      action ? "No requests observed yet." : "No events yet. Return to the watched page and interact with it.";
     const list = $("events");
     const existing = new Map([...list.children].map(el => [Number(el.dataset.id), el]));
     let cursor = list.firstElementChild;
@@ -452,7 +792,7 @@
         row.className = e.kind;
         row.dataset.id = e.id;
         row.append(make("time",clock.format(e.time)),make("span",name(e)),make("small",""));
-        if (repeat) row.children[1].textContent = "Row " + e.id + " · " + name(e);
+        if (repeat || action) row.children[1].textContent = "Row " + e.id + " · " + name(e);
         if (e.testHint === "exact" || e.queryHint === "possibleEmail") {
           const flag = make("strong", e.testHint === "exact" ? "Test address matched" : "Possible email in URL");
           flag.className = "attention";
@@ -504,6 +844,7 @@
   const options = ["canvas","audio","email","query","test"];
   function update() {
     $("start").disabled = Boolean(watch) || !options.some(id => $(id).checked);
+    $("actionCheck").disabled = $("actionDuration").disabled = Boolean(watch);
     $("baseline").disabled = $("repeat").disabled = Boolean(watch);
     for (const id of options) $(id).disabled = Boolean(watch?.repeat);
   }
@@ -526,12 +867,13 @@
     $("message").textContent = message || "Watch what scripts access and which requests the browser observes while you use this page.";
     update();
   }
-  async function start(repeat, baseline = false) {
-    if (watch || (!repeat && $("start").disabled)) return;
-    const [canvas, audio, email, query, test] = options.map(id => !repeat && $(id).checked);
+  async function start(repeat, baseline = false, durationMs = 0) {
+    if (watch || (!durationMs && !repeat && $("start").disabled)) return;
+    const action = durationMs ? ActionCheck.create(durationMs) : null;
+    const [canvas, audio, email, query, test] = options.map(id => !action && !repeat && $(id).checked);
     const reads = canvas && email ? "both" : canvas ? "canvas" : email ? "email" : "";
     const mode = [reads, audio && "audio"].filter(Boolean).join("+") || "network";
-    const session = watch = {cleanup: [], until:Date.now()+300000, repeat, baseline, generation:0};
+    const session = watch = {cleanup: [], until:Date.now()+300000, repeat, baseline, action, durationMs, generation:0};
     update();
     const listen = (event, fn, ...args) => {
       event.addListener(fn, ...args);
@@ -545,6 +887,11 @@
       if (watch !== session) return;
       const seconds = Math.ceil((session.until-Date.now())/1000);
       if (seconds <= 0) return stop("Five minutes elapsed. The live trace was erased.");
+      if (action?.open) {
+        countdown(session);
+        session.finishPeriod(true);
+      }
+      if (session.step === "ready" && !enoughTime(session)) interruptAction(session, "deadline");
       $("clock").textContent = Math.floor(seconds/60) + ":" + String(seconds%60).padStart(2,"0") + " left";
     }
     listen(api.runtime.onConnect, port => {
@@ -554,7 +901,7 @@
           from.frameId !== 0 || !Policy.host(from.url)) return;
       session.port = port;
       const { documentId } = from;
-      const log = session.log = TraceLog.create({tabId, documentId, email, canvas, audio, query, test, repeat, browser:browserName});
+      const log = session.log = TraceLog.create({tabId, documentId, email, canvas, audio, query, test, repeat, action, browser:browserName});
       listen(port.onDisconnect, ended);
       listen(port.onMessage, msg => {
         if (watch !== session) return;
@@ -563,14 +910,17 @@
           session.started = true;
           clearTimeout(timeout);
           session.partial = msg.partial || !documentId;
-          $("label").textContent = baseline ? "Watching · Controlled test · Requests only" :
+          $("label").textContent = action ? "Watching · One action · Requests only" :
+            baseline ? "Watching · Controlled test · Requests only" :
             repeat ? "Watching · Repeat a test · Requests only" : "Watching · " + [canvas && "Canvas", audio && "Audio",
             email && "Email fields", query && "URL check", test && "Test address"].filter(Boolean).join(" + ");
           $("options").hidden = $("more").hidden = true;
           $("live").hidden = $("running").hidden = false;
           $("message").hidden = true;
-          $("compareBox").hidden = $("filter").hidden = $("timelineHint").hidden = repeat;
-          if (repeat) prepareRepeat(session);
+          $("compareBox").hidden = $("filter").hidden = $("timelineHint").hidden = repeat || Boolean(action);
+          $("return").hidden = Boolean(action);
+          if (action) resetAction(session);
+          else if (repeat) prepareRepeat(session);
           else showComparison(log);
           tick();
           render();
@@ -582,6 +932,7 @@
         else if (msg.type === "signal" && log.signal(msg)) schedule();
       });
       try {
+        if (action) watchAction(session, listen, from.tab.windowId);
         const filter = {urls:["http://*/*","https://*/*"], tabId};
         for (const [event,phase] of [["onBeforeRequest","start"],["onSendHeaders","send"],
           ["onResponseStarted","response"],["onCompleted","complete"],
@@ -592,7 +943,17 @@
             if (Date.now() >= session.until) return tick();
             if (phase === "start" && d.type === "main_frame") return ended();
             const hadGap = log.timingGap;
+            const priorGap = action?.gap;
             const added = log.network(d,phase);
+            // A missing identity can rule out a finding without adding a row.
+            if (action && phase === "start" && session.started && session.step !== "declined") {
+              if (session.step === "results") {
+                if (priorGap !== action.gap) actionStep(session, "results");
+                if (priorGap !== action.gap || log.dropped === 1 ||
+                    (added && action.periodOf(log.events.at(-1).id) !== undefined)) showActionResults(session);
+              } else if (action.aborted && session.step !== "interrupted") interruptAction(session, "clock");
+              else if (priorGap !== action.gap) actionStep(session, session.step);
+            }
             const newGap = !hadGap && log.timingGap;
             // A queued start can add a competing row even after the result
             // was shown. Withdraw claims as soon as the gap is known.
@@ -629,6 +990,10 @@
     render();
     $("details").focus();
   };
+  $("actionCheck").onclick = () => startAction(Number($("actionDuration").value));
+  $("beginPeriod").onclick = () => beginPeriod(watch);
+  $("actionYes").onclick = () => confirmAction(true);
+  $("actionNo").onclick = () => confirmAction(false);
   $("start").onclick = () => start(false);
   $("repeat").onclick = () => start(true);
   $("baseline").onclick = () => start(true,true);
@@ -655,7 +1020,8 @@
     watch.log.clear();
     selected = null;
     $("filter").value = "all";
-    if (watch.repeat) prepareRepeat(watch);
+    if (watch.action) resetAction(watch);
+    else if (watch.repeat) prepareRepeat(watch);
     else showComparison(watch.log);
     render();
   };

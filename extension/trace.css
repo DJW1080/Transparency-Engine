@@ -123,3 +123,57 @@ footer {margin:28px 0;padding-top:16px;border-top:1px solid var(--line)}
   #passPlan li[aria-current] {outline:none;text-decoration:underline}
   #passPlan li:not([data-done]) small {display:none}
 }
+#options .actionIntro, #actionBox {
+  margin:0 0 22px;
+  padding:18px;
+  background:#f3fcf9;
+  border:1px solid #9fcfc4;
+  border-radius:10px;
+  overflow-wrap:anywhere;
+}
+#options .actionIntro h2, #actionBox h2 {font-size:21px;color:#104f49}
+#options .actionIntro h2 {margin-top:6px}
+#options .actionIntro p {margin:8px 0 14px}
+.actionIntro label {flex-wrap:wrap;font-size:14px;font-weight:600}
+#actionCheck,#beginPeriod,#actionYes {background:#07665b;color:white;border-color:transparent}
+#actionCheck:hover,#beginPeriod:enabled:hover,#actionYes:hover {background:#064f49}
+#actionSteps {list-style:none;display:flex;gap:6px;padding:0;margin:14px 0}
+#actionSteps li {flex:1;text-align:center;font-weight:600;background:white;border:1px solid #b0d1ca;border-radius:7px;padding:7px 3px}
+#actionSteps li[aria-current=step] {color:white;background:#07665b;text-decoration:underline;text-underline-offset:4px}
+#actionSteps li[data-done] {background:#d9f1e9;color:#07564d}
+#actionStatus {font-weight:600;color:#104f49}
+#actionInstruction {font-size:15px;margin-bottom:12px}
+#actionBox button {min-height:40px}
+@media(max-width:480px) {
+  #options .actionIntro,#actionBox {padding:12px}
+  #actionSteps {font-size:13px}
+  #actionBox button {min-height:44px}
+}
+#actionResults h3,#actionRows h3 {font-size:17px;line-height:1.3;margin:0}
+#actionResults article {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(240px,32%);
+  gap:12px 24px;
+  align-items:center;
+  margin:12px 0;
+  background:white;
+  border:1px solid #c4ded8;
+  border-radius:8px;
+  padding:14px 16px;
+}
+#actionResults article span,#actionResults article p {font-size:14px;color:var(--muted)}
+#actionResults article strong {display:block;color:#07564d;margin-top:8px}
+#actionResults article:is([data-result=varied],[data-result=inconclusive],[data-result=pending]) strong {color:#864209}
+#actionResults article p {margin:2px 0 0}
+.actionCounts,#actionRows ol {list-style:none;padding:0;display:grid;gap:8px}
+.actionCounts {grid-template-columns:repeat(3,minmax(0,1fr));margin:0}
+.actionCounts li {display:grid;text-align:center;align-items:center;gap:6px;font-weight:600}
+.actionCounts li span:last-child {display:grid;align-items:center;min-height:40px}
+#actionBox .actionCounts button,#actionRows li button {color:#07564d;border-color:#87bdb2;background:#eefaf6}
+#actionBox .actionCounts button:hover,#actionRows li button:hover {background:#d9f1e9}
+#actionRows li {display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}
+@media(max-width:700px) {
+  #actionResults article {grid-template-columns:minmax(0,1fr);padding:12px}
+  #actionResults article .actionCounts span {font-size:13px}
+  .actionCounts li span:last-child {min-height:44px}
+}

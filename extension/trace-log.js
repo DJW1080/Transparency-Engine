@@ -37,7 +37,7 @@
 
   // Keep page reports and observations independent, including in the
   // review priority. A nearby read must never implicate a destination.
-  function explain(event, events) {
+  function explain(event, events, action = false) {
     const request = event.kind === "request";
     const frequency = events.filter(e => e.kind === event.kind && (request ?
       e.host === event.host && e.method === event.method && e.type === event.type :
@@ -63,13 +63,16 @@
     const advice = exact ? "Check the receiving test server for this address. Compare each redirect separately. The address may disappear on the next step." :
       flagged ? "Review first. A possible contact detail appeared in a request address. Check whether you expected to share it here." :
       sensitive ? "Check the purpose. This service can measure or link activity. Review the site's privacy choices." :
+      action ? "Risk unknown. Check Quiet 1 and Quiet 2 for background activity." :
       "Risk unknown. Repeat the comparison without the action to check for background activity.";
     return {frequency, service, delivery:RequestEvidence.delivery(event), data, advice,
       limit:"The trace skips message bodies and headers. What the service received, kept or used later remains unknown."};
   }
 
-  function create({ tabId, documentId, email, canvas, audio, query, test, repeat, browser }) {
-    if (repeat) email = canvas = audio = query = test = false;
+  function create({ tabId, documentId, email, canvas, audio, query, test, repeat, action, browser }) {
+    if (action && repeat) throw new TypeError("Choose one Trace experiment");
+    if (repeat || action) email = canvas = audio = query = test = false;
+    if (!documentId) action?.invalidate("document");
     const newAddress = () => test ? "te-" + crypto.randomUUID().replaceAll("-", "") + "@example.invalid" : "";
     let testAddress = newAddress();
     const events = [];
@@ -154,7 +157,7 @@
       boundary = comparison = null;
     }
     function mark() {
-      if (repeat || boundary || dropped) return false;
+      if (repeat || action || boundary || dropped) return false;
       // Split on arrival order even when several starts share a timestamp.
       boundary = {id:next, time:performance.now()};
       return true;
@@ -182,6 +185,7 @@
         const oldest = events.shift().id;
         observations.delete(oldest);
         trial?.forgetRoute(oldest);
+        action?.invalidate("rows");
         dropped++;
         resetComparison();
       }
@@ -203,11 +207,13 @@
       const pass = phase === "start" && repeat ? passFor(d.timeStamp) : 0;
       if (documentId && !d.documentId) {
         if (pass) missingId = true;
+        if (phase === "start") action?.invalidate("document");
         return false;
       }
       if (phase === "start") {
         const fields = RequestInspector.capture({events, next}, d, host, browser);
         if (pass) observations.set(next, {pass, category:trial.check(d.url, next)});
+        action?.observe(next, d.timeStamp, Date.now());
         return add({kind: "request", host, type: d.type, ...fields,
           ...checkQuery(d.url, query, testAddress),
           method: methods.has(d.method) ? d.method : "OTHER",
@@ -223,8 +229,9 @@
       RequestInspector.finish(row, d, phase);
       return true;
     }
-    function clear() {
+    function reset() {
       if (testAddress) testAddress = newAddress();
+      action?.erase();
       trial?.erase();
       trial = routesReady = null;
       closed = intervals.length = 0;
@@ -235,9 +242,13 @@
       resetComparison();
     }
     // Stop also erases the generated address. Clear starts a new experiment.
+    function clear() {
+      reset();
+      if (!documentId) action?.invalidate("document");
+    }
     function erase() {
       testAddress = "";
-      clear();
+      reset();
     }
     return {events, signal, network, clear, erase, mark, finishComparison, resetComparison,
       attachTrial, beginPass, endPass, results,

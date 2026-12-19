@@ -90,14 +90,42 @@ def prepare(browser, track, folder):
     return "CHROMIUM", folder / "chrome-win64/chrome.exe"
 
 
+BANNER = re.compile(r"^(Firefox|Microsoft Edge|Chromium) ([0-9]+(?:\.[0-9]+)+)(?: extension ([0-9.]+))?$",
+                    re.MULTILINE)
+EDGE_TIMING = {
+    "Verified Stage 12 injected future start withdrew both findings.",
+    "Verified Stage 12 fresh clean comparison after injection."
+}
+MILESTONES = {
+    "Testing fixture and browser launch", "Testing extension worker shutdown", "Testing receipt download completion",
+    "Testing signed receipt", "Testing streaming and cleanup", "Testing Flow Lab", "Testing trace controls",
+    "Testing audio and email examples", "Testing address selection", "Testing request eviction",
+    "Testing nested frame and revisit", "Testing browser shutdown", "Testing relaunch with the same profile",
+    "Testing popup after restart", "Testing Strict mode and session rules after restart", "Testing profile cleanup",
+    "Testing real timing warning before digest injection.", "Testing injected timing warning.",
+    "Testing real timing warning.", "Verified injected timing gap was inconclusive.",
+    "Verified real timing gap was inconclusive.", "Verified digest timing gap and five fresh SHA-256 passes.",
+    *EDGE_TIMING,
+    "Repeat a test passed 24 live observations, 21 receiver checks, signed evidence separation and erasure.",
+    "Baseline passed 25 live passes, 24 receiver checks, signed evidence separation and erasure.",
+    "Strict persisted after a browser restart.",
+    "Passed 24 cases and 21 receiver checks. Both Flow Lab settings matched the observations.",
+    "Cached Back and Forward produced fresh, partial timelines with correct signed attribution.",
+    "Tab block and signed attribution verified after HTTP 204 and cached Back and Forward."
+}
+
+
 def report(line):
-    # Avoid copying arbitrary page text, assertion values, network logs or profile data into public CI.
-    if re.fullmatch(r"(?:Firefox|Microsoft Edge|Chromium) [0-9.]+(?: extension [0-9.]+)?", line):
+    # Never copy free-form text from a page, assertion, network log or profile into public CI.
+    if (line in MILESTONES or BANNER.fullmatch(line) or
+            re.fullmatch(r"Verified Stage 12 (?:chrome|edge|firefox) (?:limited|full) comparison", line) or
+            re.fullmatch(r"Testing Stage 12 real timing warning (?:future|invalid|late|boundary|clock|timer)", line) or
+            re.fullmatch(r"Testing timestamp recovery over [0-9]{1,2} loopback requests with [0-9]{1,2} future or invalid starts", line) or
+            re.fullmatch(r"Testing (?:ABA|AABBA) (?:query|digest|noRead|independent|readOnly|unrelated|post|otherEncoding|variable)", line) or
+            re.fullmatch(r"Verified 0 / 2 / 0 at the server across (?:100|1) cycle\(s\)\.", line) or
+            re.fullmatch(r"Checked 0, 1, 0 image requests at the local server over (?:100|1) round\(s\)", line) or
+            re.fullmatch(r"ℹ (?:tests|pass) [0-9]+", line)):
         print(line, flush=True)
-    elif line.startswith(("Testing ", "Verified ", "Checked ", "Passed 24 ", "Repeat a test passed ", "Baseline passed ",
-                          "Cached Back ", "Strict persisted ", "Tab block and signed ", "ℹ tests ", "ℹ pass ")):
-        if re.fullmatch(r"[\w .,()/→+\-]+", line):
-            print(line, flush=True)
 
 
 def run(*args):
@@ -111,7 +139,7 @@ def run(*args):
             report(line.rstrip("\r\n"))
     output = "".join(lines)
     if result.returncode:
-        for location in re.findall(r"(?:firefox\.py|chrome\.mjs|flow_probe\.py|stage11\.(?:py|mjs))(?:\x22, line |:)[0-9]+", output):
+        for location in re.findall(r"(?:firefox\.py|chrome\.mjs|flow_probe\.py|stage1[12]\.(?:py|mjs))(?:\x22, line |:)[0-9]+", output):
             print("Failure location", location)
         raise RuntimeError(f"Test command failed with exit {result.returncode}. Reproduce locally for private diagnostics.")
     return output
@@ -120,9 +148,8 @@ def run(*args):
 def verify_version(browser, track, log):
     name = {"edge": "Microsoft Edge", "chrome": "Chromium", "firefox": "Firefox"}[browser]
     required = 153 if track == "document-id" else MINIMUM[browser]
-    versions = re.findall(r"^(Firefox|Microsoft Edge|Chromium) (\d+(?:\.\d+)+)(?: extension [0-9.]+)?$",
-                          log, re.MULTILINE)
-    if not versions or len(set(versions)) != 1 or versions[0][0] != name:
+    versions = BANNER.findall(log)
+    if not versions or len({v[:2] for v in versions}) != 1 or versions[0][0] != name:
         raise ValueError("Missing, mixed or incorrect browser identity")
     version = versions[0][1]
     major = int(version.split(".")[0])
@@ -131,6 +158,20 @@ def verify_version(browser, track, log):
             raise ValueError(f"Expected Microsoft Edge {EDGE_159}")
     elif major < required or (track != "current" and major != required):
         raise ValueError("Browser version did not meet the requested track")
+    return [extension for _, _, extension in versions]
+
+
+def verify_stage12(browser, track, log):
+    extensions = verify_version(browser, track, log)
+    # Firefox prints the launched browser once before opening the extension popup.
+    if browser == "firefox" and not extensions[0]:
+        extensions = extensions[1:]
+    if set(extensions) != {"0.12.0"}:
+        raise ValueError("Missing, mixed or incorrect Stage 12 extension version")
+    expected = "limited" if browser == "firefox" and track == "minimum" else "full"
+    results = re.findall(r"^Verified Stage 12 (\w+) (\w+) comparison$", log, re.MULTILINE)
+    if results != [(browser, expected)]:
+        raise ValueError("Missing, mixed or incorrect Stage 12 comparison result")
 
 
 def main():
@@ -140,8 +181,8 @@ def main():
     args = parser.parse_args()
     if not (sys.platform == "win32" and os.getenv("GITHUB_ACTIONS") == "true" and
             os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and
-            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-11"):
-        parser.error("Only run on the disposable GitHub-hosted Stage 11 Windows jobs")
+            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-12"):
+        parser.error("Only run on the disposable GitHub-hosted Stage 12 Windows jobs")
     os.chdir(ROOT)
     print(platform.platform(), platform.version(), args.browser, args.track)
     os.environ["PYTHON"] = sys.executable
@@ -170,6 +211,10 @@ def main():
             driver = [sys.executable, "-uB", "tests/firefox.py", "--addon", str(candidate)]
         else:
             driver = ["node", "tests/chrome.mjs", *(["--edge"] if browser == "edge" else [])]
+        action = run(sys.executable, "-uB", "tests/stage12.py", "--browser", browser)
+        verify_stage12(browser, args.track, action)
+        if browser == "edge" and not EDGE_TIMING.issubset(action.splitlines()):
+            raise ValueError("Missing Edge timing withdrawal or fresh comparison")
         check = run(sys.executable, "-uB", "tests/stage11.py", "--browser", browser)
         verify_version(browser, args.track, check)
         if f"{browser} optional image 1/0/1, stock 1/1/1." not in check:
@@ -177,6 +222,10 @@ def main():
         print("Verified Stage 11 block and undo. Optional image 1/0/1, stock 1/1/1.")
         log = run(*driver, "--rounds", rounds)
         verify_version(browser, args.track, log)
+        cycles = (f"Checked 0, 1, 0 image requests at the local server over {rounds} round(s)" if browser == "firefox"
+                  else f"Verified 0 / 2 / 0 at the server across {rounds} cycle(s).")
+        if cycles not in log.splitlines():
+            raise ValueError("Missing requested protection cycles")
         if "Repeat a test passed 24 live observations, 21 receiver checks" not in log:
             raise ValueError("Missing repeat results")
         if "Baseline passed 25 live passes, 24 receiver checks" not in log:

@@ -2,6 +2,18 @@
 
 Open the shield to see a page's network activity and canvas signals, change protection and save a signed receipt. The Firefox, Chrome and Microsoft Edge desktop pilots run locally without an account. Each browser profile has its own settings and signing key.
 
+## Stage 12 · What changed during one action?
+
+**0.12.0 unsigned desktop builds** · [Firefox](output/transparency-engine-0.12.0-firefox.zip) · [Chrome](output/transparency-engine-0.12.0-chrome.zip) · [Edge](output/transparency-engine-0.12.0-edge.zip)
+
+[Load the matching ZIP](docs/stage-12.md#install-for-testing) in a separate test profile. Use Firefox 153+ for the full comparison, or Chrome or Edge 145+. Firefox 140 can show observations with an inconclusive result.
+
+Choose **Trace → Check one action**. Watch two quiet periods, then try one harmless action on the same page. Select a count to inspect the original requests. The comparison separates patterns that were already varying from changes during your action. A difference in timing cannot prove cause or delivery.
+
+[Try the fictional shop](docs/tracing.md#check-one-action) · [Read the results](docs/stage-12.md#how-to-decide-what-changed) · [Validation and checksums](docs/stage-12-validation.md) · [Pilot guide](docs/stage-12-pilot.md) · [Privacy](docs/privacy.md)
+
+![The local shop showed a single image and a single stock request only during the action period.](docs/screenshots/stage-12-check.png)
+
 ## Stage 11 · Try a tab block and check the result
 
 [Download v0.11.0](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.11.0) for [Firefox](https://github.com/DJW1080/Transparency-Engine/releases/download/v0.11.0/transparency-engine-0.11.0-firefox.zip), [Chrome](https://github.com/DJW1080/Transparency-Engine/releases/download/v0.11.0/transparency-engine-0.11.0-chrome.zip) or [Edge](https://github.com/DJW1080/Transparency-Engine/releases/download/v0.11.0/transparency-engine-0.11.0-edge.zip). These unsigned desktop builds are for separate test profiles.

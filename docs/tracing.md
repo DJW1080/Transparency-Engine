@@ -1,12 +1,27 @@
 # Trace my data
 
-For an everyday check, [try a reversible tab block](stage-11.md). For an experiment with fictional data, choose **Start controlled test** for five passes on a single test page. The extra A and B passes check whether the observations repeat with identical input. [Run the guided exercise](stage-10.md#run-a-live-test) or use **Flow lab → Controlled test** to try it offline. The three-pass **Repeat a test** remains available.
+To see which destinations change while you do something on one page, [check one action](#check-one-action). To check a rule, [try a reversible tab block](stage-11.md). For an experiment with fictional data, choose **Start controlled test** for five passes on a single test page. The extra A and B passes check whether the observations repeat with identical input. [Run the guided exercise](stage-10.md#run-a-live-test) or use **Flow lab → Controlled test** to try it offline. The three-pass **Repeat a test** remains available.
 
 From **0.7.1**, [follow a generated test address](stage-7.md#follow-a-test-address) on your own test page, or try the [two local email cases](stage-6.md#try-the-two-email-cases). Trace can check request URLs for email-shaped query values in memory without saving the values. This is separate from email field monitoring. It also supports optional audio buffer reports and shows when the browser prepared to send. From 0.7.0, the ordinary timeline independently records preparation to send and the start of a response when available. These flags can appear in signed snapshots and local history. The URL results and audio reports remain live only.
 
 Version 0.4.0 introduced three local tools to the [Firefox and Chrome pilots](../README.md). Click the shield on a regular website, then choose **Trace ↗**. Check the site shown before starting. You can use **Flow lab** and **Check an alias** without starting a watch.
 
 In version 0.5.0, all three tools are also available in [Microsoft Edge](edge.md). You can [compare requests before and after one action](stage-5.md) during a watch in all three browsers. The marker and comparison stay in the trace tab and clear with the live rows.
+
+## Check one action
+
+Use this comparison to decide which destination to inspect. Pick a harmless action that stays on one page, such as opening a panel. Avoid payments, sign-ups and form submissions. The watch has a five-minute limit. Use a fresh desktop profile for the following local exercise.
+
+1. Run `python3 -B tests/stage11.py --pilot` from the repository root. Open the one-time local link in Standard mode. The page should say **Blue desk lamp**. Leave the stock button alone for now.
+2. Open the shield and choose **Trace → Check one action**. Check the page hostname and select 10 or 30 seconds per period before starting the watch. The same duration applies to all three periods.
+3. Start **Quiet 1**. Leave the watched page in front for the full period. Switch back only when the tab title says **Return to Trace**. Repeat for **Quiet 2**. These checks let you see what the page does without your action.
+4. Start **Action** and choose **Check stock** once on the watched page. Leave the page open and in front until the period ends. Return to Trace. Answer the confirmation honestly. If unsure, clear the rows or stop.
+5. Compare the GET image to `127.0.0.1` with the GET data request to `localhost`. For a clean run on a supported browser both should appear only in the action period. Select a nonzero count to inspect the requests behind it. Both hosts here run on one machine. The shop counts arrivals independently. The on-page reveal belongs to the three-attempt exercise and stays hidden here.
+6. Choose **Stop & erase**. Stop the local server with Ctrl+C. To try a rule separately, start the [block and undo exercise](stage-11.md#try-the-fictional-shop) from the beginning.
+
+Each count includes visible request starts for the same hostname, HTTP method and resource type. Redirects count by step. Distinct paths, ports and operations can share one pattern. Two quiet periods with different counts or browser outcomes already show variation. A difference in the action period may reflect a timer or cache. It cannot identify the cause, contents, recipient or later use. An apparently failed request may still have reached a server.
+
+An incomplete comparison has no reliable verdict. Check the stated reason. Missing document identity on Firefox 140 is expected. For full comparisons use Firefox 153+ or Chrome or Edge 145+ with website access. **Clear rows** starts over without extending the five-minute watch. The ordinary shield timeline uses separate row numbers. Find the same host, method and type there and review the scope yourself before blocking anything.
 
 ## Repeat a test with two fictional addresses
 

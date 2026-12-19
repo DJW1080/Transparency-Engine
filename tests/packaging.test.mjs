@@ -26,13 +26,13 @@ test("Edge builds separately with the same protection and permissions as Chrome"
   assert(!("update_url" in edge));
   assert.deepEqual({...edge, description:chrome.description}, chrome);
   assert.deepEqual(file("chrome/manifest.json"), original);
-  for (const name of ["standard.json", "rules.js", "trace.js", "trace-log.js", "background.js",
+  for (const name of ["standard.json", "rules.js", "trace.js", "trace-log.js", "action-check.js", "background.js",
     "inspector.js", "identify.js", "evidence.js", "popup-insights.js", "receipt-insights.js"]) {
     assert.deepEqual(file("edge/" + name), file("chrome/" + name));
   }
   const firefox = name => readFileSync(join(dir, "extension", name));
   assert.equal(JSON.parse(firefox("manifest.json")).version,chrome.version);
-  for (const name of ["identify.js","evidence.js","inspector.js","compare.js","comparison-view.js","trace-log.js","trace.js"]) {
+  for (const name of ["identify.js","evidence.js","inspector.js","compare.js","comparison-view.js","trace-log.js","trace.js","action-check.js"]) {
     assert.deepEqual(file("chrome/" + name),firefox(name));
   }
   for (const html of ["popup.html","receipt.html","trace.html","inspector.html"]) {

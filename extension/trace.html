@@ -12,6 +12,7 @@
   <script defer src="identify.js"></script>
   <script defer src="evidence.js"></script>
   <script defer src="repeat-test.js"></script>
+  <script defer src="action-check.js"></script>
   <script defer src="trace-log.js"></script>
   <script defer src="trace.js"></script>
 </head>
@@ -35,6 +36,20 @@
       </div>
       <p id="message" role="status">Checking the selected page…</p>
       <div id="options" hidden>
+        <section class="actionIntro" aria-labelledby="actionTitle">
+          <div class="label">Requests only · One page</div>
+          <h2 id="actionTitle">What changes when you do one thing?</h2>
+          <p id="actionInfo">Compare two quiet periods with one action on the same page. See which destinations changed. Trace never records clicks or what you type.</p>
+          <div class="controls">
+            <label>Time per period
+              <select id="actionDuration" autocomplete="off">
+                <option value="10000">10 seconds</option>
+                <option value="30000">30 seconds</option>
+              </select>
+            </label>
+            <button id="actionCheck" aria-describedby="actionInfo">Check one action</button>
+          </div>
+        </section>
         <div class="repeatIntro">
           <div class="label">Advanced investigation</div>
           <h2>Does a request follow a fictional email address?</h2>
@@ -72,6 +87,26 @@
       </div>
     </section>
     <section id="live" hidden aria-labelledby="liveTitle">
+      <section id="actionBox" aria-labelledby="actionHeading" hidden>
+        <h2 id="actionHeading">Check one action</h2>
+        <ol id="actionSteps" aria-label="Observation periods">
+          <li>Quiet 1</li><li>Quiet 2</li><li>Action</li>
+        </ol>
+        <p id="actionStatus" role="status"></p>
+        <div id="actionGuide">
+          <p id="actionInstruction"></p>
+          <button id="beginPeriod" aria-describedby="actionInstruction"></button>
+        </div>
+        <div id="actionConfirm" hidden>
+          <p id="actionQuestion">Did you do the action once in the last period only?</p>
+          <div class="controls">
+            <button id="actionYes" aria-describedby="actionQuestion">Yes, show results</button>
+            <button id="actionNo" aria-describedby="actionQuestion">No or unsure</button>
+          </div>
+        </div>
+        <div id="actionResults" role="region" aria-label="Action comparison" tabindex="-1" hidden></div>
+        <div id="actionRows" role="region" aria-label="Contributing requests" tabindex="-1" hidden></div>
+      </section>
       <div id="repeatBox" hidden>
         <h2><span id="passStatus" role="status"></span></h2>
         <ol id="passPlan" aria-label="Controlled test progress" hidden></ol>

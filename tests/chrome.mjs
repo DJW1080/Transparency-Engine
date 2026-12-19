@@ -737,8 +737,10 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
   const pending = digestRecovery ? ["digest"] :
     baseline ? ["query", "digest", "independent", "variable", "post"] : Object.keys(cases);
   const uncertain = new Set();
+  const timingWarning = "A request start arrived late or its timing was uncertain.";
   while (pending.length) {
     const scenario = pending.shift();
+    const inject = digestRecovery && !uncertain.has(scenario);
     const expected = scenario === "variable" ? "Baseline varied" : cases[scenario];
     console.log("Testing", sequence, scenario);
     await page.click("#resetExample");
@@ -780,7 +782,11 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
         page.waitForResponse(r => new URL(r.url()).pathname === "/probe");
       // Only the separate regression profile simulates a clock discrepancy.
       // The normal comparison runs and the fresh trial use real timestamps.
-      const simulate = digestRecovery && pass === 3 && !uncertain.has(scenario);
+      const simulate = inject && pass === 3;
+      if (simulate && await trace.locator("#gaps").textContent() === timingWarning) {
+        console.log("Testing real timing warning before digest injection.");
+        throw new Error("The first two passes must be clean before injecting a timing gap");
+      }
       const restoreClock = simulate && await trace.evaluateHandle(() => {
         const now = Date.now;
         Date.now = () => now() - 5000;
@@ -804,6 +810,7 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
       if (simulate) {
         await restoreClock.evaluate(restore => restore());
         await restoreClock.dispose();
+        assert.equal(await trace.locator("#gaps").textContent(), timingWarning);
       }
       // End must be on a later clock tick than the recorded response, just
       // as Start must precede the action. Keep ambiguous verdicts intact.
@@ -816,18 +823,20 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
     // Exercise the recovery offered to a user when the browser's start
     // timestamp is ambiguous. This observation must not count as any of
     // the clean passes. Never retry a wrong verdict or a missing link.
-    if (await trace.locator("#gaps").textContent() === "A request start arrived late or its timing was uncertain.") {
+    if (await trace.locator("#gaps").textContent() === timingWarning) {
+      console.log(inject ? "Testing injected timing warning." : "Testing real timing warning.");
       assert.notEqual(scenario,"readOnly");
       assert.deepEqual(await verdicts.allTextContents(),["Inconclusive"]);
       assert.equal(await trace.locator("#events .request").count(),actions);
       assert.match(await trace.innerText("#repeatResults"),/Clear rows and repeat the test/);
-      if (digestRecovery) {
-        assert.equal(await trace.locator("#repeatResults li").nth(2).locator("button").count(), 0,
-          "The ambiguous third request must not be assigned to a pass");
+      if (inject) {
+        const counts = await trace.locator("#repeatResults li").evaluateAll(items =>
+          items.map(item => item.querySelectorAll("button").length));
+        assert.deepEqual(counts, [1, 1, 0, 1, 1], "Only the injected third start should be unassigned");
       }
       checkClean(await trace.innerText("#repeatResults"));
       checkClean(await change("receipt"),true);
-      console.log("Verified inconclusive timing warning for",scenario);
+      console.log(inject ? "Verified injected timing gap was inconclusive." : "Verified real timing gap was inconclusive.");
       assert(!uncertain.has(scenario),"The same example had two timing gaps");
       uncertain.add(scenario);
       await checkRecoveryClock(trace, url);
