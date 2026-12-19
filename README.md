@@ -12,6 +12,8 @@ Choose **Trace → Check one action**. Watch two quiet periods, then try one har
 
 [Try the fictional shop](docs/tracing.md#check-one-action) · [Read the results](docs/stage-12.md#how-to-decide-what-changed) · [Validation and checksums](docs/stage-12-validation.md) · [Pilot guide](docs/stage-12-pilot.md) · [Privacy](docs/privacy.md)
 
+[Windows results](docs/stage-12-validation.md#windows-verification) · All eight configurations passed on Windows Server 2025. Edge 145 passed on retry after timing warnings in the five-pass address test.
+
 ![The local shop showed a single image and a single stock request only during the action period.](docs/screenshots/stage-12-check.png)
 
 ## Stage 11 · Try a tab block and check the result

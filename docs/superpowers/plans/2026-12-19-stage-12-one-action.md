@@ -116,6 +116,6 @@ python3 -B tests/flow_probe.py --browser all
 ```
 
 - [x] Commit the tested ZIPs, guards and workflow.
-- [ ] When running Windows qualification, require 8/8 jobs on the same candidate bytes, 404 protection cycles, the original image counts 1 / 0 / 1 and stock 1 / 1 / 1, existing 24 observer cases and 21 receiver checks per job, and the new scenario results. Require all 13 existing Firefox 140 email comparisons to remain inconclusive. A retry alone cannot establish a clock fix.
+- [x] When running Windows qualification, require 8/8 jobs on the same candidate bytes, 404 protection cycles, the original image counts 1 / 0 / 1 and stock 1 / 1 / 1, existing 24 observer cases and 21 receiver checks per job, and the new scenario results. Require all 13 existing Firefox 140 email comparisons to remain inconclusive. A retry alone cannot establish a clock fix.
 - [x] Document the workflow and evidence limits in `docs/tracing.md`, `docs/privacy.md` and `README.md`. Record builds, hashes, first attempts, failures, retries and outstanding checks in new `docs/stage-12-validation.md`. Adapt the consent and tally from `docs/stage-11-pilot.md` for the [specified participant tasks](../../stage-12.md#delivery-and-decision-to-proceed). Commit the record.
 - [ ] Record physical Windows 11 toolbar, keyboard and screen-reader results independently of hosted tests. Publishing and recruiting are separate decisions.

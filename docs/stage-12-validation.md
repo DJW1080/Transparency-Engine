@@ -62,9 +62,33 @@ During a concurrent regression run, Edge timed out waiting for its extension wor
 
 All 235 JavaScript tests passed without skips. All eight Python tests for the Windows runner passed on Linux. Its version and result checks accepted the captured Linux logs for the corresponding tracks. Mozilla web-ext lint reported zero errors, notices or warnings.
 
+## Windows verification
+
+**All eight Windows Server 2025 configurations passed.** The [Stage 12 workflow](https://github.com/DJW1080/Transparency-Engine/actions/runs/50432938825) tested [commit 2184681](https://github.com/DJW1080/Transparency-Engine/commit/21846814b455d120b119a2a91905499c73fd6270) on 19 December 2026 Melbourne time. Seven jobs passed on the first attempt. Edge 145 required a second job. The successful jobs completed **404 protection cycles** in total.
+
+| Browser and job log | Track | One-action comparison | Protection cycles | Result |
+| --- | --- | --- | ---: | --- |
+| [Firefox 162.0](https://github.com/DJW1080/Transparency-Engine/actions/runs/50432938825/job/155610624070) | Current | Full | 100 | Passed |
+| [Firefox 153.0](https://github.com/DJW1080/Transparency-Engine/actions/runs/50432938825/job/155610624068) | Document ID | Full | 1 | Passed |
+| [Firefox 140.0](https://github.com/DJW1080/Transparency-Engine/actions/runs/50432938825/job/155610624040) | Minimum | Inconclusive as expected | 1 | Passed |
+| [Chrome for Testing 159.0.8154.112](https://github.com/DJW1080/Transparency-Engine/actions/runs/50432938825/job/155610623761) | Current | Full | 100 | Passed |
+| [Chrome for Testing 145.0.7632.117](https://github.com/DJW1080/Transparency-Engine/actions/runs/50432938825/job/155610624048) | Minimum | Full | 1 | Passed |
+| [Microsoft Edge 159.0.4402.55](https://github.com/DJW1080/Transparency-Engine/actions/runs/50432938825/job/155610624084) | Current | Full | 100 | Passed |
+| [Microsoft Edge 159.0.4402.55](https://github.com/DJW1080/Transparency-Engine/actions/runs/50432938825/job/155610624081) | Pinned 159 | Full | 100 | Passed |
+| [Microsoft Edge 145.0.3800.97](https://github.com/DJW1080/Transparency-Engine/actions/runs/50432938825/job/155612981391) | Minimum | Full | 1 | Passed on retry |
+
+Each job checked all three ZIPs against the source and the hashes above. Each rebuilt its own target twice and verified that the loaded extension was 0.12.0. The shop recorded optional image arrivals of **1 / 0 / 1** before, during and after blocking, with stock arrivals of **1 / 1 / 1**. The independent observer passed 192 cases and 168 receiver checks across the eight successful jobs.
+
+Firefox 140 kept the request rows available. Its one-action comparison and all 13 fictional-address comparisons were inconclusive because document identity was unavailable. The two Edge 159 jobs used the same browser build. All three Edge jobs withdrew the findings on an injected future start and passed the subsequent clean comparison. The pinned job also passed the separate digest recovery check.
+
+### Edge 145 timing warning
+
+[The first Edge 145 job](https://github.com/DJW1080/Transparency-Engine/actions/runs/50432938825/job/155610624188) passed the one-action check and the block and undo exercise. In the older five-pass URL query exercise, Trace reported uncertain timing and withheld the verdict. Five recovery probes showed no future or invalid starts. A fresh synthetic trial still had uncertain timing, so the driver stopped at its retry limit. Only the failed job was rerun, using the same commit and ZIPs. The rerun completed without another unplanned timing warning. The exact timing cause remains unresolved.
+
+GitHub also warned that it ran the checkout and setup actions on Node.js 24 because their declared Node.js 20 runtime was deprecated. This workflow warning was independent of the browser results.
+
 ## What still needs testing
 
-- Run the [Stage 12 Windows workflow](../.github/workflows/stage-12-windows.yml) against these same ZIPs on all eight configured tracks. The target is 404 protection cycles, the shop and observer checks, an inconclusive Firefox 140 comparison and full comparisons on the other tracks. Windows has not been run for this candidate.
 - On physical Windows 11, check native toolbar activation, focus, zoom, long hostnames and spoken feedback with a screen reader in each browser. The automated tests open the shield as a tab.
 - Run the [consent-based pilot](stage-12-pilot.md) separately. No participants have been tested for Stage 12. These checks cannot establish whether people distinguish timing from cause or a browser failure from proof of non-delivery.
 
