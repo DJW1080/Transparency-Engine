@@ -1029,7 +1029,23 @@ def check_page_summary(ff, directory, screenshots):
     ff.js("return browser.tabs.getCurrent().then(tab => browser.tabs.setZoom(tab.id, 1))")
 
     ff.click("#saveHistory")
-    ff.click("#historyList .openHistory")
+    try:
+        wait_for(lambda: ff.js("return !document.querySelector('#showHistory').disabled"), "history save completion")
+        ff.click("#historyList .openHistory")
+    except Exception:
+        # Report only fixed states. A failed click and a failed write need different fixes.
+        try:
+            phase = ff.js("""
+                if (document.querySelector('#showHistory').disabled) return 'busy';
+                if (document.querySelector('#historyList .openHistory')) return 'ready';
+                const status = document.querySelector('#historyStatus').textContent;
+                if (/could not|unavailable/i.test(status)) return 'error';
+                return SnapshotHistory.list().then(rows => rows.length ? 'stored' : 'empty');
+            """)
+        except Exception:
+            phase = "unknown"
+        print("History save", phase, flush=True)
+        raise
     wait_for(lambda: ff.js("return document.querySelector('#origin').textContent.includes('Local history')"),
              "saved summary")
     assert labels() == expected and count() == 3

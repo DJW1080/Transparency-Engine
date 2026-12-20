@@ -355,6 +355,10 @@ async function command(msg) {
   if (!p || p.site !== msg.site || p.pageId !== msg.pageId) {
     throw new Error("The page changed. Reopen the extension.");
   }
+  if (type === "blockMatch") Policy.confirmReplacement(p, msg);
+  if (type === "blockMatch" && msg.guided && !Policy.guidedImage(p, msg)) {
+    throw new Error("This test changed. Reopen the shield and check your tab blocks.");
+  }
   if (type === "allow" || type === "blockMatch") return setTabRule(tabId, p, msg.eventId, type === "blockMatch");
   if (type === "dismissCheck" && p.check?.undo && p.check.token === msg.token) {
     delete p.check;

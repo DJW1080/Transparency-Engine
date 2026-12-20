@@ -37,8 +37,24 @@
       <p>Only snapshots you save here appear. Activity between saves can be missing.
         Missing numbers can mean expiry or deletion. The signature checks each snapshot
         against its included key. It cannot establish a complete history.</p>
+      <div id="discover" hidden>
+        <button id="findRecurring" aria-describedby="recurringPrivacy" aria-controls="destinationHistory">Find recurring destinations</button>
+        <p id="recurringPrivacy">Check for the same destination on two or more page hostnames. This can reveal sites saved in this profile to anyone watching your screen.</p>
+      </div>
       <p id="historyCount"></p>
       <ol id="historyList"></ol>
+    </section>
+    <section id="destinationHistory" aria-labelledby="destinationTitle" hidden>
+      <div class="line">
+        <div>
+          <span class="label">Saved receipts in this profile</span>
+          <h2 id="destinationTitle" tabindex="-1"></h2>
+        </div>
+        <button id="closeDestination">Close</button>
+      </div>
+      <p id="destinationStatus" role="status"></p>
+      <div id="destinationResults"></div>
+      <div id="destinationDetail" hidden></div>
     </section>
     <section id="empty">
       <span class="label">Receipt analysis</span>
@@ -101,18 +117,6 @@
           </details>
           <p class="comparisonIntro" id="comparisonLimit">Only the source receipts are signed. This local comparison cannot establish what caused a change, what was sent or who received it.</p>
         </div>
-      </section>
-      <section id="destinationHistory" aria-labelledby="destinationTitle" hidden>
-        <div class="line">
-          <div>
-            <span class="label">Saved receipts in this profile</span>
-            <h2 id="destinationTitle" tabindex="-1"></h2>
-          </div>
-          <button id="closeDestination">Close</button>
-        </div>
-        <p id="destinationStatus" role="status"></p>
-        <div id="destinationResults"></div>
-        <div id="destinationDetail" hidden></div>
       </section>
       <div id="singleReceipt">
       <section id="receiptOverview" aria-label="Receipt summary">

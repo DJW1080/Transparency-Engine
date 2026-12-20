@@ -1,5 +1,9 @@
 # Checking a saved receipt
 
+## Find recurring destinations in 0.14.0
+
+In the installed inspector choose **Local history → Find recurring destinations**. This checks all unexpired saves in this profile, including rows outside your current filters. Two distinct recorded page hostnames must contain the same exact request hostname. Sort order uses page hostname count and then the destination name, with 20 results per page. The overview is temporary and unsigned. Select a destination and open a receipt to inspect the original signed rows. [Walkthrough and limits](stage-14.md#read-the-counts).
+
 ## Find one destination in 0.13.0
 
 In the installed inspector, expand a destination from a live snapshot or a saved receipt and select **Find in saved receipts**. This searches unexpired local saves across page hostnames, including any matching saved source. It does not search imported files, aliases, Trace or other profiles. No search is available from an imported file or the standalone viewer.

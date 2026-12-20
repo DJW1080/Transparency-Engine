@@ -335,3 +335,34 @@ test("a changed signature invalidates the previous checked count on return", asy
   rows.get(1).receipt.signature = "0".repeat(128);
   assert.equal((await SnapshotHistory.validate(result)).current, false);
 });
+
+test("recurring results expire with the complete set, even a nonmatching save", async t => {
+  await setup(t);
+  const record = await matching();
+  await SnapshotHistory.save(record, 7);
+  await SnapshotHistory.save(await sample("second.test", {events:record.snapshot.events}), 7);
+  await SnapshotHistory.save(await sample("unrelated.test"), 1);
+  const result = await SnapshotHistory.recurring();
+  assert(result.destinations.some(d => d.host === destination));
+  assert.equal((await SnapshotHistory.validate(result)).current,true);
+  t.mock.method(Date,"now",() => result.expires);
+  assert.equal((await SnapshotHistory.validate(result)).current,false);
+  await assert.rejects(SnapshotHistory.recurring({signal:AbortSignal.abort()}), /abort/i);
+});
+
+test("changing another saved payload without updating its signature withdraws overview, details and rows", async t => {
+  const rows = await setup(t);
+  const record = await matching();
+  await SnapshotHistory.save(record, 7);
+  await SnapshotHistory.save(await sample("second.test", {events:record.snapshot.events}), 7);
+  await SnapshotHistory.save(await sample("third.test", {events:[entry("unrelated.test")]}), 7);
+  const overview = await SnapshotHistory.recurring();
+  const result = await SnapshotHistory.findDestination(destination);
+  assert.equal(overview.checked,3);
+  rows.get(3).receipt.snapshot.events[0].host = "altered.test";
+  assert.equal((await SnapshotHistory.validate(overview)).current,false);
+  assert.equal((await SnapshotHistory.validate(result)).current,false);
+  await assert.rejects(SnapshotHistory.readMatch(1, record.checkpoint, destination, [1,4], {result}),
+    SnapshotHistory.HistoryError);
+  assert.equal((await SnapshotHistory.recurring()).checked,2);
+});

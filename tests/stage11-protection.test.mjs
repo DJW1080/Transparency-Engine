@@ -109,3 +109,31 @@ test("the per-page cursor contains no URL and never changes signed activity", ()
     assert.doesNotMatch(JSON.stringify(page.check),/path|media|secret/);
   }
 });
+
+test("a guided image selection belongs to one page and activity and cannot replace another check", () => {
+  const {page,original,add} = setup();
+  page.blocks = [];
+  const target = {pageId:page.pageId,site:page.site,eventId:original.id};
+  assert.equal(Policy.guidedImage(page,target),original);
+  for (const patch of [{pageId:"new"}, {site:"other.test"}, {eventId:100}]) {
+    assert.equal(Policy.guidedImage(page,{...target,...patch}),null);
+  }
+  for (const patch of [{method:"POST"},{type:"script"},{kind:"canvas"},{type:"main_frame"}]) {
+    assert.equal(Policy.guidedImage(page,{...target,eventId:add(patch).id}),null);
+  }
+  Policy.startCheck(page,original);
+  assert.equal(Policy.guidedImage(page,target),null);
+  delete page.check;
+  page.events.shift();
+  assert.equal(Policy.guidedImage(page,target),null);
+});
+
+test("eviction of unrelated activity does not discard the selected current image", () => {
+  const {page,add} = setup();
+  const selected = add();
+  const newer = {...page,events:[selected, {...selected,id:3}]};
+  assert(PopupInsights.pickerCurrent(page,newer,selected.id));
+  assert(!PopupInsights.pickerCurrent(page,newer,1));
+  assert(!PopupInsights.pickerCurrent(page,{...newer,pageId:"changed"},selected.id));
+  assert(!PopupInsights.pickerCurrent(page,{...newer,events:[]},selected.id));
+});

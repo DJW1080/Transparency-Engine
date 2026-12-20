@@ -494,3 +494,17 @@ test("Firefox binds Undo to one committed block and keeps the cursor out of sign
   assert(!(await state()).check);
   assert.equal((await state()).blocks.length,1);
 });
+
+test("a guided Firefox confirmation cannot cross a pending same-site navigation", async () => {
+  const {before,browser,state,change} = firefox();
+  await before(page);
+  await commit(browser);
+  await before(image);
+  const initial = await state();
+  await before({...page,requestId:"reload",url:"https://shop.test/second"});
+  browser.tabs.get = async () => ({url:"https://shop.test/second"});
+  await before({...image,requestId:"early",frameId:0,documentUrl:"https://shop.test/second",documentId:"next"});
+  await assert.rejects(change("blockMatch",{guided:true,pageId:initial.pageId}));
+  await commit(browser, "https://shop.test/second","next");
+  assert.equal((await state()).blocks.length,0);
+});

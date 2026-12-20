@@ -75,6 +75,20 @@
     return blockScope(page.site, source);
   }
 
+  // A second rule can leave the first active without its original Undo.
+  // Require the popup to have disclosed that exact pending comparison.
+  function confirmReplacement(page, msg) {
+    if (!page.check?.undo && checkScope(page) && page.check.token !== msg.replaceCheck) {
+      throw new Error("A tab check is active. Reopen the shield and review it before replacing it.");
+    }
+  }
+
+  function guidedImage(page, target) {
+    if (!page?.pageId || page.pageId !== target?.pageId || page.site !== target.site || checkScope(page)) return null;
+    const event = page.events.find(e => e.id === target.eventId);
+    return event?.kind === "request" && event.method === "GET" && event.type === "image" ? event : null;
+  }
+
   function undoScope(page, msg) {
     const scope = checkScope(page);
     if (!scope || page.pageId !== msg.pageId || page.check.token !== msg.token || page.check.undo) {
@@ -104,5 +118,5 @@
   }
 
   globalThis.Policy = Object.freeze({ host, canonicalHost, classify, decide, blockScope, matchesBlock,
-    startCheck, checkScope, undoScope, endCheck });
+    startCheck, checkScope, confirmReplacement, guidedImage, undoScope, endCheck });
 })();

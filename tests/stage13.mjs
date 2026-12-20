@@ -29,6 +29,7 @@ async function checkFiles(inspector, expected) {
     await viewer.locator("#groups .card summary").first().click();
     assert.equal(await viewer.getByText("Find in saved receipts", {exact:true}).count(), 0);
     assert(await viewer.isHidden("#destinationHistory"));
+    assert(await viewer.isHidden("#discover"));
     assert(!await viewer.evaluate(() => document.body.innerText.includes("other.test")));
     if (url.startsWith("file:")) assert(await viewer.isHidden("#showHistory"));
   }
@@ -53,6 +54,11 @@ async function checkHistory(live, expected) {
   await live.evaluate(() => stage13.remove(true));
   await saved.evaluate(() => stage13.afterClear());
   await live.evaluate(() => stage13.saveLive());
+  await live.click("#closeDestination");
+  for (const spread of [false,true]) {
+    console.log("Discovery scan and render ms", spread ? "spread" : "single",
+      await live.evaluate(([browser,spread]) => stage13.capacity(browser,spread), [edge ? "Microsoft Edge" : "Chrome",spread]));
+  }
 }
 
 try {

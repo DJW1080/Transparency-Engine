@@ -329,7 +329,7 @@
   };
   $("open").onclick = () => $("file").click();
   let fresh, destinationSource, expiryTimer, openExpiry, busy = false;
-  const destinations = DestinationHistoryView.create({make, fmt, evidence, redirectPaths, checkSavedSource});
+  const destinations = DestinationHistoryView.create({make, fmt, evidence, redirectPaths, checkSavedSource, reference, hideHistory:() => showHistory(false)});
   const comparison = ComparisonView.create({evidence, make, fmt, readFile, onOpen() {
     destinations.close();
     if (!$("historyPanel").hidden) showHistory(false);
@@ -356,6 +356,7 @@
   }
 
   function setBusy(value) {
+    $("discover").hidden = value || Boolean(report && !destinationSource);
     busy = $("open").disabled = $("showHistory").disabled = $("saveHistory").disabled = value;
     $("historyPanel").inert = value;
     $("compareToggle").disabled = value;
@@ -520,6 +521,7 @@
         const next = Math.min(...rows.map(r => r.expires)) - Date.now();
         const expire = () => {
           if (busy || $("deleteDialog").open) expiryTimer = setTimeout(expire, 500);
+          else if (document.body.classList.contains("discovering")) destinations.historyChanged();
           else refresh();
         };
         expiryTimer = setTimeout(expire, Math.min(86400000, Math.max(100, next)));
@@ -535,12 +537,18 @@
     }
   }
 
+  $("findRecurring").onclick = () => {
+    if (busy || $("discover").hidden || $("historyPanel").hidden || !$("comparisonPanel").hidden) return;
+    $("historyStatus").textContent = "";
+    destinations.open(null, null, $("findRecurring"));
+  };
+
   $("showHistory").hidden = false;
   $("showHistory").onclick = () => {
     if (busy) return;
     $("historyStatus").textContent = "";
     if ($("historyPanel").hidden) refresh();
-    else showHistory(false);
+    else { destinations.close(); showHistory(false); }
   };
   $("cancelDelete").onclick = () => $("deleteDialog").close();
   $("saveHistory").onclick = () => {

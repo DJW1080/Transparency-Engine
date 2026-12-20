@@ -2,6 +2,18 @@
 
 Open the shield to see a page's network activity and canvas signals, change protection and save a signed receipt. The Firefox, Chrome and Microsoft Edge desktop pilots run locally without an account. Each browser profile has its own settings and signing key.
 
+## Stage 14 · Investigate a recurring destination
+
+**0.14.0 unsigned desktop builds** · [Firefox](output/transparency-engine-0.14.0-firefox.zip) · [Chrome](output/transparency-engine-0.14.0-chrome.zip) · [Edge](output/transparency-engine-0.14.0-edge.zip)
+
+Choose **Inspect → Local history → Find recurring destinations** to see which exact hosts appear under more than one saved page hostname. Check the original rows and the source for any provider association. Repeated requests alone cannot prove tracking or delivery.
+
+On your own test page, choose **Find on this page** in the shield to select a current GET image, try a tab block and undo it. The extension never applies a rule from a saved receipt.
+
+[Install and try the fictional shop](docs/stage-14.md) · [Checks and hashes](docs/stage-14-validation.md) · [Pilot guide](docs/stage-14-pilot.md) · [Privacy](docs/privacy.md)
+
+![Two recurring destinations in four verified receipts](docs/screenshots/stage-14-recurring.png)
+
 ## Stage 13 · Where else did I see this destination?
 
 **0.13.0 unsigned desktop builds** · [Firefox](output/transparency-engine-0.13.0-firefox.zip) · [Chrome](output/transparency-engine-0.13.0-chrome.zip) · [Edge](output/transparency-engine-0.13.0-edge.zip)

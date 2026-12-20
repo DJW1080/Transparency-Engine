@@ -14,6 +14,12 @@
   // A host reference supports a service association. The second source
   // documents an organisation, separately from any network observation.
   const organisations = new Map([
+    ["Stripe", ["Stripe’s agreement lists Stripe Payments Australia Pty Ltd for Australia.",
+      "Stripe services agreement", "https://stripe.com/legal/ssa"]],
+    ["Twilio Segment", ["Twilio reported completing its acquisition of Segment in 2020.",
+      "Twilio annual results", "https://www.twilio.com/en-us/press/releases/twilio-announces-fourth-quarter-and-full-year-2020-results0"]],
+    ["Meta", ["Meta describes Facebook as one of the products under its company brand.",
+      "Meta company announcement", "https://about.fb.com/news/2021/10/facebook-company-is-now-meta/"]],
     ["Google", ["Alphabet Inc. lists Google LLC as a subsidiary in its 2025 filing.",
       "Alphabet subsidiary list", "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000018/googexhibit2101q42025.htm"]],
     ["LinkedIn", ["LinkedIn Corporation names Microsoft Corporation as its parent.",
@@ -40,10 +46,10 @@
       "PayPal corporate announcement", "https://investor.pypl.com/news-and-events/news-details/2026/PayPal-Announces-Strategic-Reorganization-to-Accelerate-Growth/default.aspx"]]
   ]);
 
-  function associate(hosts, name, note, source, url) {
+  function associate(hosts, name, note, source, url, checked = "2026-12-16") {
     const [text, title, link] = organisations.get(name);
     const organisation = Object.freeze({ text, source:title, url:link });
-    const profile = Object.freeze({ name, note, source, url, organisation, checked: "2026-12-16" });
+    const profile = Object.freeze({ name, note, source, url, organisation, checked });
     for (const host of hosts) companies.set(host, profile);
   }
 
@@ -112,6 +118,16 @@
 
   // Identify the organisation documenting the service. Neither the customer
   // using it nor the legal recipient of a particular request is identified.
+  associate(["js.stripe.com"], "Stripe",
+    "Stripe documents scripts here for embedded pricing tables. This request cannot establish a purchase or payment.",
+    "Stripe pricing tables", "https://docs.stripe.com/payments/checkout/pricing-table", "2026-12-21");
+  associate(["cdn.segment.com"], "Twilio Segment",
+    "Segment distributes its analytics library here. Loading a library cannot establish which events were reported.",
+    "Segment delivery documentation", "https://www.twilio.com/docs/segment/connections/sources/catalog/libraries/website/javascript/custom-proxy", "2026-12-21");
+  associate(["connect.facebook.net"], "Meta",
+    "Meta documents the Facebook JavaScript SDK here. The hostname alone cannot establish a login or a tracking event.",
+    "Facebook SDK quickstart", "https://developers.facebook.com/docs/javascript/quickstart/v2.2", "2026-12-21");
+
   associate(["analytics.google.com", "www.googletagmanager.com", "google-analytics.com",
     "googleadservices.com", "googlesyndication.com", "doubleclick.net"], "Google",
     "Google lists these domains for its measurement or advertising tools. The customer is unknown.",

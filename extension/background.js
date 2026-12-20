@@ -347,6 +347,10 @@
         throw new Error("This request already has a tab block.");
       }
       if (type === "blockMatch") {
+        Policy.confirmReplacement(p, msg);
+        if (msg.guided && (navigation.has(tabId) || pages.get(tabId) !== p || !Policy.guidedImage(p, msg))) {
+          throw new Error("This test changed. Reopen the shield and check your tab blocks.");
+        }
         const block = Policy.blockScope(p.site, event);
         if (!block || p.pageId !== msg.pageId) throw new Error("Select a current resource request.");
         await saveBlocks(tabId, [...blocks, block]);

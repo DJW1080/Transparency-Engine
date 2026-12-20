@@ -12,7 +12,7 @@
   };
   const marks = { completed: "check", cached: "check", failed: "alert", redirected: "arrow", canvas: "pulse" };
   const resource = PopupInsights.resource;
-  const tabControls = PopupInsights.tabControls({show, button, actions, back, change, detail, fail, subdomains:true});
+  const tabControls = PopupInsights.tabControls({command, show, button, actions, back, change, detail, fail, subdomains:true});
   const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const content = $("content");
   let tabId, state, lastFocus, pending, updating = false, sequence = 0;
@@ -360,6 +360,7 @@
       if (!changes["page:" + tabId] && !changes.controls) return;
       if (pending) checkOutcome().catch(fail);
       else if (!$("home").hidden) refresh().catch(fail);
+      else tabControls.checkPicker().catch(fail);
     });
     await refresh();
   }

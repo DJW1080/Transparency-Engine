@@ -172,9 +172,16 @@ def firefox_run(directory, addon, site):
 
 
 def chromium_run(directory, addon, site, name):
-    data = subprocess.check_output([
-        "node", str(FLOW / "chromium.cjs"), str(directory / "profile"), str(addon), site, name
-    ], timeout=60, text=True)
+    try:
+        data = subprocess.check_output([
+            "node", str(FLOW / "chromium.cjs"), str(directory / "profile"), str(addon), site, name
+        ], timeout=60, text=True)
+    except subprocess.TimeoutExpired:
+        print("Observer failure process timeout", flush=True)
+        raise
+    except subprocess.CalledProcessError:
+        print("Observer failure process exit", flush=True)
+        raise
     result = json.loads(data)
     print("Microsoft Edge" if name == "edge" else "Chromium", result["version"])
     return result["passes"], result["report"]

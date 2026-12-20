@@ -1,6 +1,6 @@
 # Chrome pilot 0.8.0
 
-For the 0.13.0 development build, see [Stage 13](stage-13.md). The archived instructions below refer to the 0.8.0 test ZIP.
+For the 0.14.0 development build, see [Stage 14](stage-14.md). The archived instructions below refer to the 0.8.0 test ZIP.
 
 This is a local development build for desktop Chrome 145 or later. It uses Chrome's [declarative network rules](https://developer.chrome.com/docs/extensions/reference/api/declarativeNetRequest) for blocking. The browser can keep enforcing rules while the background worker sleeps.
 

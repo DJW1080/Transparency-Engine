@@ -216,3 +216,17 @@ table {min-width:580px}
 @media print {
   #destinationHistory,.destinationAction {display:none}
 }
+
+/* The history overview is independent of any receipt behind it. */
+.discovering #historyPanel,.discovering #report,.discovering #empty {display:none}
+#discover {margin:18px 0; padding:16px; border-radius:10px; background:white}
+#findRecurring {background:var(--blue); color:white; font-weight:650; border-color:var(--blue)}
+#recurringPrivacy {font-size:14px; margin-bottom:0}
+.recurringItem {padding:14px 0; border-bottom:1px solid var(--line)}
+.recurringHost {color:var(--blue); font-weight:650; overflow-wrap:anywhere; text-align:left}
+.recurringItem span {color:var(--muted); font-size:14px}
+.recurringPage {margin-top:18px}
+#destinationHistory .provider,#destinationHistory .guide {border-radius:9px; background:var(--soft); padding:16px; margin:16px 0; overflow-wrap:anywhere}
+#destinationHistory .provider h3 {margin:0}
+#destinationHistory .guide summary {font-weight:650; color:var(--blue)}
+#destinationHistory .guide li {margin:6px 0}

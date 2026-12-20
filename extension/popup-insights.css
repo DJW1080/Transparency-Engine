@@ -67,3 +67,8 @@
   #home .tabs button {font-size:13px; padding-inline:4px}
   #protectionCheck .check-rows button {font-size:12px}
 }
+#beforeEntry #findOnPage {display:inline; font-size:inherit; padding:0; margin-right:4px; text-decoration:underline; font-weight:650}
+.liveChoices {display:grid; grid-template-columns:minmax(0,1fr); gap:6px}
+.liveChoices button {text-align:left; justify-content:flex-start; overflow-wrap:anywhere; white-space:normal; font-size:14px}
+.testConsent {display:flex; align-items:flex-start; gap:9px; background:var(--ice); border-radius:8px; padding:10px; font-size:14px; font-weight:600}
+.testConsent input {width:18px; height:18px; flex:none; margin:1px 0; accent-color:var(--blue)}

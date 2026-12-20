@@ -396,3 +396,19 @@ test("Chromium excludes starts queued during a block or undo, and rejects a stal
   assert(!(await state()).check);
   assert.equal((await state()).blocks.length,1);
 });
+
+test("manual blocks require acknowledgement of the active guided comparison before replacing it", async () => {
+  const {state, change, chrome} = createWorker();
+  assert((await change("blockMatch", {guided:true})).ok);
+  const {check} = await state();
+  chrome.webRequest.onBeforeRequest.fire({tabId:tab.id, url:"https://other.test/image", method:"GET",
+    documentId:script.documentId, type:"image", frameId:0, requestId:"3"});
+  for (const extra of [{}, {replaceCheck:"stale"}, {guided:true, replaceCheck:check.token}]) {
+    assert(!(await change("blockMatch", {eventId:3, ...extra})).ok);
+    assert.equal((await state()).check.token,check.token);
+    assert.equal((await state()).blocks.length,1);
+  }
+  assert((await change("blockMatch", {eventId:3,replaceCheck:check.token})).ok);
+  assert.equal((await state()).blocks.length,2);
+  assert.notEqual((await state()).check.token,check.token);
+});

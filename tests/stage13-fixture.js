@@ -82,7 +82,33 @@ window.stage13 = (() => {
     $("#closeDestination").click();
   }
 
+  async function discovery() {
+    await until(() => $(".openHistory") && !$("#showHistory").disabled, "No saved history");
+    const start = $("#findRecurring");
+    check(start?.getClientRects().length && !status(), "Missing on-demand recurring destinations");
+    start.click();
+    await until(() => $(".recurringHost"), "Missing recurring results");
+    const cards = all(".recurringItem");
+    check(cards.length === 2 && status().startsWith("4 of 5 receipts checked."), "Wrong overview coverage");
+    check(cards[0].innerText.includes("2 page hostnames · 3 receipts · 4 rows") &&
+      cards[1].innerText.includes("2 page hostnames · 4 receipts · 8 rows"), "Wrong recurring counts");
+    check(!text("#destinationResults").includes("excluded.test"), "Invalid hostname leaked");
+    $(".recurringHost").click();
+    await until(() => matches().length === 3, "Missing saved host details");
+    check(text("#destinationResults").includes("No reviewed provider"), "Missing unknown provider");
+    await detail(0, 7, [5]);
+    check(text("#destinationDetail").includes("Find on this page"), "Missing live guidance");
+    $("#destinationDetail button").click();
+    await until(() => !$("#destinationResults").hidden, "Missing result return");
+    $("#backRecurring").click();
+    await until(() => document.activeElement === $(".recurringHost"), "Lost discovery focus");
+    $("#closeDestination").click();
+    check(cleared() && document.activeElement === start, "Close lost recurring trigger");
+    offline();
+  }
+
   async function openSource() {
+    await discovery();
     const open = '.openHistory[aria-label^="Open snapshot 9 "]';
     await until(() => $(open), "Missing saved source");
     $(open).click();
@@ -269,5 +295,75 @@ window.stage13 = (() => {
     offline();
   }
 
-  return {seed, zero, openSource, lifecycle, remove, afterDelete, afterClear, saveLive};
+  // Exercise full-capacity disclosure, paging and invalidation with synthetic
+  // records. Report aggregate times only. No timing assertion on shared CI.
+  async function capacity(browser, spread) {
+    await SnapshotHistory.remove((await SnapshotHistory.list()).map(r => r.id));
+    const time = new Date(Date.now()-10000).toISOString();
+    for (let i = 0; i < 30; i++) {
+      const events = Array.from({length:200}, (_,n) => ({
+        kind:"request", host:spread ? "h" + (i%15*200+n) + ".test" : "js.stripe.com",
+        method:"GET", type:"script", time, outcome:"completed", status:200
+      }));
+      const receipt = await Receipts.create({site:"page"+i+".test", browser, mode:"standard",
+        version:"0.14.0", policyVersion:"standard-1", identificationVersion:1,
+        fullHostAccess:true, partial:false, instrumented:true, dropped:0, events});
+      await SnapshotHistory.save(receipt,1);
+    }
+    if ($("#historyPanel").hidden) $("#showHistory").click();
+    else { $("#showHistory").click(); $("#showHistory").click(); }
+    await until(() => all(".openHistory").length === 30 && !$("#showHistory").disabled, "History incomplete");
+    const history = window.SnapshotHistory;
+    let start, end;
+    const timed = async options => {
+      start = performance.now();
+      const result = await history.recurring(options);
+      end = performance.now();
+      return result;
+    };
+    window.SnapshotHistory = {...history, recurring:timed};
+    try {
+      const ready = new Promise((resolve,reject) => {
+        const observer = new MutationObserver(() => {
+          if (!$(".recurringHost")) return;
+          observer.disconnect();
+          clearTimeout(timer);
+          resolve(performance.now());
+        });
+        const timer = setTimeout(() => { observer.disconnect(); reject(Error("Missing results")); }, 10000);
+        observer.observe($("#destinationResults"),{childList:true});
+      });
+      $("#findRecurring").click();
+      const drawn = await ready;
+      if (spread) {
+        check(all(".recurringHost").length === 20 && status().includes("of 3000 destinations"), "Pagination");
+        $(".recurringPage button:last-child").click();
+        check(!$(".recurringHost") || $(".recurringHost").disabled, "Hosts remained selectable while changing page");
+        await until(() => status().includes("21–40"), "Missing second page");
+        const host = text(".recurringHost");
+        $(".recurringHost").click();
+        await until(() => $("#backRecurring"), "No detail for second page");
+        $("#backRecurring").click();
+        check(!matches().length || matches()[0].disabled, "Row selection raced the return to overview");
+        await until(() => status().includes("21–40") && document.activeElement?.textContent === host, "Lost page");
+      } else {
+        check(text(".recurringItem").includes("30 page hostnames · 30 receipts · 6000 rows"), "Missing rows");
+        $(".recurringHost").click();
+        await until(() => $(".provider"), "Missing provider");
+        check(text(".provider").includes("Stripe") && all(".provider a").length === 2 &&
+          all(".provider a").every(link => link.rel.includes("noreferrer") && link.protocol === "https:"),
+          "Unsourced provider");
+      }
+      const rows = await history.list();
+      await history.remove([rows[0].id]);
+      await withdrawn();
+      await history.remove(rows.map(row => row.id));
+      offline();
+      return [Math.round(end-start), Math.round(drawn-end)];
+    } finally {
+      window.SnapshotHistory = history;
+    }
+  }
+
+  return {capacity, seed, zero, openSource, lifecycle, remove, afterDelete, afterClear, saveLive};
 })();

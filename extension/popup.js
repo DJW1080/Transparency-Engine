@@ -10,13 +10,14 @@
   };
   const reason = { default: "Default policy", site: "Site rule", once: "One-time exception",
     tracker: "Tracker list", strict: "Strict mode", tab: "Tab block" };
-  const tabControls = PopupInsights.tabControls({show, button, actions, back, change, detail, fail, subdomains:false});
   const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const content = $("content");
   let tabId, state, sequence = 0, lastFocus, expiry, pendingDetail;
   const command = (type, data) => browser.runtime.sendMessage({
     type, tabId, site: state?.site, pageId: state?.pageId, ...data
   });
+
+  const tabControls = PopupInsights.tabControls({command, show, button, actions, back, change, detail, fail, subdomains:false});
 
   function fail(error) {
     $("error").textContent = error?.message || "Unable to complete this action. Reopen the extension.";
@@ -354,6 +355,7 @@
       if (area !== "local" && !data["page:" + tabId]) return;
       if (pendingDetail) checkOutcome().catch(fail);
       else if (!$("home").hidden) refresh().catch(fail);
+      else tabControls.checkPicker().catch(fail);
     });
     await refresh();
   }

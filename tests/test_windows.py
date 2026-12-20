@@ -4,7 +4,7 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from tools.windows import ARCHIVES, EDGE_159, prepare, report, verify_stage12, verify_stage13, verify_version
+from tools.windows import ARCHIVES, EDGE_159, prepare, report, verify_stage12, verify_stage13, verify_stage14, verify_version
 
 
 class BrowserVersionTests(unittest.TestCase):
@@ -35,18 +35,18 @@ class BrowserVersionTests(unittest.TestCase):
                 self.assertEqual(run.call_args.args[0][0], "msiexec.exe")
 
     def test_exact_build_in_extension_and_observer(self):
-        for suffix in (" extension 0.13.0", ""):
+        for suffix in (" extension 0.14.0", ""):
             verify_version("edge", "edge-159", "Microsoft Edge 159.0.4402.55" + suffix + "\n")
 
     def test_observer_banners_do_not_excuse_a_wrong_extension(self):
-        for suffix in ("0.12.0", "0.13.0-dev", "", "0.13.0 extra"):
+        for suffix in ("0.13.0", "0.14.0-dev", "", "0.14.0 extra"):
             with self.subTest(suffix=suffix), self.assertRaises(ValueError):
                 verify_version("firefox", "minimum", "Firefox 140.0\nFirefox 140.0 extension " + suffix)
 
     def test_stage12_requires_the_candidate_on_every_banner(self):
         browser = "Microsoft Edge " + EDGE_159
-        candidate = browser + " extension 0.13.0"
-        previous = browser + " extension 0.12.0"
+        candidate = browser + " extension 0.14.0"
+        previous = browser + " extension 0.13.0"
         for banner in (previous, candidate + "\n" + previous, browser, candidate + "\n" + browser):
             with self.subTest(banner=banner), self.assertRaises(ValueError):
                 verify_stage12("edge", "edge-159", banner + "\nVerified Stage 12 edge full comparison\n")
@@ -58,12 +58,12 @@ class BrowserVersionTests(unittest.TestCase):
                 ("firefox", "current", "Firefox 162.0", "full"),
                 ("chrome", "minimum", "Chromium 145.0.7632.117", "full"),
                 ("edge", "edge-159", "Microsoft Edge " + EDGE_159, "full")):
-            header = banner + " extension 0.13.0\n"
+            header = banner + " extension 0.14.0\n"
             result = f"Verified Stage 12 {browser} {expected} comparison\n"
             wrong = result.replace(expected, "limited" if expected == "full" else "full")
             verify_stage12(browser, track, header + result)
             for log in (header, header + wrong, header + result + wrong, header + result.replace(browser, "other"),
-                        banner + "\n" + result, header.replace("0.13.0", "0.12.0") + result):
+                        banner + "\n" + result, header.replace("0.14.0", "0.13.0") + result):
                 with self.subTest(log=log), self.assertRaises(ValueError):
                     verify_stage12(browser, track, log)
 
@@ -74,9 +74,9 @@ class BrowserVersionTests(unittest.TestCase):
                                        ("edge", "minimum", "Microsoft Edge 145.0.3800.97"),
                                        ("edge", "edge-159", "Microsoft Edge " + EDGE_159)):
             launcher = banner + "\n" if browser == "firefox" else ""
-            installed = banner + " extension 0.13.0\n"
+            installed = banner + " extension 0.14.0\n"
             header = launcher + installed
-            previous = installed.replace("0.13.0", "0.12.0")
+            previous = installed.replace("0.14.0", "0.13.0")
             result = f"Verified Stage 13 {browser} saved destination search\n"
             wrong = result.replace(browser, "other")
             verify_stage13(browser, track, header + result)
@@ -87,15 +87,29 @@ class BrowserVersionTests(unittest.TestCase):
                 with self.subTest(log=log), self.assertRaises(ValueError):
                     verify_stage13(browser, track, log)
 
+    def test_guided_check_requires_its_own_browser_and_installed_candidate(self):
+        header = "Chromium 151.0 extension 0.14.0\n"
+        result = "Verified Stage 14 chrome destination investigation and guided undo\n"
+        verify_stage14("chrome", "current", header + result)
+        for log in (header, result, header + result*2, header + result.replace("chrome", "edge"),
+                    header.replace("0.14.0", "0.13.0") + result, header + result.replace("14", "13")):
+            with self.subTest(log=log), self.assertRaises(ValueError):
+                verify_stage14("chrome", "current", log)
+
     @patch("builtins.print")
     def test_public_report_only_forwards_known_milestones(self, output):
-        for line in ("Verified Stage 13 private saved destination search",
+        for line in ("Observer failure page timeout private", "History save private",
+                     "Verified Stage 14 chrome destination investigation and guided undo private",
+                     "Verified Stage 13 private saved destination search",
                      "Verified Stage 13 edge saved destination search with private data",
                      "Verified Stage 12 edge full comparison with private data", "Testing example.com",
                      "Testing Stage 12 real timing warning private", "Verified a secret"):
             report(line)
         output.assert_not_called()
-        for line in ("Verified Stage 13 edge saved destination search", "Testing AABBA query",
+        for line in ("Observer failure page timeout", "History save stored",
+                     "Verified worker termination followed by immediate restart.",
+                     "Verified Stage 14 chrome destination investigation and guided undo",
+                     "Verified Stage 13 edge saved destination search", "Testing AABBA query",
                      "Testing Stage 12 real timing warning future", "Testing injected timing warning.",
                      "Testing real timing warning."):
             output.reset_mock()
@@ -111,7 +125,7 @@ class BrowserVersionTests(unittest.TestCase):
 
     def test_existing_tracks_keep_their_version_boundaries(self):
         verify_version("edge", "current", "Microsoft Edge 158.0.4370.61")
-        verify_version("chrome", "minimum", "Chromium 145.0.7632.117 extension 0.13.0")
+        verify_version("chrome", "minimum", "Chromium 145.0.7632.117 extension 0.14.0")
         verify_version("firefox", "document-id", "Firefox 153.0")
         for browser, track, banner in (("edge", "current", "Microsoft Edge 144.0"),
                                        ("edge", "current", "Chromium 159.0.8154.107"),

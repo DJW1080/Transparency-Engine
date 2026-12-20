@@ -150,3 +150,36 @@ test("changing the caller's list during verification cannot change totals or gro
   assert.equal(r.warnings.length, 1);
   assert.match(r.warnings[0], /2, 1.*partial/i);
 });
+
+test("repeats count distinct page names and verified checkpoints without retaining raw evidence", async () => {
+  const a = await save(1, [request(),request("MEDIA.test."),request("sub.media.test"),request("127.1"),canvas]);
+  const b = await save(2, [request("sub.media.test"),request(),request("127.1")], {site:"other.test",partial:true});
+  const c = await save(3, [request("media.test"), request("lone.test")], {site:"SHOP.test."});
+  const bad = structuredClone(b);
+  bad.id = 5;
+  bad.receipt.snapshot.site = "secret.test";
+  const result = await DestinationHistory.recurring([a,b,c,{...b,id:4},bad]);
+  assert.deepEqual([result.pageCount,result.total,result.checked,result.partial,result.duplicates,result.unavailable],
+    [2,5,3,1,1,1]);
+  assert.deepEqual(result.destinations, [
+    {host:"media.test",pageCount:2,matchCount:3,rowCount:4},
+    {host:"sub.media.test",pageCount:2,matchCount:2,rowCount:2}
+  ]);
+  assert.doesNotMatch(JSON.stringify(result), /shop\.test|secret|127\.1|snapshot|publicKey|lone\.test/);
+  assert.match(result.warnings.join(" "), /unsupported/i);
+  assert.deepEqual((await DestinationHistory.recurring([a,c])).destinations, []);
+  const d = await save(6, [request("sub.media.test")], {site:"third.test"});
+  assert.equal((await DestinationHistory.recurring([a,b,c,d])).destinations[0].host,"sub.media.test");
+  await assert.rejects(DestinationHistory.recurring(Array(31).fill(a)), /30/);
+});
+
+test("recurrence keeps all 3000 exact destinations at the limit", async () => {
+  const saves = [];
+  for (let i=0; i<30; i++) {
+    saves.push(await save(i+1, Array.from({length:200}, (_,n) =>
+      request("h" + (i%15*200+n) + ".test")), {site:"page"+i+".test"}));
+  }
+  const result = await DestinationHistory.recurring(saves);
+  assert.equal(result.destinations.length,3000);
+  assert(result.destinations.every(d => d.pageCount === 2 && d.matchCount === 2 && d.rowCount === 2));
+});

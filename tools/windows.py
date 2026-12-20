@@ -32,7 +32,7 @@ ARCHIVES = {
         "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/9f23c1fb-a743-4cb6-b882-100a949c53ab/MicrosoftEdgeEnterpriseX64.msi",
         "9c8bfc0a2b32eb8843732d334fae4de72fb6801b5e0f8d45461d4a6244a2ab9c")
 }
-CANDIDATE = "0.13.0"
+CANDIDATE = "0.14.0"
 MINIMUM = {"firefox": 140, "chrome": 145, "edge": 145}
 
 
@@ -99,6 +99,7 @@ EDGE_TIMING = {
 }
 MILESTONES = {
     "Testing fixture and browser launch", "Testing extension worker shutdown", "Testing receipt download completion",
+    "Verified worker termination followed by immediate restart.",
     "Testing signed receipt", "Testing streaming and cleanup", "Testing Flow Lab", "Testing trace controls",
     "Testing audio and email examples", "Testing address selection", "Testing request eviction",
     "Testing nested frame and revisit", "Testing browser shutdown", "Testing relaunch with the same profile",
@@ -119,6 +120,10 @@ MILESTONES = {
 def report(line):
     # Never copy free-form text from a page, assertion, network log or profile into public CI.
     if (line in MILESTONES or BANNER.fullmatch(line) or
+            re.fullmatch(r"Verified Stage 14 (?:chrome|edge|firefox) destination investigation and guided undo", line) or
+            re.fullmatch(r"History save (?:stored|busy|empty|error|ready|unknown)", line) or
+            re.fullmatch(r"Observer failure (?:launch|worker|ready|page|report|process) (?:timeout|driver|parse|exit)", line) or
+            re.fullmatch(r"Stage 12 control (?:shop|empty|declined|controls) period [123]", line) or
             re.fullmatch(r"Verified Stage 13 (?:chrome|edge|firefox) saved destination search", line) or
             re.fullmatch(r"Verified Stage 12 (?:chrome|edge|firefox) (?:limited|full) comparison", line) or
             re.fullmatch(r"Testing Stage 12 real timing warning (?:future|invalid|late|boundary|clock|timer)", line) or
@@ -141,7 +146,7 @@ def run(*args):
             report(line.rstrip("\r\n"))
     output = "".join(lines)
     if result.returncode:
-        for location in re.findall(r"(?:firefox\.py|chrome\.mjs|flow_probe\.py|stage1[123]\.(?:py|mjs))(?:\x22, line |:)[0-9]+", output):
+        for location in re.findall(r"(?:firefox\.py|chrome\.mjs|flow_probe\.py|stage1[1234]\.(?:py|mjs))(?:\x22, line |:)[0-9]+", output):
             print("Failure location", location)
         raise RuntimeError(f"Test command failed with exit {result.returncode}. Reproduce locally for private diagnostics.")
     return output
@@ -178,6 +183,13 @@ def verify_candidate(browser, track, log):
         raise ValueError("Expected one installed candidate extension banner")
 
 
+def verify_stage14(browser, track, log):
+    verify_candidate(browser, track, log)
+    results = [line for line in log.splitlines() if line.startswith("Verified Stage 14 ")]
+    if results != [f"Verified Stage 14 {browser} destination investigation and guided undo"]:
+        raise ValueError("Missing, mixed or incorrect Stage 14 investigation result")
+
+
 def verify_stage13(browser, track, log):
     verify_candidate(browser, track, log)
     results = [line for line in log.splitlines() if line.startswith("Verified Stage 13 ")]
@@ -200,8 +212,8 @@ def main():
     args = parser.parse_args()
     if not (sys.platform == "win32" and os.getenv("GITHUB_ACTIONS") == "true" and
             os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and
-            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-13"):
-        parser.error("Only run on the disposable GitHub-hosted Stage 13 Windows jobs")
+            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-14"):
+        parser.error("Only run on the disposable GitHub-hosted Stage 14 Windows jobs")
     os.chdir(ROOT)
     print(platform.platform(), platform.version(), args.browser, args.track)
     os.environ["PYTHON"] = sys.executable
@@ -230,6 +242,8 @@ def main():
             driver = [sys.executable, "-uB", "tests/firefox.py", "--addon", str(candidate)]
         else:
             driver = ["node", "tests/chrome.mjs", *(["--edge"] if browser == "edge" else [])]
+        guided = run(sys.executable, "-uB", "tests/stage14.py", "--browser", browser)
+        verify_stage14(browser, args.track, guided)
         search = run(sys.executable, "-uB", "tests/stage13.py", "--browser", browser)
         verify_stage13(browser, args.track, search)
         action = run(sys.executable, "-uB", "tests/stage12.py", "--browser", browser)

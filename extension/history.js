@@ -124,22 +124,30 @@
   // skipped records. IndexedDB getAll returns records in primary key order.
   const searches = new WeakMap();
   const changed = () => new HistoryError("Saved receipts changed. Check again.");
-  // Never retain arbitrary fields from an unreadable record. A signature
-  // change can invalidate coverage even if the claimed checkpoint is intact.
-  const references = rows => rows.map(({id, expires, receipt}) => {
-    const {checkpoint, signature} = receipt ?? {};
-    return {id, expires,
-      checkpoint:typeof checkpoint === "string" && /^[a-f0-9]{64}$/.test(checkpoint) ? checkpoint : null,
-      signature:typeof signature === "string" && /^[a-f0-9]{128}$/.test(signature) ? signature : null};
-  });
+  // A stored checkpoint and signature can stay unchanged when the actual
+  // payload changes. Bind even nonmatches to their detached contents. These
+  // temporary change detectors never replace verification or leave memory.
+  const encoder = new TextEncoder();
+  async function contents(receipt) {
+    let bytes;
+    try { bytes = encoder.encode(JSON.stringify(receipt)); }
+    catch { return null; } // Non-JSON records cannot supply evidence.
+    if (bytes.length > 2_000_000) return null;
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return new Uint8Array(digest).join(".");
+  }
+  const references = rows => Promise.all(rows.map(async ({id, expires, receipt}) => {
+    const checkpoint = receipt?.checkpoint;
+    return {id, expires, contents:await contents(receipt),
+      checkpoint:typeof checkpoint === "string" && /^[a-f0-9]{64}$/.test(checkpoint) ? checkpoint : null};
+  }));
   function sameSet(before, after) {
     const now = Date.now();
-    return before?.length === after.length && before.every(({id, expires, checkpoint, signature}, i) =>
-      expires > now && after[i].id === id && after[i].expires === expires &&
-      after[i].checkpoint === checkpoint && after[i].signature === signature);
+    return before?.length === after.length && before.every(({id, expires, contents}, i) =>
+      expires > now && after[i].id === id && after[i].expires === expires && after[i].contents === contents);
   }
 
-  const readSet = () => transact((_, rows) => references(rows));
+  const readSet = async () => references(await transact((_, rows) => rows));
   async function validate(result, source) {
     const saved = await readSet();
     const present = !source || saved.some(row => row.id === source.id && row.checkpoint &&
@@ -147,12 +155,11 @@
     return {current:!result || sameSet(searches.get(result), saved), present};
   }
 
-  async function findDestination(host, {signal} = {}) {
+  async function search(inspect, {signal} = {}) {
     signal?.throwIfAborted();
     const rows = await transact((_, rows) => rows);
     signal?.throwIfAborted();
-    const saved = references(rows);
-    const result = await DestinationHistory.find(host, rows);
+    const [saved, result] = await Promise.all([references(rows), inspect(rows)]);
     signal?.throwIfAborted();
     if (!sameSet(saved, await readSet())) throw changed();
     signal?.throwIfAborted();
@@ -161,18 +168,21 @@
     return result;
   }
 
+  const findDestination = (host, options) => search(rows => DestinationHistory.find(host, rows), options);
+  const recurring = options => search(DestinationHistory.recurring, options);
+
   async function readMatch(id, checkpoint, host, rows, {result, signal} = {}) {
     signal?.throwIfAborted();
     if (!Array.isArray(rows) || !rows.length || rows.length > 200) throw changed();
     const positions = rows.slice();
-    const {saved, receipt} = await transact((_, records) => ({
-      saved:references(records), receipt:records.find(row => row.id === id)?.receipt
-    }));
+    const records = await transact((_, rows) => rows);
+    const receipt = records.find(row => row.id === id)?.receipt;
     signal?.throwIfAborted();
     if (!receipt || receipt.checkpoint !== checkpoint) throw changed();
+    const {requests:allRequests} = await ReceiptComparison.inspectOne(receipt);
+    const saved = await references(records);
     if (result && (result.host !== DestinationHistory.canonicalHost(host) ||
         !sameSet(searches.get(result), saved))) throw changed();
-    const {requests:allRequests} = await ReceiptComparison.inspectOne(receipt);
     const entries = DestinationHistory.matchingEntries(host, allRequests);
     if (entries.length !== positions.length || entries.some((entry, i) => entry.row !== positions[i])) throw changed();
     signal?.throwIfAborted();
@@ -186,5 +196,5 @@
     for (const row of rows) if (ids.includes(row.id)) store.delete(row.id);
   });
   globalThis.SnapshotHistory = Object.freeze({extension, live, save, read, list, remove,
-    findDestination, readMatch, validate, onChange, HistoryError});
+    recurring, findDestination, readMatch, validate, onChange, HistoryError});
 })();

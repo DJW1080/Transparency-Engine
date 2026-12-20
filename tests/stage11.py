@@ -16,7 +16,7 @@ from tempfile import TemporaryDirectory
 from threading import Event, Lock, Thread
 from zipfile import ZipFile
 
-from firefox import ROOT, browser, wait_for
+from firefox import ROOT, browser, wait_for, open_panel
 from fixture import PIXEL
 
 
@@ -84,10 +84,38 @@ def receiver(pilot=False):
             thread.join()
 
 
-def firefox_run(directory, bundle, site):
+def firefox_run(directory, bundle, site, example):
     report = []
     with browser(directory, bundle) as ff:
         page = ff.call("WebDriver:GetWindowHandle")["value"]
+        def save(popup, second):
+            open_panel(ff, "#inspect", "inspector.html", "#saveHistory")
+            ff.click("#saveHistory")
+            wait_for(lambda: ff.js("return !document.querySelector('#showHistory').disabled && document.querySelectorAll('.openHistory').length") == (2 if second else 1), "live saves")
+            if second:
+                ff.click("#findRecurring")
+                ff.click(".recurringHost")
+                ff.click('.destinationMatch button[aria-label$="for localhost"]')
+                ff.click(".destinationRows a")
+                wait_for(lambda: ff.js("return document.activeElement.matches('tr[data-row]')"), "shop evidence row")
+                assert ff.js("""return document.querySelector('#destinationTitle').textContent === '127.0.0.1'
+                    && document.querySelector('#destinationDetail h3').textContent.startsWith('localhost ')
+                    && document.querySelector('.provider').textContent.includes('No reviewed provider')""")
+                ff.click("#closeDestination")
+            ff.call("WebDriver:CloseWindow")
+            ff.switch(popup)
+
+        if example:
+            ff.navigate(example)
+            assert ff.js("return request(1)") == [True]
+            popup = ff.call("WebDriver:NewWindow", type="tab")["handle"]
+            ff.switch(popup)
+            ff.navigate(ff.popup_url)
+            example_id = ff.js("return browser.tabs.query({}).then(tabs => tabs.find(t => t.url === arguments[0]).id)", example)
+            ff.navigate(f"{ff.popup_url}?tabId={example_id}")
+            save(popup, False)
+            ff.call("WebDriver:CloseWindow")
+            ff.switch(page)
         ff.navigate(site)
 
         def panel(phase, result):
@@ -121,7 +149,22 @@ def firefox_run(directory, bundle, site):
                 tab_id = ff.js("return browser.tabs.query({}).then(tabs => tabs.find(t => t.url === arguments[0]).id)", site)
             ff.navigate(f"{ff.popup_url}?tabId={tab_id}")
             item = {"row": result}
-            if attempt == 1:
+            if attempt == 1 and example:
+                print("Firefox", ff.version, "extension", ff.js("return browser.runtime.getManifest().version"), flush=True)
+                save(ff.call("WebDriver:GetWindowHandle")["value"], True)
+                for cancel in (True, False):
+                    ff.click("#findOnPage")
+                    ff.click('.liveChoices [data-host="127.0.0.1"]')
+                    ff.click('[id^="liveRow-"]')
+                    ff.click("#guideBlock")
+                    assert ff.js("return document.querySelector('#confirmBlockMatch').disabled && !document.querySelector('#testConsent').checked")
+                    ff.click("#testConsent")
+                    if cancel:
+                        ff.click("#cancel")
+                        assert not ff.js("return browser.runtime.sendMessage({type:'state',tabId:arguments[0]}).then(s=>s.blocks.length)", tab_id)
+                    else:
+                        ff.click("#confirmBlockMatch")
+            elif attempt == 1:
                 ff.click('#activity .event[data-host="127.0.0.1"]')
                 ff.click("#blockMatch")
                 ff.click("#confirmBlockMatch")
@@ -181,7 +224,7 @@ def verify(name, server, report):
     print(name, "optional image 1/0/1, stock 1/1/1. Checked all three rows, undid without an allowance and dismissed.")
 
 
-def run(name):
+def run(name, example=None):
     path = ROOT / ("extension" if name == "firefox" else "chrome") / "manifest.json"
     version = json.loads(path.read_text("utf-8"))["version"]
     bundle = ROOT / "output" / f"transparency-engine-{version}-{name}.zip"
@@ -189,11 +232,11 @@ def run(name):
     with TemporaryDirectory() as temp, receiver() as server:
         directory = Path(temp)
         if name == "firefox":
-            report = firefox_run(directory, bundle, server.url)
+            report = firefox_run(directory, bundle, server.url, example)
         else:
             with ZipFile(bundle) as archive:
                 archive.extractall(directory / "extension")
-            data = subprocess.check_output(["node", str(Path(__file__).with_suffix(".mjs")), name, temp, server.url],
+            data = subprocess.check_output(["node", str(Path(__file__).with_suffix(".mjs")), name, temp, server.url, *([example] if example else [])],
                                            text=True, encoding="utf-8", timeout=90)
             report = json.loads(data)
         verify(name, server, report)

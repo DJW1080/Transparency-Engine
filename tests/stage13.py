@@ -28,7 +28,7 @@ def check_files(ff, directory, bundle):
         ff.click("#groups .card summary")
         assert ff.js("""return ![...document.querySelectorAll("button")].some(
             button => button.textContent === "Find in saved receipts") &&
-            document.querySelector("#destinationHistory").hidden && !document.body.innerText.includes("other.test")""")
+            document.querySelector("#destinationHistory").hidden && document.querySelector("#discover").hidden && !document.body.innerText.includes("other.test")""")
         if url == standalone:
             assert ff.js("return document.querySelector('#showHistory').hidden")
     ff.call("WebDriver:CloseWindow")
@@ -57,6 +57,10 @@ def check_history(ff, directory, bundle):
     ff.js("return window.stage13.afterClear()")
     ff.switch(live)
     ff.js("return window.stage13.saveLive()")
+    ff.js("document.querySelector('#closeDestination').click()")
+    for spread in (False, True):
+        print("Discovery scan and render ms", "spread" if spread else "single",
+              ff.js('return window.stage13.capacity("Firefox", arguments[0])', spread), flush=True)
 
 
 def firefox_check(directory, bundle, site, version):

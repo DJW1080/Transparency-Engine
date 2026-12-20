@@ -100,6 +100,7 @@ try {
       await trace.locator("#beginPeriod:enabled").waitFor();
       assert.equal(await trace.innerText("#beginPeriod"), i === 2 ? "Start action period" : "Start quiet check " + (i+1));
       assert.match(await trace.innerText("#actionInstruction"), /10 seconds/);
+      console.log("Stage 12 control", scenario, "period", i + 1);
       const started = Date.now();
       await trace.click("#beginPeriod");
       await trace.waitForFunction(() => document.title.includes("Stay on page"), null, {polling:100});

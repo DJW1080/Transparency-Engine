@@ -17,7 +17,7 @@
   }
   const matchingRows = (host, requests) => matchingEntries(host, requests).map(entry => entry.row);
 
-  async function inspectSave(host, row) {
+  async function inspectSave(row) {
     const {id, expires, receipt} = row ?? {};
     if (!Number.isSafeInteger(id) || id < 1 || !Number.isSafeInteger(expires) ||
         !Number.isFinite(new Date(expires).getTime())) return null;
@@ -34,21 +34,21 @@
       warnings.push("Some request hostnames are unsupported and were skipped.");
     }
     const times = requests.map(e => Date.parse(e.time));
-    const match = {id, expires, issued, checkpoint, fingerprint, warnings, rows:matchingRows(host, requests)};
-    return {site, match, partial, first:Math.min(...times), last:Math.max(...times)};
+    const match = {id, expires, issued, checkpoint, fingerprint, warnings};
+    return {site, match, partial, requests, first:Math.min(...times), last:Math.max(...times)};
   }
 
-  async function find(value, rows) {
-    const host = canonicalHost(value);
-    if (!host) throw new Error("Choose a supported destination hostname.");
+  // The visitor receives only verified, unique checkpoints. Never keep
+  // request objects in a returned overview or run one search per hostname.
+  async function scan(rows, visit) {
     if (!Array.isArray(rows) || rows.length > 30) throw new Error("Expected up to 30 saved receipts.");
     // Start every detached inspection before yielding. Never deduplicate by
     // an unverified checkpoint, even when the newest save appears identical.
-    const inspected = await Promise.all(rows.map(row => inspectSave(host, row)));
+    const inspected = await Promise.all(rows.map(inspectSave));
     const usable = inspected.filter(Boolean).sort((a,b) => b.match.id - a.match.id);
-    const sites = new Map(), issues = new Map(), checkpoints = new Set(), keys = new Set();
+    const issues = new Map(), checkpoints = new Set(), keys = new Set();
     const ranges = [];
-    let partial = 0, matchCount = 0, rowCount = 0, overlap = false;
+    let partial = 0, overlap = false;
     for (const record of usable) {
       const {site, match, first, last} = record;
       if (checkpoints.has(match.checkpoint)) continue;
@@ -61,21 +61,57 @@
       }
       if (ranges.some(prev => prev.first <= last && first <= prev.last)) overlap = true;
       ranges.push({first, last});
-      if (!match.rows.length) continue;
-      if (!sites.has(site)) sites.set(site, {site, matches:[]});
-      sites.get(site).matches.push(match);
-      matchCount++;
-      rowCount += match.rows.length;
+      visit(record);
     }
 
     const warnings = [...issues].map(([text, ids]) =>
       (ids.length === 1 ? "Receipt " : "Receipts ") + ids.join(", ") + " · " + text);
     if (keys.size > 1) warnings.push("The signing keys differ across the checked receipts.");
     if (overlap) warnings.push("Request time ranges overlap. The same activity may appear in several receipts.");
-    return {host, total:inspected.length, checked:checkpoints.size, unavailable:inspected.length - usable.length,
-      duplicates:usable.length - checkpoints.size, partial, matchCount, rowCount,
-      sites:[...sites.values()].sort((a,b) => a.site.localeCompare(b.site)), warnings};
+    return {total:inspected.length, checked:checkpoints.size, unavailable:inspected.length - usable.length,
+      duplicates:usable.length - checkpoints.size, partial, warnings};
   }
 
-  globalThis.DestinationHistory = Object.freeze({canonicalHost, matchingEntries, matchingRows, find});
+  async function find(value, rows) {
+    const host = canonicalHost(value);
+    if (!host) throw new Error("Choose a supported destination hostname.");
+    const sites = new Map();
+    let matchCount = 0, rowCount = 0;
+    const coverage = await scan(rows, ({site, match, requests}) => {
+      match.rows = matchingRows(host, requests);
+      if (!match.rows.length) return;
+      if (!sites.has(site)) sites.set(site, {site, matches:[]});
+      sites.get(site).matches.push(match);
+      matchCount++;
+      rowCount += match.rows.length;
+    });
+    return {...coverage, host, matchCount, rowCount,
+      sites:[...sites.values()].sort((a,b) => a.site.localeCompare(b.site))};
+  }
+
+  async function recurring(rows) {
+    const pages = new Set(), hosts = new Map();
+    const coverage = await scan(rows, ({site, requests}) => {
+      pages.add(site);
+      const seen = new Set();
+      for (const request of requests) {
+        const host = canonicalHost(request.host);
+        if (!host) continue;
+        if (!hosts.has(host)) hosts.set(host, {sites:new Set(), matchCount:0, rowCount:0});
+        const item = hosts.get(host);
+        item.sites.add(site);
+        item.rowCount++;
+        if (!seen.has(host)) item.matchCount++;
+        seen.add(host);
+      }
+    });
+    const destinations = [];
+    for (const [host, {sites, matchCount, rowCount}] of hosts) {
+      if (sites.size >= 2) destinations.push({host, pageCount:sites.size, matchCount, rowCount});
+    }
+    destinations.sort((a,b) => b.pageCount - a.pageCount || (a.host < b.host ? -1 : a.host > b.host ? 1 : 0));
+    return {...coverage, pageCount:pages.size, destinations};
+  }
+
+  globalThis.DestinationHistory = Object.freeze({canonicalHost, matchingEntries, matchingRows, find, recurring});
 })();

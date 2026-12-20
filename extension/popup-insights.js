@@ -181,7 +181,12 @@
 
   // Keep the scope, duration and limits visible before a decision. Chromium
   // topDomains includes subdomains. Firefox matches the exact top host.
-  function tabControls({show, button, actions, back, change, detail, fail, subdomains}) {
+  function pickerCurrent(original, latest, id) {
+    return latest.access && latest.pageId === original.pageId && latest.site === original.site &&
+      latest.events.some(e => e.kind === "request" && (id == null || e.id === id));
+  }
+
+  function tabControls({command, show, button, actions, back, change, detail, fail, subdomains}) {
     const content = document.getElementById("content");
     const list = document.getElementById("tabBlocks");
     const visiting = site => site + (subdomains ? " and its subdomains" : "");
@@ -229,7 +234,7 @@
       };
       write("checkTitle", undo ? "Tab block removed" : "Tab block added");
       write("checkHost", pattern(block));
-      write("checkNote", note);
+      write("checkNote", note + " Check that the page still works.");
       const control = get("undoBlock");
       const done = get("finishCheck");
       control.hidden = Boolean(undo);
@@ -277,7 +282,90 @@
       actions(button("confirmMode", "Use " + label, () => change("mode", {mode}), true),
         button("cancel", "Cancel", back));
     }
+    // A live row is selected from this popup only. No receipt data or search
+    // value crosses the boundary into rule creation.
+    function findOnPage(state) {
+      show("Find on this page");
+      const requests = state.events.filter(e => e.kind === "request");
+      const hosts = [...new Set(requests.map(e => e.host))].sort();
+      content.append(node("h3", state.site),
+        node("p", "Choose an exact destination from this page’s retained requests. Missing activity can leave gaps."));
+      if (!hosts.length) {
+        content.append(node("p", "No requests recorded. Check site access and reopen the shield."));
+        return;
+      }
+      const picker = node("div", "", "liveChoices");
+      for (const [i,host] of hosts.entries()) {
+        const choose = button("liveHost-" + i, host, async () => {
+          const latest = await command("state");
+          if (!choose.isConnected) return;
+          if (!pickerCurrent(state, latest) || protectionCheck(latest, subdomains)) return back();
+          pickerState = latest;
+          show(host);
+          content.append(node("p", "Recorded on " + state.site + ". Choose an activity number to inspect it or review a test."));
+          const rows = node("div", "", "liveChoices");
+          for (const e of latest.events.filter(r => r.kind === "request" && r.host === host).reverse()) {
+            const label = "#" + e.id + " · " + e.method + " " + resource(e.type) + " · " + RequestInspector.outcome(e);
+            rows.append(button("liveRow-" + e.id, label, async () => {
+              const current = await command("state");
+              if (!rows.isConnected) return;
+              if (!pickerCurrent(latest, current, e.id) || protectionCheck(current, subdomains)) return back();
+              pickerState = current;
+              review(current, current.events.find(item => item.id === e.id));
+            }));
+          }
+          if (!rows.childElementCount) rows.append(node("p", "This destination is no longer in the current activity."));
+          content.append(rows);
+          actions(button("chooseAnother", "Change destination", () => findOnPage(latest)));
+        });
+        choose.dataset.host = host;
+        picker.append(choose);
+      }
+      content.append(picker);
+    }
+
+    function review(state, event) {
+      selectedId = event.id;
+      const target = {site:state.site, pageId:state.pageId, eventId:event.id};
+      show("Activity #" + event.id);
+      content.append(node("h3", pattern(event)), node("p", "On " + state.site + " · " + RequestInspector.outcome(event)));
+      const blocked = state.blocks.some(b => Policy.matchesBlock(b, state.site, event, subdomains));
+      const controls = [button("inspectLiveRow", "Inspect request", () => detail(event))];
+      if (blocked) {
+        content.append(node("p", "An existing tab block covers this request."));
+        controls.push(button("manageLive", "Manage tab blocks", () => showBlocks(state)));
+      } else if (!event.canBlock || !state.access || state.blocksWarning || state.settingsWarning || state.ruleWarning) {
+        content.append(node("p", "A tab block is unavailable. Check site access, rule status and request type."));
+      } else if (!Policy.guidedImage(state, target)) {
+        content.append(node("p", "The guided test is for GET image requests only. Never repeat a form submission."));
+      } else {
+        content.append(node("p", "Check a harmless action once with the image blocked and again after undo. Check whether the page still works."));
+        controls.unshift(button("guideBlock", "Review tab test", () => confirm(state, event, target), true));
+      }
+      actions(...controls);
+    }
+
+    // Called on page updates while the picker or confirmation is open.
+    // Discard consent if navigation, clearing or eviction invalidated the row.
+    async function checkPicker() {
+      const marker = content.querySelector(".liveChoices, #guideBlock, #testConsent, #inspectLiveRow");
+      if (!marker || !pickerState) return;
+      const original = pickerState;
+      const latest = await command("state");
+      if (!marker.isConnected || original !== pickerState) return;
+      if (!pickerCurrent(original, latest, selectedId) || protectionCheck(latest, subdomains)) {
+        show("Activity changed");
+        content.append(node("p", "Go back and choose a current request. Check Manage for any active tab blocks."));
+      }
+    }
+    let pickerState, selectedId;
+
     function render(state) {
+      pickerState = selectedId = null;
+      get("findOnPage").onclick = () => {
+        pickerState = state;
+        findOnPage(state);
+      };
       renderCheck(state);
       list.hidden = !state.blocks.length;
       if (!panel.hidden && list.parentElement !== heading) heading.insertBefore(list, get("undoBlock"));
@@ -288,7 +376,7 @@
       list.setAttribute("aria-label", "Manage tab blocks (" + count + ")");
       list.onclick = () => showBlocks(state);
     }
-    function confirm(state, event) {
+    function confirm(state, event, target) {
       show("Block matching requests?");
       const service = RequestInspector.describe(event);
       content.append(node("h3", pattern(event)), node("p", "While visiting " + visiting(state.site)),
@@ -296,8 +384,41 @@
         node("p", limits),
         node("p", "Blocks future matches, including repeats. This can break features. It cannot undo transfers or filter individual fields."),
         node("p", "This takes priority over other rules. Undo removes the block. Any temporary allowances it replaced stay revoked."));
-      actions(button("confirmBlockMatch", "Block in this tab", () => change("blockMatch", {eventId:event.id}), true),
-        button("cancel", "Cancel", back));
+      const cancel = button("cancel", "Cancel", back);
+      if (!target) {
+        const previous = Policy.checkScope(state);
+        if (previous) {
+          content.append(node("p", state.check.undo ? "This replaces the previous comparison." :
+            "This replaces the comparison for " + pattern(previous) +
+            ". Its block stays active. Use Manage to remove it.", "insight-note"));
+        }
+        const apply = () => change("blockMatch", {eventId:event.id, replaceCheck:state.check?.token});
+        actions(button("confirmBlockMatch", previous ? "Block and replace comparison" : "Block in this tab", apply, true), cancel);
+        return;
+      }
+      const consent = node("input", "");
+      consent.type = "checkbox";
+      consent.id = "testConsent";
+      consent.autocomplete = "off";
+      const label = node("label", "", "testConsent");
+      label.append(consent, "I control this page and can safely repeat this action.");
+      content.append(node("p", "Never repeat a payment, sign-in or submission. Use Manage to remove a block if the comparison disappears."), label);
+      const apply = button("confirmBlockMatch", "Block in this tab", async () => {
+        if (!consent.checked || !consent.isConnected) return;
+        const latest = await command("state");
+        if (!consent.isConnected || !consent.checked) return;
+        const selected = Policy.guidedImage(latest, target);
+        if (!selected?.canBlock || selected.host !== event.host || !latest.access ||
+            latest.ruleWarning || latest.blocksWarning || latest.settingsWarning) {
+          show("Test unavailable");
+          content.append(node("p", "Go back and check page access, current activity and tab blocks."));
+          return;
+        }
+        await change("blockMatch", {...target, guided:true});
+      }, true);
+      apply.disabled = true;
+      consent.onchange = () => { apply.disabled = !consent.checked; };
+      actions(apply, cancel);
     }
     function addButton(buttons, state, event) {
       if (state.blocks.some(b => Policy.matchesBlock(b, state.site, event, subdomains))) {
@@ -307,7 +428,7 @@
       if (event.canBlock) buttons.push(button("blockMatch", "Block in this tab", () => confirm(state, event)));
       return false;
     }
-    return {render, addButton, confirmMode};
+    return {render, addButton, confirmMode, checkPicker};
   }
 
   // Only the home button creates a fresh snapshot. Reuse the signed record
@@ -382,6 +503,6 @@
 
   const privacy = "Receipts can include initiating and destination hosts, times, preparation to send, response starts, outcomes and fixed endpoint labels. They exclude paths, queries, cookies, request bodies and browser request IDs.";
   globalThis.PopupInsights = Object.freeze({
-    row, timeline, detail, refreshDetail, bindInspect, bindTrace, stopTrace, clearActivity, resource, privacy, privacyTools, tabControls, protectionCheck
+    row, timeline, detail, refreshDetail, bindInspect, bindTrace, stopTrace, clearActivity, resource, privacy, privacyTools, tabControls, pickerCurrent, protectionCheck
   });
 })();
