@@ -12,6 +12,8 @@ On your own test page, choose **Find on this page** in the shield to select a cu
 
 [Install and try the fictional shop](docs/stage-14.md) · [Checks and hashes](docs/stage-14-validation.md) · [Pilot guide](docs/stage-14-pilot.md) · [Privacy](docs/privacy.md)
 
+[Windows results](docs/stage-14-validation.md#windows-verification) · All eight configurations passed the Stage 14 checks on the first attempt. The full suite passed after retries on Chrome 159 and Edge 159. The observer and timing failures remain under investigation.
+
 ![Two recurring destinations in four verified receipts](docs/screenshots/stage-14-recurring.png)
 
 ## Stage 13 · Where else did I see this destination?

@@ -48,4 +48,6 @@
 - [x] Update extension/manifest.json, chrome/manifest.json and tests/candidate.py. Build twice with python3 -B tools/package.py for default, --chrome and --edge. Verify against 0.13.0.
 - [x] Run node --test tests/*.test.mjs and python3 -B -m unittest discover -s tests -p test_windows.py, lint, packaged Stage 11–14 and regression drivers. Log actual platforms, measurements and any failures.
 - [x] Write the walkthrough, privacy changes, validation and pilot. Commit only the Stage 14 files.
-- [ ] Hosted Windows matrix, physical toolbar checks and participant pilot remain separately recorded when run.
+- [x] Run all eight hosted Windows configurations and [record each attempt](../../stage-14-validation.md#windows-verification).
+- [ ] Complete physical Windows 11 toolbar and screen-reader checks.
+- [ ] Conduct the [participant pilot](../../stage-14-pilot.md).

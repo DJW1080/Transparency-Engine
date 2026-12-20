@@ -73,9 +73,40 @@ The 274 Node tests and 11 local Windows runner tests passed. Firefox lint report
 - A review reproduced stale coverage when a different payload replaced a save without changing its claimed signature or checkpoint. The view now checks transient fingerprints of the detached contents as well as identifiers and expiry. Opening evidence still verifies the receipt. Navigation removes competing actions before an asynchronous set check.
 - A new Firefox test reproduced an old confirmation during a same-host navigation before the new document was announced. Guided edits reject that state. Replacing an active comparison with a manual block now requires the current comparison token and a warning. Eviction of an unrelated older request leaves a still-current selected image usable.
 - One combined Linux regression process stopped after the three main browser checks, during the Edge restoration exercise. Separate runs completed both restoration checks, the independent receiver and the Edge recovery exercise.
-- On the reviewed ZIPs, Chrome completed 100 cycles and then timed out waiting for a worker stop after a tab block. Two driver tests reproduced a missed stop followed by immediate restart and an unrelated version incorrectly satisfying the wait. The driver now requires the requested version’s stopped event, even if the next poll sees a running worker. The timeout stays at ten seconds. The first log did not capture worker events, so the exact cause of that timeout remains unknown. Keep it open for the Windows run.
+- On the reviewed ZIPs, Chrome completed 100 cycles and then timed out waiting for a worker stop after a tab block. Two driver tests reproduced a missed stop followed by immediate restart and an unrelated version incorrectly satisfying the wait. The driver now requires the requested version’s stopped event, even if the next poll sees a running worker. The timeout stays at ten seconds. The first log did not capture worker events, so the exact cause of that timeout remains unknown. The Windows jobs that reached worker shutdown completed that check.
 - The previous [Windows timing and driver failures](stage-13-validation.md#first-failures-and-retries) remain open. Diagnostics distinguish save state, timing scenario and observer phase with fixed labels. The existing inconclusive outcomes and timing guards remain in place.
 
-## Windows and manual checks
+## Windows verification
 
-The [Windows workflow](../.github/workflows/stage-14-windows.yml) is prepared for eight hosted configurations on the Stage 14 branch. Local runner tests validate version and result checks. They do not run Windows browsers. Hosted Windows results, physical Windows 11 toolbar and screen-reader checks, and the [consent-based pilot](stage-14-pilot.md) are pending.
+[Stage 14 Windows](https://github.com/DJW1080/Transparency-Engine/actions/runs/50658283686) · Windows Server 2025 · [Tested commit 89f5e6a](https://github.com/DJW1080/Transparency-Engine/commit/89f5e6ae5c5c1a646565bd0d7495d0e82e2f5b90) · 21 December 2026 in Melbourne
+
+**All eight configurations passed the Stage 14 investigation and guided undo on their first attempt.** Five finished the full suite on that attempt. Chrome 159 passed on its second attempt, current Edge on its third and pinned Edge on its fourth. Only failed jobs ran again, using the same commit and packages.
+
+| Browser and version | Track | Stage 14 | Stage 12 | Cycles | Full suite by attempt |
+| --- | --- | --- | --- | ---: | --- |
+| Firefox 162.0 | Current | Passed | Full | 100 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50658283686/job/156315114114) |
+| Firefox 153.0 | Document identity | Passed | Full | 1 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50658283686/job/156315114159) |
+| Firefox 140.0 | Minimum | Passed | Limited | 1 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50658283686/job/156315114104) |
+| Chrome for Testing 159.0.8154.112 | Current | Passed | Full | 100 | [Failed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50658283686/job/156315114187) → [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50658283686/job/156317532068) |
+| Chrome for Testing 145.0.7632.117 | Minimum | Passed | Full | 1 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50658283686/job/156315114303) |
+| Microsoft Edge 159.0.4402.55 | Current | Passed | Full | 100 | [Failed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50658283686/job/156315113951) → [Failed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50658283686/job/156317532379) → [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50658283686/job/156319340266) |
+| Microsoft Edge 159.0.4402.55 | Pinned 159 | Passed | Full | 100 | [Failed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50658283686/job/156315114316) → [Failed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50658283686/job/156317532249) → [Failed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50658283686/job/156319340592) → [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50658283686/job/156321353252) |
+| Microsoft Edge 145.0.3800.97 | Minimum | Passed | Full | 1 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50658283686/job/156315114155) |
+
+Every job checked all three ZIPs against the source, rebuilt its target twice and confirmed that the installed extension was 0.14.0. The logged hashes matched the [package hashes above](#package-verification). Counting each successful configuration once gives **404 protection cycles, 192 independent observer cases and 168 receiver checks**. The shop recorded 1 / 0 / 1 optional images and 1 / 1 / 1 stock checks before, during and after the block.
+
+Firefox 140 completed Stage 14. Its Stage 12 live comparison and all 13 fictional-address tests stayed inconclusive as expected because it lacks document identity. Firefox 153 and 162 completed the full comparisons. The earlier Firefox save timeout did not recur.
+
+### Failures and retries
+
+- **Chrome for Testing 159** completed 100 cycles, worker shutdown, restart and cached navigation on its first attempt. The independent observer then [rejected an incomplete three-pass result](https://github.com/DJW1080/Transparency-Engine/blob/89f5e6ae5c5c1a646565bd0d7495d0e82e2f5b90/tests/flow_probe.py#L211-L212). The driver returned, but the fixture reports only `null` for a page error. The log does not identify the operation that failed. The Windows retry passed. Five separate Linux runs on Chrome for Testing 159.0.8154.112 each passed 24 observer cases and 21 receiver checks.
+- **Both Edge 159 tracks** ran the same browser build. On each attempt, the extension withdrew both findings for the deliberately injected future start. The driver restored the clock, closed that Trace page and [opened a new one for the control](https://github.com/DJW1080/Transparency-Engine/blob/89f5e6ae5c5c1a646565bd0d7495d0e82e2f5b90/tests/stage12.mjs#L278-L283). The browser then reported a request start later than the callback's clock reading. The extension marked the comparison inconclusive and the clean control failed. Current Edge first stopped in quiet period 2 and pinned Edge in quiet period 1. Both stopped in quiet period 1 on the second attempt. A separate Linux run of the same Edge version passed the injected and clean checks.
+- **Edge recovery** succeeded on current Edge's third attempt. Pinned Edge again stopped in quiet period 1 on attempt three, then completed the suite on attempt four. Both successful runs withheld the injected findings and passed a fresh comparison. The pinned run also withheld the result after a deliberate timing gap in the digest test. Five loopback probes counted zero future or invalid starts, followed by five successful fresh passes. The separate Linux digest check gave the same result.
+
+The [workflow](../.github/workflows/stage-14-windows.yml) also reported that GitHub ran checkout and setup actions on Node.js 24 because they declared Node.js 20.
+
+**Release assessment** · Keep 0.14.0 as a test candidate under the [Stage 14 release criteria](superpowers/specs/2026-12-20-stage-14-destination-investigation-design.md). The retries show the checks can complete. The logs do not establish why Edge 159 reported future timestamps or why Chrome's observer fixture failed. Both issues remain open.
+
+## Outstanding checks
+
+The hosted tests open the shield in a tab. Physical Windows 11 toolbar, keyboard and screen-reader checks and the [consent-based pilot](stage-14-pilot.md) are pending.
