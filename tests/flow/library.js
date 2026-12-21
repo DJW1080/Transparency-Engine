@@ -1,5 +1,9 @@
 // Cross-origin test script executed by the page on localhost. The server supplies
 // two disposable markers in memory. They never come from the user.
+// Fetch errors can include the full URL. Expose only a fixed phase and case.
+const setup = { failure: "inline", pass: 0, example: "setup" };
+let diagnostic = setup;
+
 async function run() {
   const library = document.currentScript.src;
   const [a, b] = __MARKERS__;
@@ -7,6 +11,7 @@ async function run() {
   if (control.reads !== 1 || control.scriptFrame) throw new Error("Inline control failed");
 
   async function example(name, operation) {
+    diagnostic = { failure: "operation", pass: passes.length, example: name };
     sample = { reads: 0, scriptFrame: false };
     passes.at(-1)[name] = sample;
     const value = await operation();
@@ -20,7 +25,9 @@ async function run() {
     } else {
       destination.searchParams.set("v", value);
     }
+    diagnostic.failure = "fetch";
     const response = await fetch(destination, options);
+    diagnostic.failure = "status";
     if (response.status !== 204) throw new Error("Receiver failed");
   }
 
@@ -30,6 +37,7 @@ async function run() {
   }
 
   for (const marker of [a, b, a]) {
+    diagnostic = setup;
     passes.push({});
     field.value = marker;
     await example("readOnly", () => { void field.value; });
@@ -47,5 +55,4 @@ async function run() {
 }
 
 const result = document.querySelector("#result");
-run().then(passes => { result.textContent = JSON.stringify(passes); })
-  .catch(() => { result.textContent = "null"; });
+run().catch(() => diagnostic).then(data => { result.textContent = JSON.stringify(data); });

@@ -97,6 +97,32 @@ class BrowserVersionTests(unittest.TestCase):
                 verify_stage14("chrome", "current", log)
 
     @patch("builtins.print")
+    def test_diagnostics_are_exact_public_categories(self, output):
+        labels = ("Stage 12 future lead controls period 2 1ms",
+                  "Stage 12 future lead injected over20ms",
+                  "Stage 12 future lead shop period 3 2-5ms",
+                  "Stage 12 future lead empty period 1 6-20ms",
+                  "Observer fixture inline pass 0 setup",
+                  "Observer fixture fetch pass 2 query",
+                  "Observer fixture status pass 3 otherEncoding",
+                  "Observer fixture operation pass 1 digest",
+                  "Observer fixture incomplete pass 0 setup",
+                  "Observer fixture report pass 0 setup",
+                  "Observer fixture invalid pass 0 setup")
+        for line in labels:
+            report(line)
+            output.assert_called_once_with(line, flush=True)
+            output.reset_mock()
+            for private in (" 1797201234567", " me@example.test", " https://example.test", "\nError: private"):
+                report(line + private)
+                output.assert_not_called()
+        for line in ("Stage 12 future lead shop period 3 12345678ms",
+                     "Observer fixture error pass 1 post", "Observer fixture fetch pass 4 post",
+                     "Observer fixture status pass 1 secret", "Observer fixture invalid pass 1 query"):
+            report(line)
+        output.assert_not_called()
+
+    @patch("builtins.print")
     def test_public_report_only_forwards_known_milestones(self, output):
         for line in ("Observer failure page timeout private", "History save private",
                      "Verified Stage 14 chrome destination investigation and guided undo private",

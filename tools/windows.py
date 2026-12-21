@@ -123,6 +123,10 @@ def report(line):
             re.fullmatch(r"Verified Stage 14 (?:chrome|edge|firefox) destination investigation and guided undo", line) or
             re.fullmatch(r"History save (?:stored|busy|empty|error|ready|unknown)", line) or
             re.fullmatch(r"Observer failure (?:launch|worker|ready|page|report|process) (?:timeout|driver|parse|exit)", line) or
+            re.fullmatch(r"Observer fixture (?:(?:inline|incomplete|report|invalid) pass 0 setup|"
+                         r"(?:fetch|status|operation) pass [123] (?:readOnly|unrelated|query|digest|post|noRead|independent|otherEncoding))", line) or
+            re.fullmatch(r"Stage 12 future lead (?:(?:shop|empty|declined|controls) period [123]|injected) "
+                         r"(?:1ms|2-5ms|6-20ms|over20ms)", line) or
             re.fullmatch(r"Stage 12 control (?:shop|empty|declined|controls) period [123]", line) or
             re.fullmatch(r"Verified Stage 13 (?:chrome|edge|firefox) saved destination search", line) or
             re.fullmatch(r"Verified Stage 12 (?:chrome|edge|firefox) (?:limited|full) comparison", line) or
@@ -212,8 +216,8 @@ def main():
     args = parser.parse_args()
     if not (sys.platform == "win32" and os.getenv("GITHUB_ACTIONS") == "true" and
             os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and
-            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-14"):
-        parser.error("Only run on the disposable GitHub-hosted Stage 14 Windows jobs")
+            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-15"):
+        parser.error("Only run on the disposable GitHub-hosted Stage 15 Windows jobs")
     os.chdir(ROOT)
     print(platform.platform(), platform.version(), args.browser, args.track)
     os.environ["PYTHON"] = sys.executable

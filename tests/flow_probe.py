@@ -208,12 +208,32 @@ def check_lab(passes, report):
                 assert (trial["match"], trial["encoding"]) == categories[observed], case
 
 
+def fixture_failure(passes, report):
+    """Classify incomplete runs without copying arbitrary page data into CI."""
+    if isinstance(passes, dict):
+        if passes == {"failure": "inline", "pass": 0, "example": "setup"} and type(passes["pass"]) is int:
+            return "inline pass 0 setup"
+        if passes.keys() == {"failure", "pass", "example"}:
+            reason, trial, case = passes["failure"], passes["pass"], passes["example"]
+            if (reason in ("fetch", "status", "operation") and type(trial) is int and 1 <= trial <= 3
+                    and isinstance(case, str) and case in CASES):
+                return f"{reason} pass {trial} {case}"
+        return "invalid pass 0 setup"
+    if (not isinstance(passes, list) or len(passes) != 3 or
+            any(not isinstance(group, dict) or group.keys() != CASES.keys() for group in passes)):
+        return "incomplete pass 0 setup"
+    if not isinstance(report, dict) or not {"events", "bodies", "lab"} <= report.keys():
+        return "report pass 0 setup"
+    return None
+
+
 def verify(name, passes, report, received):
-    assert passes and len(passes) == 3, "The fixture did not finish all three passes"
-    assert isinstance(report, dict), "Observer state lost during the run"
+    failure = fixture_failure(passes, report)
+    if failure:
+        print("Observer fixture", failure, flush=True)
+        raise AssertionError("The fixture or observer did not finish")
     assert set(received) == set(report["events"]) == CASES.keys() - {"readOnly"}
     for group in passes:
-        assert group.keys() == CASES.keys()
         for case, sample in group.items():
             read = case != "noRead"
             assert sample == {"reads": int(read), "scriptFrame": read}, case

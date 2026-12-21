@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import { installActionProbe } from "./stage12-probe.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const [name, temporary, site, fixture] = process.argv.slice(2);
@@ -15,6 +16,22 @@ const ctx = await chromium.launchPersistentContext(join(temporary, "profile"), {
   args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension,
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1", "--no-proxy-server"]
 });
+
+let timing;
+async function startProbe(trace) {
+  if (!edge) return;
+  // openPanel can see the new URL before the deferred extension scripts run.
+  await trace.waitForLoadState("domcontentloaded");
+  timing = await trace.evaluateHandle(installActionProbe);
+}
+
+async function stopProbe() {
+  if (!timing) return;
+  const probe = timing;
+  timing = null;
+  try { await probe.evaluate(p => p.restore()); }
+  finally { await probe.dispose(); }
+}
 
 try {
   ctx.setDefaultTimeout(10000);
@@ -60,6 +77,7 @@ try {
     };
     return sent;
   });
+  await startProbe(trace);
   await trace.click("#actionCheck");
   const active = async () => worker.evaluate(async id => (await chrome.tabs.get(id)).active, tabId);
   async function inspectPattern(host, method, type, counts, verdict) {
@@ -101,6 +119,7 @@ try {
       assert.equal(await trace.innerText("#beginPeriod"), i === 2 ? "Start action period" : "Start quiet check " + (i+1));
       assert.match(await trace.innerText("#actionInstruction"), /10 seconds/);
       console.log("Stage 12 control", scenario, "period", i + 1);
+      if (edge) await timing.evaluate(p => p.begin());
       const started = Date.now();
       await trace.click("#beginPeriod");
       await trace.waitForFunction(() => document.title.includes("Stay on page"), null, {polling:100});
@@ -123,6 +142,8 @@ try {
         null, {polling:100, timeout:14000});
       // Only emit known reasons, never copy page or assertion text into CI.
       const status = await trace.innerText("#actionStatus");
+      const lead = edge ? await timing.evaluate(p => p.finish()) : null;
+      if (lead) console.log("Stage 12 future lead", scenario, "period", i + 1, lead);
       for (const [reason, message] of [
         ["future", "A request appeared to start after it was received."],
         ["invalid", "The browser did not supply a usable request start time."],
@@ -134,6 +155,7 @@ try {
         if (status.includes(message)) console.log("Testing Stage 12 real timing warning", reason);
       }
       assert.doesNotMatch(status, /Inconclusive/);
+      assert.equal(lead, null);
       assert(Date.now() - started >= 10000);
       assert(await active());
       await trace.bringToFront();
@@ -187,6 +209,7 @@ try {
   if (edge) {
     // Freeze receipt time after the last boundary. Fetch only the shop HTML
     // so its new start is in the future without repeating the shop action.
+    await timing.evaluate(p => p.begin());
     const restore = await trace.evaluateHandle(() => {
       const now = Date.now, received = now();
       Date.now = () => received;
@@ -200,6 +223,9 @@ try {
       await restore.evaluate(reset => reset());
       await restore.dispose();
     }
+    const lead = await timing.evaluate(p => p.finish());
+    assert(lead, "Missing injected future-start diagnostic");
+    console.log("Stage 12 future lead injected", lead);
     assert.doesNotMatch(await trace.innerText("#actionResults"), /Only in action period/);
     assert.deepEqual(await trace.locator("#actionResults article strong").allInnerTexts(), ["Inconclusive", "Inconclusive"]);
     console.log("Verified Stage 12 injected future start withdrew both findings.");
@@ -275,10 +301,12 @@ try {
   await trace.locator("#live").waitFor({state:"hidden"});
   assert.equal((await trace.textContent("#actionResults")).trim(), "");
 
+  await stopProbe();
   await trace.close();
   await page.goto(fixture);
   await popup.reload();
   trace = await openPanel("#trace","trace.html");
+  await startProbe(trace);
   await trace.click("#actionCheck");
   await threePeriods("controls");
   await trace.click("#actionYes");
@@ -309,5 +337,6 @@ try {
   assert.equal(await trace.locator("#actionBox article, #actionRows button, #details button").count(), 0);
   assert.deepEqual(errors, []);
 } finally {
-  await ctx.close();
+  try { await stopProbe(); }
+  finally { await ctx.close(); }
 }

@@ -5,6 +5,7 @@ import "../extension/identify.js";
 import "../extension/evidence.js";
 import "../extension/action-check.js";
 import "../extension/trace-log.js";
+import { installActionProbe } from "./stage12-probe.mjs";
 
 const request = (id, fields = {}) => ({
   id, kind:"request", host:"shop.test", method:"GET", type:"image", outcome:"completed", ...fields
@@ -142,6 +143,66 @@ function period(check, start, during = () => {}) {
   during();
   assert(check.end(start + 10000, start + 9900));
 }
+
+test("an unloaded Trace page cannot silently accept a test probe", t => {
+  const original = ActionCheck;
+  t.after(() => { globalThis.ActionCheck = original; });
+  delete globalThis.ActionCheck;
+  assert.throws(installActionProbe, /not loaded/);
+  assert.equal(globalThis.ActionCheck, undefined);
+});
+
+test("future start never enters a clean period and the test probe preserves withdrawal", t => {
+  const original = ActionCheck;
+  const probe = installActionProbe();
+  t.after(() => probe.restore());
+  const rows = [request(1)];
+  function freshComparison() {
+    const check = ActionCheck.create(10000);
+    probe.begin();
+    period(check, 1000);
+    period(check, 12000);
+    period(check, 23000, () => check.observe(1, 23100.9, 23100));
+    assert.equal(check.periodOf(1), 2);
+    assert.equal(check.result(rows).groups[0].kind, "actionOnly");
+    assert.equal(probe.finish(), null);
+    return check;
+  }
+  const first = freshComparison();
+  probe.begin();
+  first.observe(2, 33101, 33100);
+  assert.equal(probe.finish(), "1ms");
+  assert.equal(first.periodOf(2), undefined);
+  assert.equal(first.result(rows).gap, "future");
+  assert.equal(first.result(rows).groups[0].kind, "inconclusive");
+  freshComparison();
+  probe.restore();
+  assert.equal(ActionCheck, original);
+});
+
+test("the test probe reports only the first positive whole-millisecond lead per period", t => {
+  const probe = installActionProbe();
+  t.after(() => probe.restore());
+  for (const [lead, bucket] of [[1,"1ms"],[2,"2-5ms"],[5,"2-5ms"],[6,"6-20ms"],
+    [20,"6-20ms"],[21,"over20ms"],[500,"over20ms"]]) {
+    const check = ActionCheck.create(10000);
+    probe.begin();
+    period(check, 1000, () => {
+      check.observe(1, 1199, 1200);
+      check.observe(2, 1200.95 + lead, 1200);
+      check.observe(3, lead === 1 ? 1800 : 1201, 1200);
+    });
+    assert.equal(check.periodOf(1), 0);
+    assert.equal(check.periodOf(2), undefined);
+    assert.equal(check.gap, "future");
+    assert.equal(probe.finish(), bucket);
+  }
+  const invalid = ActionCheck.create(10000);
+  probe.begin();
+  period(invalid, 1000, () => invalid.observe(1, Infinity, 1200));
+  assert.equal(invalid.gap, "invalid");
+  assert.equal(probe.finish(), null);
+});
 
 test("one duration, three separate starts and no overlapping periods", () => {
   for (const duration of [0, 5000, "10000", NaN]) {
