@@ -77,9 +77,62 @@ window.stage13 = (() => {
 
   async function zero() {
     await search("4 of 5");
-    check(status().includes("No matching rows in the receipts checked.") && !matches().length,
+    check(status().includes("No matching rows in the receipts checked.") && !matches().length && !$("#reviewEvidence"),
       "Unsaved source contributed a match");
     $("#closeDestination").click();
+  }
+
+  async function review() {
+    const button = $("#reviewEvidence");
+    check(button?.textContent === "Review request evidence" && button.getAttribute("aria-expanded") === "false",
+      "Missing opt-in request evidence");
+    button.click();
+    await until(() => $(".evidenceGroup") && button.getAttribute("aria-expanded") === "true", "Missing breakdown");
+    return button;
+  }
+
+  async function chooseCount(group, key, expected) {
+    const button = group.querySelector('[data-bucket="' + key + '"]');
+    check(button?.querySelector("strong")?.textContent === String(expected), "Wrong count for " + key);
+    button.click();
+    await until(() => button.getAttribute("aria-expanded") === "true" && $(".evidenceRef"), "Missing references");
+    check(document.activeElement === button || $("#evidenceLinks").contains(document.activeElement), "Lost count focus");
+    return all(".evidenceRef");
+  }
+
+  async function original(button, id, row, facts = []) {
+    check(button.textContent === "Receipt " + id + " · Row " + row, "Incorrect receipt or row reference");
+    button.click();
+    await until(() => document.activeElement === $("#destinationDetail tr[data-row='" + row + "']"),
+      "Wrong row focus for receipt " + id);
+    check(text("#destinationDetail h3").endsWith("Receipt " + id), "Wrong original receipt");
+    check(all("#destinationDetail tbody tr").length === 1, "Unrelated rows appeared in a filtered detail");
+    check(!$("#destinationDetail a[href]"), "Filtered row can be copied into a URL");
+    for (const fact of facts) check(document.activeElement.innerText.includes(fact), "Row omitted " + fact);
+    $("#destinationDetail button").click();
+    await until(() => document.activeElement === button, "Lost row link focus");
+  }
+
+  async function reviewExample() {
+    const open = await review();
+    const groups = all(".evidenceGroup");
+    check(groups.length === 2 && groups[0].innerText.includes("other.test") && groups[1].innerText.includes("shop.test"),
+      "Check each page separately");
+    check(text("#evidenceReview").includes("3 completed") && text("#evidenceReview").includes("1 failed") &&
+      !text("#evidenceReview").includes("HTTP 200") && !text("#evidenceReview").includes("sub.media.test"),
+      "Misleading outcome summary");
+    const [failed] = await chooseCount(groups[0], "failed", 1);
+    await original(failed, 7, 5);
+    const completed = await chooseCount(groups[1], "completed", 3);
+    check(completed.map(b => b.textContent).join() ===
+      "Receipt 12 · Row 3,Receipt 9 · Row 2,Receipt 9 · Row 4", "Incorrect completed references");
+    await original(completed[2], 9, 4);
+    check(!$("#evidenceReview [data-bucket=response]") && !$("#evidenceReview [data-bucket=prepared]"),
+      "Inferred stages from HTTP status");
+    await chooseCount(groups[1], "noStage", 3);
+    open.click();
+    await until(() => !$(".evidenceGroup") && document.activeElement === open, "Review did not close");
+    offline();
   }
 
   async function discovery() {
@@ -96,6 +149,7 @@ window.stage13 = (() => {
     $(".recurringHost").click();
     await until(() => matches().length === 3, "Missing saved host details");
     check(text("#destinationResults").includes("No reviewed provider"), "Missing unknown provider");
+    await reviewExample();
     await detail(0, 7, [5]);
     check(text("#destinationDetail").includes("Find on this page"), "Missing live guidance");
     $("#destinationDetail button").click();
@@ -155,6 +209,7 @@ window.stage13 = (() => {
     check(all(".destinationCounts > div").map(e => e.textContent).join() ===
       "3 matching receipts,2 page hostnames,4 matching rows", "Wrong totals");
     check(all(".destinationGroup h3").map(e => e.textContent).join() === "other.test,shop.test", "Wrong grouping");
+    await reviewExample();
     const expected = [[7,[5]], [12,[3]], [9,[2,4]]];
     check(matches().length === expected.length, "Unexpected match buttons");
     for (const [i, [id, rows]] of expected.entries()) {
@@ -295,6 +350,102 @@ window.stage13 = (() => {
     offline();
   }
 
+  // Run in an empty disposable store. A POST can fail even after a response
+  // starts. A redirect can come from cache. Neither implies delivery.
+  async function mixed(browser) {
+    const history = window.SnapshotHistory;
+    const host = "objects.test";
+    const base = {time:new Date(Date.now()-5000).toISOString(), host, kind:"request",
+      method:"GET", type:"image", outcome:"redirected", fromCache:true, status:307};
+    const save = async (site, events) => history.save(await Receipts.create({
+      site, browser, mode:"standard", version:"0.15.0", policyVersion:"standard-1", identificationVersion:1,
+      fullHostAccess:true, partial:false, instrumented:true, dropped:0, events
+    }),1);
+    const first = await save("first.test", [base, {kind:"request", time:base.time, host,
+      method:"POST", type:"xmlhttprequest", outcome:"failed", sendStage:true, responseStage:true}]);
+    const long = ("very-long-name".repeat(4) + ".").repeat(4) + "test";
+    const second = await save(long, [{...base, outcome:"completed", fromCache:false, status:404},
+      {...base, outcome:"completed", fromCache:false, status:200},
+      {...base, outcome:"unconfirmed", responseStage:true, status:200}]);
+    const other = await save("unrelated.test", [{...base, host:"unrelated.test"}]);
+    async function inspect() {
+      if (!$("#historyPanel").hidden) $("#showHistory").click();
+      $("#showHistory").click();
+      await until(() => all(".openHistory").length === 3 && !$("#showHistory").disabled, "Missing mixed history");
+      $("#findRecurring").click();
+      await until(() => $(".recurringHost"), "Missing mixed destination");
+      $(".recurringHost").click();
+      await until(() => $("#reviewEvidence"), "Missing review for mixed receipt");
+      await review();
+      const groups = all(".evidenceGroup");
+      check(groups.length === 3 && groups[2].textContent.includes(long), "Long hostname or group missing");
+      return groups;
+    }
+    let groups = await inspect();
+    const [cached] = await chooseCount(groups[2], "cache", 1);
+    await original(cached, second, 3, ["Unconfirmed", "Response started", "Cache reported"]);
+    const completed = await chooseCount(groups[2], "completed", 2);
+    await original(completed[0], second, 1, ["HTTP 404"]);
+    await original(completed[1], second, 2, ["HTTP 200"]);
+    for (const [i,key] of [[0,"redirected"],[0,"cache"],[0,"noStage"],[1,"failed"],[1,"prepared"],[1,"response"]]) {
+      const [ref] = await chooseCount(groups[i], key, 1);
+      await original(ref, first, i+1);
+    }
+    // Substitute a different bucket after real verification. Never reveal
+    // another row in place of the one selected.
+    const [ref] = await chooseCount(groups[0], "cache", 1);
+    window.SnapshotHistory = {...history, readMatch:async (...args) => {
+      const data = await history.readMatch(...args);
+      data.entries[0].fromCache = false;
+      return data;
+    }};
+    try {
+      ref.click();
+      await withdrawn();
+    } finally { window.SnapshotHistory = history; }
+
+    // Even a correct row must never appear under a different page hostname.
+    window.SnapshotHistory = {...history, findDestination:async (...args) => {
+      const result = await history.findDestination(...args);
+      result.groups[0].site = "wrong.test";
+      return result;
+    }};
+    try {
+      groups = await inspect();
+      const [wrongSite] = await chooseCount(groups[0], "redirected", 1);
+      wrongSite.click();
+      await withdrawn();
+    } finally { window.SnapshotHistory = history; }
+
+    groups = await inspect();
+    const [again] = await chooseCount(groups[1], "response", 1);
+    // A concurrent raw edit can keep the checkpoint and evade notification.
+    // Make it after the read, before the last whole-set check.
+    window.SnapshotHistory = {...history, readMatch:async (...args) => {
+      const data = await history.readMatch(...args);
+      await new Promise((resolve,reject) => {
+        const req = indexedDB.open("transparency-engine-history",1);
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result, tx = db.transaction("snapshots","readwrite");
+          const store = tx.objectStore("snapshots"), read = store.get(other);
+          read.onsuccess = () => {
+            read.result.receipt.snapshot.events[0].status = 302;
+            store.put(read.result);
+          };
+          tx.oncomplete = () => { db.close(); resolve(); };
+          tx.onabort = () => { db.close(); reject(tx.error); };
+        };
+      });
+      return data;
+    }};
+    try {
+      again.click();
+      await withdrawn();
+    } finally { window.SnapshotHistory = history; }
+    offline();
+  }
+
   // Exercise full-capacity disclosure, paging and invalidation with synthetic
   // records. Report aggregate times only. No timing assertion on shared CI.
   async function capacity(browser, spread) {
@@ -314,7 +465,7 @@ window.stage13 = (() => {
     else { $("#showHistory").click(); $("#showHistory").click(); }
     await until(() => all(".openHistory").length === 30 && !$("#showHistory").disabled, "History incomplete");
     const history = window.SnapshotHistory;
-    let start, end;
+    let start, end, reviewed;
     const timed = async options => {
       start = performance.now();
       const result = await history.recurring(options);
@@ -353,17 +504,31 @@ window.stage13 = (() => {
         check(text(".provider").includes("Stripe") && all(".provider a").length === 2 &&
           all(".provider a").every(link => link.rel.includes("noreferrer") && link.protocol === "https:"),
           "Unsourced provider");
+        const before = performance.now();
+        await review();
+        reviewed = Math.round(performance.now()-before);
+        check(all(".evidenceGroup").length === 20, "Group page limit");
+        $("#evidenceReview > .evidencePages button:last-child").click();
+        await until(() => all(".evidenceGroup").length === 10, "Missing final groups");
+        const group = $(".evidenceGroup");
+        const first = await chooseCount(group, "completed", 200);
+        check(first.length === 20, "Row page limit");
+        $("#evidenceLinks .evidencePages button:last-child").click();
+        await until(() => text(".evidenceRef").endsWith("Row 21"), "Wrong next row page");
+        const ref = $(".evidenceRef");
+        await original(ref, Number(ref.textContent.split(" ")[1]), 21);
+        check(group === $(".evidenceGroup") && $(".evidenceRef") === ref, "Back lost pagination");
       }
       const rows = await history.list();
       await history.remove([rows[0].id]);
       await withdrawn();
       await history.remove(rows.map(row => row.id));
       offline();
-      return [Math.round(end-start), Math.round(drawn-end)];
+      return [Math.round(end-start), Math.round(drawn-end), reviewed ?? null];
     } finally {
       window.SnapshotHistory = history;
     }
   }
 
-  return {capacity, seed, zero, openSource, lifecycle, remove, afterDelete, afterClear, saveLive};
+  return {capacity, mixed, seed, zero, openSource, lifecycle, remove, afterDelete, afterClear, saveLive};
 })();

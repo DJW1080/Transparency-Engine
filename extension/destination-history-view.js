@@ -142,7 +142,172 @@
       return checked;
     }
 
-    function render(result, source, select) {
+    const observationNames = {
+      prepared:"Prepared to send", response:"Response started",
+      cache:"Cache reported", noStage:"No send or response signal"
+    };
+    const limits = {
+      completed:"A completed request can have an HTTP error. Check each status in its original row.",
+      redirected:"Each redirect step counts separately. Its next destination may differ.",
+      cached:"A cached response may involve no new transfer.",
+      cancelled:"Cancellation cannot tell us whether any data reached a destination.",
+      failed:"A failed request may already have reached a server.",
+      unconfirmed:"The browser did not record a final outcome.",
+      prepared:"Preparation alone cannot establish transmission.",
+      response:"A response can come from an intermediary or a local source.",
+      cache:"A cached redirect also counts as a redirect. There may have been no new transfer.",
+      noStage:"Neither preparation nor a response start was recorded. Older receipts may lack these fields."
+    };
+
+    // Keep one disclosure and one selected count per search. A count opens
+    // references to signed positions, never a new copy of the request data.
+    function review(result, select, current) {
+      const toggle = make("button", "Review request evidence");
+      toggle.id = "reviewEvidence";
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.setAttribute("aria-controls", "evidenceReview");
+      const panel = make("div");
+      panel.id = "evidenceReview";
+      panel.hidden = true;
+      results.append(toggle, panel);
+      const initial = status.textContent;
+      const matches = new Map();
+      for (const site of result.sites) {
+        for (const match of site.matches) matches.set(match.id, match);
+      }
+      const totals = [];
+      for (const [key, label] of RequestInspector.outcomes) {
+        const count = result.groups.reduce((sum, group) => sum + group.outcomes[key].length, 0);
+        if (count) totals.push(count + " " + label.toLowerCase());
+      }
+      const overview = new Intl.ListFormat("en-AU").format(totals);
+      let selected, pending = false;
+      const size = 20;
+
+      function onClick(button, update) {
+        button.onclick = async () => {
+          if (pending || results.hidden || !results.contains(button)) return;
+          pending = true;
+          try {
+            if (await current() && !results.hidden && results.contains(button)) update();
+          } finally { pending = false; }
+        };
+      }
+
+      function pages(parent, offset, length, noun, go) {
+        if (length <= size) return;
+        const nav = make("div", undefined, "controls evidencePages");
+        nav.append(make("span", (offset+1) + "–" + Math.min(offset+size,length) + " of " + length + " " + noun));
+        for (const [label, next] of [["Previous", offset-size], ["Next", offset+size]]) {
+          const button = make("button", label + " " + noun);
+          button.disabled = next < 0 || next >= length;
+          onClick(button, () => go(next));
+          nav.append(button);
+        }
+        parent.append(nav);
+      }
+
+      function clearCount() {
+        if (!selected) return;
+        selected.button.setAttribute("aria-expanded", "false");
+        selected.button.removeAttribute("aria-controls");
+        selected.links.remove();
+        selected = null;
+      }
+
+      function showLinks(card, button, group, section, key, label, offset) {
+        const refs = group[section][key];
+        const links = make("div");
+        links.id = "evidenceLinks";
+        const heading = make("h5", label + " · " + plural(refs.length, "row"));
+        heading.tabIndex = -1;
+        links.append(heading, make("p", limits[key]));
+        const choices = make("div", undefined, "controls");
+        for (const {id, row} of refs.slice(offset, offset+size)) {
+          const link = make("button", "Receipt " + id + " · Row " + row, "evidenceRef");
+          link.onclick = () => {
+            if (pending || !results.contains(link)) return;
+            select(group.site, matches.get(id), link, {row, method:group.method, type:group.type, section, key});
+          };
+          choices.append(link);
+        }
+        links.append(choices);
+        pages(links, offset, refs.length, "rows", next => {
+          clearCount();
+          showLinks(card, button, group, section, key, label, next);
+        });
+        selected = {button, links};
+        button.setAttribute("aria-expanded", "true");
+        button.setAttribute("aria-controls", links.id);
+        card.append(links);
+        const range = refs.length <= size ? plural(refs.length, "row") :
+          "Rows " + (offset+1) + "–" + Math.min(offset+size, refs.length) + " of " + refs.length;
+        status.textContent = initial + " " + label + " · " + range + ".";
+        heading.focus();
+      }
+
+      function groupCard(group, summary) {
+        const card = make("div", undefined, "evidenceGroup");
+        const title = make("div", undefined, "line");
+        const request = group.method + " " + group.type.replaceAll("_", " ");
+        title.append(make("h4", group.site), make("span", request));
+        card.append(title);
+        for (const section of ["outcomes", "observations"]) {
+          const line = make("div", undefined, "controls evidenceCounts");
+          line.append(make("span", section === "outcomes" ? "Browser outcomes" : "Other observations"));
+          for (const [key, refs] of Object.entries(group[section])) {
+            if (!refs.length) continue;
+            const label = RequestInspector.outcomes.get(key) ?? observationNames[key];
+            const button = make("button");
+            button.dataset.bucket = key;
+            button.append(label, make("strong", String(refs.length)));
+            button.setAttribute("aria-label", label + " · " + plural(refs.length, "row") +
+              " · " + request + " on " + group.site);
+            button.setAttribute("aria-expanded", "false");
+            onClick(button, () => {
+              const collapse = selected?.button === button;
+              clearCount();
+              if (collapse) {
+                status.textContent = summary;
+                button.focus();
+              } else showLinks(card, button, group, section, key, label, 0);
+            });
+            line.append(button);
+          }
+          card.append(line);
+        }
+        return card;
+      }
+
+      function showGroups(offset) {
+        clearCount();
+        const length = result.groups.length;
+        const summary = initial + " Showing " + (length <= size ? "" :
+          (offset+1) + "–" + Math.min(offset+size,length) + " of ") + plural(length, "request group") + ".";
+        const heading = make("h3", "Request evidence");
+        heading.tabIndex = -1;
+        panel.replaceChildren(heading, make("p", result.host + " · " + overview, "evidenceTotal"),
+          make("p", "Choose a count to check its original rows. Only browser outcomes add up to the total. " +
+            "Other observations can overlap. A missing signal leaves that stage unknown. These rows cannot confirm delivery.", "interpretation"));
+        for (const group of result.groups.slice(offset, offset+size)) panel.append(groupCard(group, summary));
+        pages(panel, offset, length, "groups", showGroups);
+        status.textContent = summary;
+        heading.focus();
+      }
+
+      onClick(toggle, () => {
+        panel.hidden = !panel.hidden;
+        toggle.setAttribute("aria-expanded", String(!panel.hidden));
+        toggle.textContent = panel.hidden ? "Review request evidence" : "Hide request evidence";
+        if (!panel.hidden) return showGroups(0);
+        clearCount();
+        panel.replaceChildren();
+        status.textContent = initial;
+        toggle.focus();
+      });
+    }
+
+    function render(result, source, select, current) {
       const {sites, matchCount, rowCount} = result;
       if (!coverage(result)) return;
       if (!matchCount) status.textContent += " No matching rows in the receipts checked.";
@@ -155,6 +320,7 @@
       }
       results.append(counts, make("p", "Several saves can include the same request. Rows count attempts and redirect steps. They cannot tell us how many visits you made, who received data or whether sites linked your activity.", "interpretation"));
       if (!matchCount) return;
+      review(result, select, current);
       results.append(provider(result.host), guide(result.host));
       for (const {site, matches} of sites) {
         const group = make("div", undefined, "destinationGroup");
@@ -226,7 +392,15 @@
         expiry = setTimeout(schedule, Math.min(86400000, result.expires - Date.now()));
       }
 
-      function showDetail(site, match, button, {entries, allRequests}) {
+      function showDetail(site, match, button, {site:verifiedSite, entries, allRequests}, selection) {
+        if (site !== verifiedSite) return invalidate(changed);
+        if (selection) {
+          const {row, method, type, section, key} = selection;
+          const entry = entries.find(e => e.row === row);
+          if (!entry || entry.host !== host || entry.method !== method || entry.type !== type ||
+              !DestinationHistory.inBucket(entry, section, key)) return invalidate(changed);
+          entries = [entry];
+        }
         const back = make("button", "Back to results");
         back.onclick = async () => {
           back.disabled = true;
@@ -253,6 +427,7 @@
         const links = make("div", undefined, "destinationRows");
         for (const row of table.querySelectorAll("tr[data-row]")) {
           row.tabIndex = -1;
+          if (selection) continue; // The only row already receives focus. Keep it out of URLs.
           row.id = "destinationRow-" + row.dataset.row;
           const link = make("a", "Row " + row.dataset.row);
           link.href = "#" + row.id;
@@ -262,14 +437,16 @@
           };
           links.append(link);
         }
-        detail.append(links, make("p", "Scroll the table sideways for all four columns.", "scrollHint"), table);
+        if (!selection) detail.append(links);
+        detail.append(make("p", "Scroll the table sideways for all four columns.", "scrollHint"), table);
         status.textContent = plural(entries.length, "matching row") + " in receipt " + match.id + ".";
-        heading.focus();
+        if (selection) table.querySelector("tr[data-row]").focus();
+        else heading.focus();
       }
 
       let summary;
-      async function select(site, match, button) {
-        if (!inTime() || results.hidden) return;
+      async function select(site, match, button, selection) {
+        if (!inTime() || results.hidden || !results.contains(button)) return;
         summary = status.textContent;
         results.hidden = true;
         detail.hidden = false;
@@ -277,7 +454,7 @@
         status.textContent = "Checking receipt " + match.id + "… Close to cancel.";
         try {
           const data = await SnapshotHistory.readMatch(match.id, match.checkpoint, host, match.rows, {result, signal});
-          if (await current()) showDetail(site, match, button, data);
+          if (await current()) showDetail(site, match, button, data, selection);
         } catch { invalidate("Could not verify this saved receipt. Check saved receipts again."); }
       }
 
@@ -319,7 +496,7 @@
           back.id = "backRecurring";
           back.onclick = () => returnToPage(offset, found.host);
           results.append(back);
-          render(found, null, select);
+          render(found, null, select, current);
           title.focus();
         } catch (error) {
           invalidate(error instanceof SnapshotHistory.HistoryError ? changed : storage);
@@ -347,7 +524,7 @@
         document.addEventListener("visibilitychange", () => { if (!document.hidden) current(); }, {signal});
         if (!await current()) return;
         if (discover) showPage(0);
-        else render(result, source, select);
+        else render(result, source, select, current);
         window.addEventListener("pageshow", current, {signal});
         schedule();
       } catch (error) {

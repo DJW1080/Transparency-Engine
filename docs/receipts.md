@@ -1,5 +1,13 @@
 # Checking a saved receipt
 
+## Review request evidence in 0.15.0
+
+From either saved search below, choose one exact hostname and **Review request evidence**. Find the page hostname, HTTP method and resource type. Select a count and then a **Receipt · Row** button. The Inspector checks the saved set again, verifies the selected receipt and focuses that original row. **Back to results** restores your selection. If a save changed or expired, run the search again.
+
+Each row has one browser outcome. **Other observations** can overlap. For example, a cached redirect counts once under **Redirected** and also appears under **Cache reported**. Missing send and response signals leave those stages unknown. The [worked example](stage-15.md#follow-a-failure-to-its-source) explains the limits.
+
+The breakdown is temporary and unsigned. The original signed request keeps its event position, including gaps for page signals. The local save number and expiry are outside the signature. Neither the breakdown nor your selection appears in exports or printouts.
+
 ## Find recurring destinations in 0.14.0
 
 In the installed inspector choose **Local history → Find recurring destinations**. This checks all unexpired saves in this profile, including rows outside your current filters. Two distinct recorded page hostnames must contain the same exact request hostname. Sort order uses page hostname count and then the destination name, with 20 results per page. The overview is temporary and unsigned. Select a destination and open a receipt to inspect the original signed rows. [Walkthrough and limits](stage-14.md#read-the-counts).

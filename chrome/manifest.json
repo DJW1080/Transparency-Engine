@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Transparency Engine",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "minimum_chrome_version": "145",
   "description": "Inspect requests, trace page access, check email aliases and export signed receipts locally in Chrome.",
   "incognito": "not_allowed",

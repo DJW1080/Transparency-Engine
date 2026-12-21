@@ -2,6 +2,18 @@
 
 Open the shield to see a page's network activity and canvas signals, change protection and save a signed receipt. The Firefox, Chrome and Microsoft Edge desktop pilots run locally without an account. Each browser profile has its own settings and signing key.
 
+## Stage 15 · Check what happened to a request
+
+**0.15.0 unsigned desktop candidates** · [Firefox](output/transparency-engine-0.15.0-firefox.zip) · [Chrome](output/transparency-engine-0.15.0-chrome.zip) · [Edge](output/transparency-engine-0.15.0-edge.zip)
+
+In **Inspect → Local history → Find recurring destinations**, choose a hostname and select **Review request evidence**. You can also start from **Find in saved receipts** on a destination you recognise.
+
+In this example, the browser recorded three completions on one page and a failure on another. Choose **Failed 1 → Receipt 7 · Row 5** to see the original observation. A request can fail after data leaves the browser. Completion alone cannot establish who received it.
+
+[Install and try it](docs/stage-15.md) · [Checks and hashes](docs/stage-15-validation.md) · [Pilot guide](docs/stage-15-pilot.md) · [Privacy](docs/privacy.md)
+
+![Request evidence for media.test with one failure on other.test and three completions on shop.test](docs/screenshots/stage-15-evidence.png)
+
 ## Stage 14 · Investigate a recurring destination
 
 **0.14.0 unsigned desktop builds** · [Firefox](output/transparency-engine-0.14.0-firefox.zip) · [Chrome](output/transparency-engine-0.14.0-chrome.zip) · [Edge](output/transparency-engine-0.14.0-edge.zip)

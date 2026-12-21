@@ -11,12 +11,14 @@ const [name, temporary, site, version] = process.argv.slice(2);
 assert(["chrome", "edge"].includes(name) && /^http:\/\/localhost:\d+\/$/.test(site));
 const edge = name === "edge";
 const extension = join(temporary, "extension");
-const ctx = await chromium.launchPersistentContext(join(temporary, "profile"), {
+const launch = profile => chromium.launchPersistentContext(join(temporary, profile), {
   channel: edge ? "msedge" : "chromium",
   executablePath: edge ? process.env.MSEDGE : process.env.CHROMIUM, headless: true,
   args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension,
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1", "--no-proxy-server"]
 });
+const ctx = await launch("profile");
+const browserName = edge ? "Microsoft Edge" : "Chrome";
 
 async function checkFiles(inspector, expected) {
   // Even importing a byte-for-byte copy of a local save must not enable search.
@@ -30,6 +32,7 @@ async function checkFiles(inspector, expected) {
     assert.equal(await viewer.getByText("Find in saved receipts", {exact:true}).count(), 0);
     assert(await viewer.isHidden("#destinationHistory"));
     assert(await viewer.isHidden("#discover"));
+    assert.equal(await viewer.locator("#reviewEvidence").count(), 0);
     assert(!await viewer.evaluate(() => document.body.innerText.includes("other.test")));
     if (url.startsWith("file:")) assert(await viewer.isHidden("#showHistory"));
   }
@@ -48,6 +51,17 @@ async function checkHistory(live, expected) {
   await saved.evaluate(() => stage13.openSource());
   await stopWorker(ctx, saved, {quiet:true});
   await saved.locator("#groups .card[open] .destinationAction button").press("Enter");
+  await saved.locator("#reviewEvidence").press("Enter");
+  await saved.locator("[data-bucket='failed']").press("Space");
+  await saved.locator(".evidenceRef").press("Enter");
+  await saved.locator("#destinationDetail tr[data-row='5']:focus").waitFor();
+  await saved.emulateMedia({media:"print"});
+  assert(await saved.locator("#destinationDetail").isHidden());
+  await saved.emulateMedia({media:"screen"});
+  await saved.locator("#destinationDetail button").first().press("Enter");
+  await saved.locator(".evidenceRef:focus").waitFor();
+  await saved.locator("#reviewEvidence").press("Enter");
+  await saved.locator("#evidenceReview").waitFor({state:"hidden"});
   await saved.evaluate(() => stage13.lifecycle());
   await live.evaluate(() => stage13.remove(false));
   await saved.evaluate(() => stage13.afterDelete());
@@ -56,9 +70,47 @@ async function checkHistory(live, expected) {
   await live.evaluate(() => stage13.saveLive());
   await live.click("#closeDestination");
   for (const spread of [false,true]) {
-    console.log("Discovery scan and render ms", spread ? "spread" : "single",
+    console.log("Discovery scan, render and review ms", spread ? "spread" : "single",
       await live.evaluate(([browser,spread]) => stage13.capacity(browser,spread), [edge ? "Microsoft Edge" : "Chrome",spread]));
   }
+  await live.evaluate(browser => stage13.mixed(browser), browserName);
+}
+
+// A saved receipt persists across restarts. Opening the inspector must
+// never restore a cross-page analysis from the previous browser session.
+async function checkRestart(seed) {
+  const profile = await launch("relaunch");
+  try {
+    profile.setDefaultTimeout(10000);
+    const worker = profile.serviceWorkers()[0] ?? await profile.waitForEvent("serviceworker");
+    const p = await profile.newPage();
+    await p.goto(new URL("inspector.html#history", worker.url()).href);
+    if (seed) {
+      await p.evaluate(fixture);
+      await p.evaluate(browser => stage13.seed(browser), browserName);
+      await p.reload();
+    }
+    await p.locator(".openHistory").first().waitFor();
+    assert.equal(await p.evaluate(async () => (await SnapshotHistory.list()).length), 5);
+    assert(await p.isHidden("#destinationHistory"));
+    assert.equal(await p.locator("#reviewEvidence").count(), 0);
+    await p.locator("#findRecurring").press("Enter");
+    await p.locator(".recurringHost").filter({hasText:/^media\.test$/}).press("Enter");
+    await p.locator("#reviewEvidence").press("Enter");
+    await p.locator('[data-bucket="failed"]').press("Enter");
+    const link = p.locator(".evidenceRef");
+    await link.waitFor();
+    assert.equal(await link.textContent(), "Receipt 7 · Row 5");
+    await p.setViewportSize({width:320,height:820});
+    assert(await p.evaluate(() => document.documentElement.scrollWidth <= 320));
+    await p.emulateMedia({media:"print"});
+    assert(await link.isHidden());
+    await p.emulateMedia({media:"screen"});
+    await link.press("Enter");
+    await p.locator("#destinationDetail tr[data-row='5']:focus").waitFor();
+    await p.locator("#destinationDetail button").first().press("Enter");
+    await p.locator(".evidenceRef:focus").waitFor();
+  } finally { await profile.close(); }
 }
 
 try {
@@ -105,3 +157,5 @@ try {
 } finally {
   await ctx.close();
 }
+await checkRestart(true);
+await checkRestart(false);

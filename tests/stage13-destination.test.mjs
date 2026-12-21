@@ -51,6 +51,14 @@ test("five saves, two page hosts count only verified receipts and original match
   assert.deepEqual([r.sites.length, r.matchCount, r.rowCount], [2, 3, 4]);
   assert.deepEqual(r.sites.flatMap(s => s.matches.map(m => [m.id, m.rows])),
     [[7, [5]], [12, [3]], [9, [2, 4]]]);
+  assert.equal(r.groups.length, 2);
+  const [otherGroup, shop] = r.groups;
+  assert.deepEqual(r.groups.map(g => g.site), ["other.test", "shop.test"]);
+  assert.deepEqual(shop.outcomes.completed, [{id:12,row:3},{id:9,row:2},{id:9,row:4}]);
+  assert.deepEqual(otherGroup.outcomes.failed, [{id:7,row:5}]);
+  assert.equal(shop.observations.noStage.length, 3);
+  assert.equal(shop.observations.response.length, 0);
+  assert.equal(r.groups.flatMap(g => Object.values(g.outcomes).flat()).length, r.rowCount);
   assert.equal(r.host, "media.test");
   assert.deepEqual(r.sites.map(s => s.site), ["other.test", "shop.test"]);
   const match = r.sites[1].matches[1], {receipt, expires} = fiveSaves[1];
@@ -60,6 +68,65 @@ test("five saves, two page hosts count only verified receipts and original match
   assert.doesNotMatch(JSON.stringify(r), /rejected|static\.test|sub\.media|publicKey|snapshot|signature/i);
 });
 
+test("groups separate exact method and type while leaving HTTP status and context in the receipt", async () => {
+  const hit = changes => request("media.test", changes);
+  const row = await save(3, [
+    hit({method:"POST",type:"xmlhttprequest",outcome:"failed",sendStage:true,responseStage:true}),
+    hit({type:"script"}),
+    hit({status:404, initiator:"private.test", initiatorSource:"originUrl"}),
+    hit({status:200, sendStage:false, responseStage:false}),
+    hit({method:"POST",outcome:"cancelled"})
+  ]);
+  const {groups} = await DestinationHistory.find("media.test", [row]);
+  assert.deepEqual(groups.map(g => [g.method,g.type]), [
+    ["GET","image"], ["GET","script"], ["POST","image"], ["POST","xmlhttprequest"]
+  ]);
+  assert.deepEqual(groups[0].outcomes.completed, [{id:3,row:3},{id:3,row:4}]);
+  assert.deepEqual(groups[0].observations.noStage, [{id:3,row:3},{id:3,row:4}]);
+  assert.deepEqual(groups[2].outcomes.cancelled, [{id:3,row:5}]);
+  assert.deepEqual(groups[3].outcomes.failed, [{id:3,row:1}]);
+  assert.deepEqual(groups[3].observations, {
+    prepared:[{id:3,row:1}], response:[{id:3,row:1}], cache:[], noStage:[]
+  });
+  assert.doesNotMatch(JSON.stringify(groups), /status|404|200|private|initiator|time|media\.test/i);
+});
+
+test("a cached redirect has one outcome and independent observations without double counting cache", async () => {
+  const hit = changes => request("media.test", changes);
+  const row = await save(4, [
+    hit({outcome:"cached", fromCache:true}),
+    hit({outcome:"redirected", fromCache:true, sendStage:true, responseStage:true}),
+    hit({outcome:"unconfirmed", sendStage:true}),
+    hit({outcome:"cached", responseStage:true}),
+    hit({outcome:"completed", sendStage:1, responseStage:"true"})
+  ]);
+  const {groups:[g]} = await DestinationHistory.find("media.test", [row]);
+  assert.deepEqual(g.outcomes, {
+    cached:[{id:4,row:1},{id:4,row:4}], redirected:[{id:4,row:2}], unconfirmed:[{id:4,row:3}],
+    completed:[{id:4,row:5}], failed:[], cancelled:[]
+  });
+  assert.deepEqual(g.observations, {
+    cache:[{id:4,row:1},{id:4,row:2},{id:4,row:4}], prepared:[{id:4,row:2},{id:4,row:3}],
+    response:[{id:4,row:2},{id:4,row:4}], noStage:[{id:4,row:1},{id:4,row:5}]
+  });
+});
+
+test("a re-read row must match the requested section and an actual supported bucket", () => {
+  const e = request("media.test", {outcome:"redirected",fromCache:true,responseStage:true});
+  const {inBucket} = DestinationHistory;
+  assert.equal(inBucket(e,"outcomes","redirected"), true);
+  assert.equal(inBucket(e,"outcomes","cached"), false);
+  assert.equal(inBucket(e,"observations","cache"), true);
+  assert.equal(inBucket(e,"observations","noStage"), false);
+  for (const [section, key] of [["outcomes","cache"],["observations","cached"],["other","cache"],
+    ["observations","toString"],["observations","__proto__"],["observations",["cache"]]]) {
+    assert.equal(inBucket(e,section,key), false);
+  }
+  assert.equal(inBucket(null,"observations","noStage"), false);
+  assert.equal(inBucket(canvas,"observations","noStage"), false);
+  assert.equal(inBucket({...e,outcome:"private"},"outcomes","private"), false);
+});
+
 test("parent, child, sibling, lookalike, page, initiator and same-company names cannot match", async () => {
   const rows = [await save(1, [request("test"), request("sub.media.test"), request("images.test"),
     request("media.test.invalid"), request("m3dia.test"), request("assets.test",{initiator:"media.test"}),
@@ -67,6 +134,7 @@ test("parent, child, sibling, lookalike, page, initiator and same-company names 
   for (const target of ["media.test", "analytics.google.com"]) {
     const r = await DestinationHistory.find(target, rows);
     assert.deepEqual([r.checked, r.matchCount, r.rowCount, r.sites], [1,0,0,[]]);
+    assert.deepEqual(r.groups, []);
   }
 });
 
@@ -91,6 +159,7 @@ test("only supported bare names round-trip, unsupported observations preserve re
     const rows = [await save(2,[request(unsupported), request(target)])];
     const r = await DestinationHistory.find(target, rows);
     assert.deepEqual(r.sites[0].matches[0].rows, [2]);
+    assert.deepEqual(r.groups[0].outcomes.completed, [{id:2,row:2}]);
     assert.match(r.warnings.join(" "), /unsupported/i);
     assert.doesNotMatch(JSON.stringify(r), /media\.test\.\.|127\.1/);
   }
@@ -108,6 +177,7 @@ test("only newest verified checkpoint copies count, overlapping records and diff
   const r = await pending;
   assert.deepEqual([r.total, r.checked, r.duplicates, r.unavailable, r.partial], [4,2,1,1,1]);
   assert.deepEqual([r.matchCount, r.rowCount, r.sites[0].matches.map(m => m.id)], [2,2,[8,2]]);
+  assert.deepEqual(r.groups[0].outcomes.completed, [{id:8,row:1},{id:2,row:1}]);
   assert.match(r.warnings.join(" "), /overlap/i);
   assert.match(r.warnings.join(" "), /signing keys/i);
 });

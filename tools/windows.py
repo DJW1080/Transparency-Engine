@@ -15,6 +15,7 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parents[1]
 # Pinned installers. Check the version actually launched as well.
 EDGE_159 = "159.0.4402.55"
+CHROME_159 = "159.0.8154.112"
 ARCHIVES = {
     "firefox": (
         "https://archive.mozilla.org/pub/firefox/releases/140.0/win64/en-US/Firefox%20Setup%20140.0.exe",
@@ -25,6 +26,9 @@ ARCHIVES = {
     "chrome": (
         "https://storage.googleapis.com/chrome-for-testing-public/145.0.7632.117/win64/chrome-win64.zip",
         "8a5dbab0f694f89285a48f8d93baa6445d11681b8d41aaa4cac1b6d7743198a0"),
+    "chrome-159": (
+        f"https://storage.googleapis.com/chrome-for-testing-public/{CHROME_159}/win64/chrome-win64.zip",
+        "15213afbf51b58d415731ad42d53fac7e2151b534c4325c2b14c5899e9ca9f31"),
     "edge": (
         "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/cabe9a30-78f3-4857-96ca-067e3d62274e/MicrosoftEdgeEnterpriseX64.msi",
         "8d91c95bac815182a4a1a6946c70fea7d8e5fa5ca771dde5103ef43b1cfeb5f5"),
@@ -32,7 +36,7 @@ ARCHIVES = {
         "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/9f23c1fb-a743-4cb6-b882-100a949c53ab/MicrosoftEdgeEnterpriseX64.msi",
         "9c8bfc0a2b32eb8843732d334fae4de72fb6801b5e0f8d45461d4a6244a2ab9c")
 }
-CANDIDATE = "0.14.0"
+CANDIDATE = "0.15.0"
 MINIMUM = {"firefox": 140, "chrome": 145, "edge": 145}
 
 
@@ -74,7 +78,8 @@ def prepare(browser, track, folder):
     if browser == "firefox" and not pinned:
         return "FIREFOX", Path(os.environ["ProgramFiles"]) / "Mozilla Firefox/firefox.exe"
     if pinned:
-        url, digest = ARCHIVES["firefox153" if track == "document-id" else browser]
+        archive_key = {"document-id": "firefox153", "chrome-159": "chrome-159"}.get(track, browser)
+        url, digest = ARCHIVES[archive_key]
     else:
         endpoint = "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json"
         with urlopen(endpoint, timeout=30) as response:
@@ -93,6 +98,7 @@ def prepare(browser, track, folder):
 
 BROWSER = r"(Firefox|Microsoft Edge|Chromium)"
 BANNER = re.compile(BROWSER + r" ([0-9]+(?:\.[0-9]+)+)(?: extension ([0-9.]+))?")
+OBSERVER_RESULT = "Passed 24 cases and 21 receiver checks. Both Flow Lab settings matched the observations."
 EDGE_TIMING = {
     "Verified Stage 12 injected future start withdrew both findings.",
     "Verified Stage 12 fresh clean comparison after injection."
@@ -111,7 +117,6 @@ MILESTONES = {
     "Repeat a test passed 24 live observations, 21 receiver checks, signed evidence separation and erasure.",
     "Baseline passed 25 live passes, 24 receiver checks, signed evidence separation and erasure.",
     "Strict persisted after a browser restart.",
-    "Passed 24 cases and 21 receiver checks. Both Flow Lab settings matched the observations.",
     "Cached Back and Forward produced fresh, partial timelines with correct signed attribution.",
     "Tab block and signed attribution verified after HTTP 204 and cached Back and Forward."
 }
@@ -120,6 +125,7 @@ MILESTONES = {
 def report(line):
     # Never copy free-form text from a page, assertion, network log or profile into public CI.
     if (line in MILESTONES or BANNER.fullmatch(line) or
+            re.fullmatch(r"Verified Stage 15 (?:chrome|edge|firefox) destination evidence", line) or
             re.fullmatch(r"Verified Stage 14 (?:chrome|edge|firefox) destination investigation and guided undo", line) or
             re.fullmatch(r"History save (?:stored|busy|empty|error|ready|unknown)", line) or
             re.fullmatch(r"Observer failure (?:launch|worker|ready|page|report|process) (?:timeout|driver|parse|exit)", line) or
@@ -139,11 +145,11 @@ def report(line):
         print(line, flush=True)
 
 
-def run(*args):
+def run(*args, env=None):
     print("Running", *args[:4], flush=True)
     # Keep the original output for assertions, but show safe milestones even if the driver stalls.
     lines = []
-    with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    with subprocess.Popen(args, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           encoding="utf-8", errors="replace") as result:
         for line in result.stdout:
             lines.append(line)
@@ -173,6 +179,9 @@ def verify_version(browser, track, log):
     if track == "edge-159":
         if browser != "edge" or version != EDGE_159:
             raise ValueError(f"Expected Microsoft Edge {EDGE_159}")
+    elif track == "chrome-159":
+        if browser != "chrome" or version != CHROME_159:
+            raise ValueError(f"Expected Chrome for Testing {CHROME_159}")
     elif major < required or (track != "current" and major != required):
         raise ValueError("Browser version did not meet the requested track")
     return [extension for _, _, extension in versions]
@@ -185,6 +194,13 @@ def verify_candidate(browser, track, log):
         extensions = extensions[1:]
     if extensions != [CANDIDATE]:
         raise ValueError("Expected one installed candidate extension banner")
+
+
+def verify_stage15(browser, track, log):
+    verify_candidate(browser, track, log)
+    results = [line for line in log.splitlines() if line.startswith("Verified Stage 15 ")]
+    if results != [f"Verified Stage 15 {browser} destination evidence"]:
+        raise ValueError("Missing, mixed or incorrect Stage 15 destination evidence result")
 
 
 def verify_stage14(browser, track, log):
@@ -207,6 +223,29 @@ def verify_stage12(browser, track, log):
     results = re.findall(r"^Verified Stage 12 (\w+) (\w+) comparison$", log, re.MULTILINE)
     if results != [(browser, expected)]:
         raise ValueError("Missing, mixed or incorrect Stage 12 comparison result")
+
+
+def verify_observer(browser, track, log):
+    if verify_version(browser, track, log) != [""]:
+        raise ValueError("Expected one independent observer browser banner")
+    if [line for line in log.splitlines() if line.startswith("Passed ")] != [OBSERVER_RESULT]:
+        raise ValueError("Missing or incorrect independent receiver results")
+
+
+def check_observer(browser, track):
+    command = (sys.executable, "-uB", "tests/flow_probe.py", "--browser", "chromium" if browser == "chrome" else browser)
+    observer = run(*command)
+    verify_observer(browser, track, observer)
+    # Only the successful matrix observation contributes to the reported totals.
+    print(OBSERVER_RESULT, flush=True)
+    if browser != "chrome" or track != "current" or f"Chromium {CHROME_159}" in observer.splitlines():
+        return
+    print("Separate Chrome for Testing observer replay", CHROME_159, flush=True)
+    with TemporaryDirectory() as td:
+        key, path = prepare("chrome", "chrome-159", Path(td))
+        replay = run(*command, env={**os.environ, key: str(path.resolve(strict=True))})
+        verify_observer("chrome", "chrome-159", replay)
+    print("Chrome observer replay passed, excluded from matrix totals.", flush=True)
 
 
 def main():
@@ -250,6 +289,7 @@ def main():
         verify_stage14(browser, args.track, guided)
         search = run(sys.executable, "-uB", "tests/stage13.py", "--browser", browser)
         verify_stage13(browser, args.track, search)
+        verify_stage15(browser, args.track, search)
         action = run(sys.executable, "-uB", "tests/stage12.py", "--browser", browser)
         verify_stage12(browser, args.track, action)
         if browser == "edge" and not EDGE_TIMING.issubset(action.splitlines()):
@@ -288,10 +328,7 @@ def main():
             verify_version(browser, args.track, recovery)
             if "Verified digest timing gap and five fresh SHA-256 passes." not in recovery:
                 raise ValueError("Missing digest timing regression results")
-        observer = run(sys.executable, "-uB", "tests/flow_probe.py", "--browser", "chromium" if browser == "chrome" else browser)
-        verify_version(browser, args.track, observer)
-        if "Passed 24 cases and 21 receiver checks" not in observer:
-            raise ValueError("Missing independent receiver results")
+        check_observer(browser, args.track)
         print("Automated checks passed", browser, args.track, rounds, "cycle(s)")
 
 

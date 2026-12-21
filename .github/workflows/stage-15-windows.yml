@@ -9,8 +9,8 @@ on:
       - 'chrome/**'
       - 'tools/**'
       - 'tests/**'
+      - 'output/transparency-engine-0.15.0-*.zip'
       - 'output/transparency-engine-0.14.0-*.zip'
-      - 'output/transparency-engine-0.13.0-*.zip'
       - 'docs/trackers.md'
 permissions:
   contents: read

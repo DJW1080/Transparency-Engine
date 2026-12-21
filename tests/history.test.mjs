@@ -178,8 +178,37 @@ test("all 30 full receipts can be searched after a refused save", async t => {
     await SnapshotHistory.save(await sample(i + ".test", {events:Array(200).fill(entry())}), 1);
   }
   await assert.rejects(SnapshotHistory.save(await matching(), 7), /full/);
+  const verify = t.mock.method(crypto.subtle, "verify");
   const result = await SnapshotHistory.findDestination(destination);
   assert.deepEqual([result.total, result.checked, result.matchCount, result.rowCount], [30,30,30,6000]);
+  assert.equal(verify.mock.callCount(), 30);
+  assert.equal(result.groups.length, 30);
+  const references = result.groups.flatMap(g => g.outcomes.failed);
+  assert.equal(references.length, 6000);
+  assert.equal(new Set(references.map(({id,row}) => id + "/" + row)).size, 6000);
+  for (const group of result.groups) {
+    assert.equal(group.outcomes.failed.length, 200);
+    assert.deepEqual(group.observations.noStage, group.outcomes.failed);
+  }
+});
+
+test("a filtered count reopens via the full signed match and rechecks its original position", async t => {
+  await setup(t);
+  const record = await sample("shop.test", {events:[
+    {...entry(),method:"POST",sendStage:true}, {kind:"canvas"}, {...entry(),outcome:"cached"}
+  ]});
+  await SnapshotHistory.save(record, 7);
+  const result = await SnapshotHistory.findDestination(destination);
+  const [{id,row}] = result.groups[0].observations.cache;
+  const match = result.sites[0].matches[0];
+  assert.deepEqual({id,row}, {id:1,row:3});
+  const open = positions => SnapshotHistory.readMatch(id, match.checkpoint, destination, positions, {result});
+  await assert.rejects(open([row]), SnapshotHistory.HistoryError);
+  const {entries, site} = await open(match.rows);
+  assert.equal(site, "shop.test");
+  assert.deepEqual(entries.map(e => e.row), [1,3]);
+  assert.equal(DestinationHistory.inBucket(entries[0],"observations","cache"), false);
+  assert.equal(DestinationHistory.inBucket(entries[1],"observations","cache"), true);
 });
 
 test("the earliest expiry includes nonmatches and unavailable saves, excluding expired rows", async t => {
@@ -365,4 +394,30 @@ test("changing another saved payload without updating its signature withdraws ov
   await assert.rejects(SnapshotHistory.readMatch(1, record.checkpoint, destination, [1,4], {result}),
     SnapshotHistory.HistoryError);
   assert.equal((await SnapshotHistory.recurring()).checked,2);
+});
+
+test("a raw store edit that JSON hides must invalidate a count and a pending row", async t => {
+  const rows = await setup(t);
+  const original = await matching();
+  await SnapshotHistory.save(original, 7);
+  await SnapshotHistory.save(await sample("second.test", {events:[entry()]}), 1);
+  const result = await SnapshotHistory.findDestination(destination);
+  assert.equal(result.rowCount, 3);
+  const record = rows.get(2).receipt;
+  for (const change of [
+    e => { e.responseStage = undefined; },
+    e => { e.time = new Date(e.time); }
+  ]) {
+    const altered = structuredClone(record);
+    change(altered.snapshot.events[0]);
+    assert.equal(JSON.stringify(altered), JSON.stringify(record));
+    rows.get(2).receipt = altered;
+    assert.equal((await SnapshotHistory.validate(result)).current, false);
+    await assert.rejects(SnapshotHistory.readMatch(1, original.checkpoint, destination, [1,4], {result}),
+      SnapshotHistory.HistoryError);
+    const fresh = await SnapshotHistory.findDestination(destination);
+    assert.deepEqual([fresh.checked, fresh.unavailable, fresh.rowCount], [1,1,2]);
+    rows.get(2).receipt = record;
+    assert.equal((await SnapshotHistory.validate(fresh)).current, false);
+  }
 });

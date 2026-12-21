@@ -93,6 +93,7 @@
         info.basis === "Endpoint match" ? info.name : "");
       cell(e.mode || "—", decision, relationship);
       cell(RequestInspector.outcome(e), ...RequestEvidence.stages(e),
+        e.fromCache === true && !["cached", "redirected"].includes(e.outcome) && "Cache reported",
         linked && ("Chain " + e.chain + " · Step " + e.hop));
     }
     const wrap = make("div", undefined, "table");

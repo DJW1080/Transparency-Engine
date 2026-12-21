@@ -128,9 +128,19 @@
   // payload changes. Bind even nonmatches to their detached contents. These
   // temporary change detectors never replace verification or leave memory.
   const encoder = new TextEncoder();
+  // IndexedDB can hold values that JSON would silently omit or coerce.
+  // Such a row must never compare equal to the signed JSON it replaced.
+  function jsonValue(key, value) {
+    if (value === undefined || this[key] !== value ||
+        (typeof value === "number" && !Number.isFinite(value)) ||
+        (value !== null && typeof value === "object" && (Array.isArray(value)
+          ? Object.keys(value).length !== value.length
+          : Object.getPrototypeOf(value) !== Object.prototype))) throw changed();
+    return value;
+  }
   async function contents(receipt) {
     let bytes;
-    try { bytes = encoder.encode(JSON.stringify(receipt)); }
+    try { bytes = encoder.encode(JSON.stringify(receipt, jsonValue)); }
     catch { return null; } // Non-JSON records cannot supply evidence.
     if (bytes.length > 2_000_000) return null;
     const digest = await crypto.subtle.digest("SHA-256", bytes);
@@ -159,7 +169,10 @@
     signal?.throwIfAborted();
     const rows = await transact((_, rows) => rows);
     signal?.throwIfAborted();
-    const [saved, result] = await Promise.all([references(rows), inspect(rows)]);
+    const saved = await references(rows);
+    signal?.throwIfAborted();
+    // A record without a comparable payload can count only as unavailable.
+    const result = await inspect(rows.map((row, i) => saved[i].contents === null ? null : row));
     signal?.throwIfAborted();
     if (!sameSet(saved, await readSet())) throw changed();
     signal?.throwIfAborted();
@@ -179,7 +192,7 @@
     const receipt = records.find(row => row.id === id)?.receipt;
     signal?.throwIfAborted();
     if (!receipt || receipt.checkpoint !== checkpoint) throw changed();
-    const {requests:allRequests} = await ReceiptComparison.inspectOne(receipt);
+    const {site, requests:allRequests} = await ReceiptComparison.inspectOne(receipt);
     const saved = await references(records);
     if (result && (result.host !== DestinationHistory.canonicalHost(host) ||
         !sameSet(searches.get(result), saved))) throw changed();
@@ -188,7 +201,7 @@
     signal?.throwIfAborted();
     if (!sameSet(saved, await readSet())) throw changed();
     signal?.throwIfAborted();
-    return {entries, allRequests};
+    return {site, entries, allRequests};
   }
 
   // Delete only the rows the user actually confirmed, even on "Clear all".

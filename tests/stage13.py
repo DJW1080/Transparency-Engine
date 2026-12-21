@@ -28,11 +28,29 @@ def check_files(ff, directory, bundle):
         ff.click("#groups .card summary")
         assert ff.js("""return ![...document.querySelectorAll("button")].some(
             button => button.textContent === "Find in saved receipts") &&
-            document.querySelector("#destinationHistory").hidden && document.querySelector("#discover").hidden && !document.body.innerText.includes("other.test")""")
+            !document.querySelector("#reviewEvidence") && document.querySelector("#destinationHistory").hidden &&
+            document.querySelector("#discover").hidden && !document.body.innerText.includes("other.test")""")
         if url == standalone:
             assert ff.js("return document.querySelector('#showHistory').hidden")
     ff.call("WebDriver:CloseWindow")
     ff.switch(original)
+
+
+def check_evidence_keyboard(ff):
+    def press(selector):
+        wait_for(lambda: ff.js("return !!document.querySelector(arguments[0])?.getClientRects().length",
+                               selector), selector)
+        ff.call("WebDriver:ElementSendKeys", id=ff.element(selector), text="\ue007")
+
+    press("#reviewEvidence")
+    press("[data-bucket='failed']")
+    press(".evidenceRef")
+    wait_for(lambda: ff.js("return document.activeElement.matches('#destinationDetail tr[data-row=\"5\"]')"),
+             "original row focus by keyboard")
+    press("#destinationDetail button")
+    wait_for(lambda: ff.js("return document.activeElement.matches('.evidenceRef')"), "return to original link")
+    press("#reviewEvidence")
+    wait_for(lambda: ff.js("return document.querySelector('#evidenceReview').hidden"), "close review")
 
 
 def check_history(ff, directory, bundle):
@@ -46,6 +64,7 @@ def check_history(ff, directory, bundle):
     ff.js(FIXTURE)
     ff.js("return window.stage13.openSource()")
     ff.call("WebDriver:ElementSendKeys", id=ff.element("#groups .card[open] .destinationAction button"), text="\ue007")
+    check_evidence_keyboard(ff)
     ff.js("return window.stage13.lifecycle()")
     ff.switch(live)
     ff.js("return window.stage13.remove(false)")
@@ -59,8 +78,9 @@ def check_history(ff, directory, bundle):
     ff.js("return window.stage13.saveLive()")
     ff.js("document.querySelector('#closeDestination').click()")
     for spread in (False, True):
-        print("Discovery scan and render ms", "spread" if spread else "single",
+        print("Discovery scan, render and review ms", "spread" if spread else "single",
               ff.js('return window.stage13.capacity("Firefox", arguments[0])', spread), flush=True)
+    ff.js('return window.stage13.mixed("Firefox")')
 
 
 def firefox_check(directory, bundle, site, version):
@@ -111,6 +131,7 @@ def run(name):
                            check=True, timeout=120)
         assert fixture.hits == 1
         print("Verified Stage 13", name, "saved destination search", flush=True)
+        print("Verified Stage 15", name, "destination evidence", flush=True)
 
 
 if __name__ == "__main__":

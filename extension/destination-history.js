@@ -72,20 +72,59 @@
       duplicates:usable.length - checkpoints.size, partial, warnings};
   }
 
+  // Outcomes partition the rows. A single row may also support several
+  // observations, or have no explicit send or response stage in an older save.
+  const observations = {
+    prepared: e => e.sendStage === true,
+    response: e => e.responseStage === true,
+    cache: e => e.fromCache === true || e.outcome === "cached",
+    noStage: e => e.sendStage !== true && e.responseStage !== true
+  };
+  const observationKeys = Object.keys(observations);
+
+  function inBucket(entry, section, key) {
+    if (entry?.kind !== "request" || !RequestInspector.outcomes.has(entry.outcome)) return false;
+    if (section === "outcomes") return entry.outcome === key;
+    return section === "observations" && typeof key === "string" &&
+      Object.hasOwn(observations, key) && observations[key](entry);
+  }
+
+  const buckets = keys => Object.fromEntries(Array.from(keys, key => [key, []]));
+  const lexical = (a,b) => a < b ? -1 : a > b ? 1 : 0;
+
+  function addEvidence(groups, site, id, entry) {
+    const {method, type, row} = entry;
+    const tuple = JSON.stringify([site, method, type]);
+    if (!groups.has(tuple)) {
+      groups.set(tuple, {site, method, type, outcomes:buckets(RequestInspector.outcomes.keys()),
+        observations:buckets(observationKeys)});
+    }
+    // scan visits newest saves first, and entries retain signed row order.
+    const group = groups.get(tuple), ref = {id, row};
+    group.outcomes[entry.outcome].push(ref);
+    for (const key of observationKeys) {
+      if (inBucket(entry, "observations", key)) group.observations[key].push(ref);
+    }
+  }
+
   async function find(value, rows) {
     const host = canonicalHost(value);
     if (!host) throw new Error("Choose a supported destination hostname.");
-    const sites = new Map();
+    const sites = new Map(), groups = new Map();
     let matchCount = 0, rowCount = 0;
     const coverage = await scan(rows, ({site, match, requests}) => {
-      match.rows = matchingRows(host, requests);
-      if (!match.rows.length) return;
+      const entries = matchingEntries(host, requests);
+      if (!entries.length) return;
+      match.rows = entries.map(e => e.row);
+      for (const entry of entries) addEvidence(groups, site, match.id, entry);
       if (!sites.has(site)) sites.set(site, {site, matches:[]});
       sites.get(site).matches.push(match);
       matchCount++;
       rowCount += match.rows.length;
     });
     return {...coverage, host, matchCount, rowCount,
+      groups:[...groups.values()].sort((a,b) => lexical(a.site,b.site) ||
+        lexical(a.method,b.method) || lexical(a.type,b.type)),
       sites:[...sites.values()].sort((a,b) => a.site.localeCompare(b.site))};
   }
 
@@ -113,5 +152,5 @@
     return {...coverage, pageCount:pages.size, destinations};
   }
 
-  globalThis.DestinationHistory = Object.freeze({canonicalHost, matchingEntries, matchingRows, find, recurring});
+  globalThis.DestinationHistory = Object.freeze({canonicalHost, matchingEntries, matchingRows, inBucket, find, recurring});
 })();

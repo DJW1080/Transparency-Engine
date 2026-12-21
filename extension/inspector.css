@@ -226,6 +226,34 @@ table {min-width:580px}
 .recurringHost {color:var(--blue); font-weight:650; overflow-wrap:anywhere; text-align:left}
 .recurringItem span {color:var(--muted); font-size:14px}
 .recurringPage {margin-top:18px}
+#destinationHistory #reviewEvidence {
+  margin-top:10px; background:var(--blue); color:white; border-color:var(--blue)
+}
+#destinationHistory #reviewEvidence:hover {background:#004b99}
+#destinationHistory #reviewEvidence[aria-expanded=true] {color:var(--blue); background:white}
+#evidenceReview {margin-bottom:24px}
+#evidenceReview .evidenceTotal {font-size:17px; font-weight:600}
+.evidenceGroup {border:1px solid var(--line); border-radius:10px; margin-top:14px; padding:14px 16px}
+.evidenceGroup .line {border-bottom:1px solid var(--line); padding-bottom:12px; gap:6px}
+.evidenceGroup h4,#evidenceLinks h5 {margin:0; font-size:16px}
+.evidenceGroup .line span {
+  padding:3px 9px; border-radius:5px; background:var(--soft); font-size:13px; font-weight:600
+}
+.evidenceCounts {margin-top:12px; gap:8px}
+.evidenceCounts > span,.evidencePages span {font-size:14px; color:var(--muted)}
+.evidenceCounts > span {flex:0 0 148px}
+.evidenceCounts button {padding:7px 10px; text-align:left; font-variant-numeric:tabular-nums}
+.evidenceCounts strong {padding:1px 6px; margin-left:8px; background:var(--soft); color:var(--ink); border-radius:5px}
+#destinationHistory .evidenceCounts button[aria-expanded=true] {background:var(--blue); border-color:var(--blue); color:white}
+#evidenceLinks {margin:14px -16px -14px; border-radius:0 0 10px 10px; padding:14px 16px; background:var(--soft)}
+#evidenceLinks p {margin:4px 0 12px; font-size:14px}
+.evidencePages {margin-top:14px}
+.evidencePages span {margin-right:auto}
+#destinationHistory .evidencePages button:disabled {color:var(--muted); opacity:.7; cursor:default}
+@media(max-width:600px) {
+  .evidenceCounts > span,.evidencePages span {flex-basis:100%}
+  .evidenceCounts button,.evidencePages button {overflow-wrap:anywhere}
+}
 #destinationHistory .provider,#destinationHistory .guide {border-radius:9px; background:var(--soft); padding:16px; margin:16px 0; overflow-wrap:anywhere}
 #destinationHistory .provider h3 {margin:0}
 #destinationHistory .guide summary {font-weight:650; color:var(--blue)}
