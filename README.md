@@ -12,6 +12,8 @@ In this example, the browser recorded three completions on one page and a failur
 
 [Install and try it](docs/stage-15.md) · [Checks and hashes](docs/stage-15-validation.md) · [Pilot guide](docs/stage-15-pilot.md) · [Privacy](docs/privacy.md)
 
+[Windows results](docs/stage-15-validation.md#windows-verification) · All eight Firefox, Chrome and Edge configurations passed the full 0.15.0 suite on the first attempt. The earlier Edge 159 timing and Chrome 159 observer failures did not recur. Their causes remain open.
+
 ![Request evidence for media.test with one failure on other.test and three completions on shop.test](docs/screenshots/stage-15-evidence.png)
 
 ## Stage 14 · Investigate a recurring destination

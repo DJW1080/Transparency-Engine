@@ -4,7 +4,7 @@
 
 ## Scope and decision
 
-These are local Linux results for the three packages below. The [Windows workflow](../.github/workflows/stage-15-windows.yml) has been prepared. Hosted Windows results, physical Windows 11 checks and the [participant pilot](stage-15-pilot.md) are outstanding. The two earlier Windows failures remain open. Keep the builds as test candidates pending review.
+The three packages passed the Linux checks and [all eight Windows Server 2025 jobs](#windows-verification). The two earlier Windows failures remain unexplained. Physical Windows 11 checks and the [participant pilot](stage-15-pilot.md) are outstanding. These are unsigned test builds.
 
 ## What a count can establish
 
@@ -54,7 +54,7 @@ Times are milliseconds from the first completed scripted run on the candidate pe
 
 ## Diagnostics and corrections
 
-- [Stage 14 Windows](stage-14-validation.md#windows-verification) recorded five fresh Edge 159 clock warnings and one incomplete Chrome 159 observer run. The test-only baseline in local commit `7d68e20` preserved the 0.14.0 product, packages and 0.13.0 references.
+- [Stage 14 Windows](stage-14-validation.md#windows-verification) recorded five fresh Edge 159 clock warnings and one incomplete Chrome 159 observer run. The test-only baseline in [commit `e0115e7`](https://github.com/DJW1080/Transparency-Engine/commit/e0115e7de024458363f6093b5264f076b9f0e6c8) preserved the 0.14.0 product, packages and 0.13.0 references.
 - On Linux the Edge 159.0.4402.55 baseline classified the deliberate future lead as `over20ms`, withdrew both findings and passed the fresh control. Tests still reject a one-millisecond lead. A disposable probe measures the original comparison inputs without changing them. The public diagnostic uses a size range, scenario and period.
 - The independent observer completed in Firefox, Chrome and Edge on Linux, including five additional runs of Chrome for Testing 159.0.8154.112. Incomplete passes, missing reports and failed fixture operations now fail with a fixed diagnostic. The public runner rejects arbitrary text, addresses and raw timings. These runs did not establish the causes of the Windows failures.
 - The first packaged feature check failed on all three 0.14.0 archives because the disclosure was absent. During development a strengthened test failed in the preliminary Edge run because an unconfirmed row omitted its cache signal. A separate test reproduced a mismatched page label. The detail now displays the signal and checks the page name from the reverified receipt.
@@ -100,6 +100,33 @@ python3 -B tests/flow_probe.py --browser all
 
 ## Windows verification
 
-Pending. Run the diagnostic baseline first and let it finish before advancing the test branch. Record the first attempt and all retries separately. Then run the exact candidate through all eight Windows Server 2025 jobs. Firefox covers 140, 153 and current. Chrome covers 145 and current. Edge covers 145, current and pinned 159.0.4402.55. Identify any jobs that share a build. If current Chrome has changed, the candidate runner also checks the independent observer on pinned 159.0.8154.112 outside the matrix totals.
+[Stage 15 Windows run](https://github.com/DJW1080/Transparency-Engine/actions/runs/50837737907) · [Tested commit 4ebfd6a](https://github.com/DJW1080/Transparency-Engine/commit/4ebfd6a3bb0a8b0f445d7120693701a19a62246d) · Windows Server 2025 · 22 December 2026 in Melbourne
 
-The Windows target is 404 protection cycles, 192 independent observer cases and 168 receiver checks across the eight successful jobs, counted once. A replay cannot rescue a failed current run. Hold publication for unexplained recurrences, incorrect evidence, stale results or disclosure of private data. Review the [separate manual checks](stage-15-pilot.md) before wider testing.
+**All eight configurations passed on the first attempt.** Each job verified the new destination evidence flow in the installed 0.15.0 extension and completed the full suite. The [0.14.0 diagnostic run](https://github.com/DJW1080/Transparency-Engine/actions/runs/50836164769) finished first, with eight passes and no job reruns. The baseline used the same browser builds and the unchanged Stage 14 packages.
+
+| Browser and version | Track | 0.14.0 baseline | Stage 15 evidence | 0.15.0 cycles | 0.15.0 suite |
+| --- | --- | --- | --- | ---: | --- |
+| Firefox 162.0 | Current | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50836164769/job/156895904261) | Passed | 100 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50837737907/job/156901404896) |
+| Firefox 153.0 | Document identity | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50836164769/job/156895904296) | Passed | 1 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50837737907/job/156901404230) |
+| Firefox 140.0 | Minimum | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50836164769/job/156895904184) | Passed | 1 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50837737907/job/156901405078) |
+| Chrome for Testing 159.0.8154.112 | Current | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50836164769/job/156895904235) | Passed | 100 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50837737907/job/156901405087) |
+| Chrome for Testing 145.0.7632.117 | Minimum | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50836164769/job/156895903609) | Passed | 1 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50837737907/job/156901404822) |
+| Microsoft Edge 159.0.4402.55 | Current | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50836164769/job/156895904204) | Passed | 100 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50837737907/job/156901404696) |
+| Microsoft Edge 159.0.4402.55 | Pinned 159 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50836164769/job/156895904020) | Passed | 100 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50837737907/job/156901404779) |
+| Microsoft Edge 145.0.3800.97 | Minimum | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50836164769/job/156895904276) | Passed | 1 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50837737907/job/156901404742) |
+
+For 0.15.0 alone, the jobs completed **404 protection cycles, 192 independent observer cases and 168 receiver checks**. All three ZIP hashes in every job log matched the [package checksums](#package-verification). Each job rebuilt its own package twice and checked the bytes against the candidate. The local shop saw 1 / 0 / 1 optional image requests and 1 / 1 / 1 stock checks before, during and after the tab block.
+
+### Interpretation
+
+- **Firefox** passed the saved evidence review on 140, 153 and 162. Firefox 140 lacks document identity, so its live action comparison remained limited and its eight quick and five controlled verdicts were inconclusive as expected. The other two builds passed the full comparisons.
+- **Chrome** completed the independent observer on both versions. The current browser was already the exact 159.0.8154.112 build from the earlier failure, so no extra replay was needed.
+- **Edge** used 159.0.4402.55 for both current and pinned jobs. The eight configurations covered seven distinct browser builds. In each Edge job the deliberate future start exceeded 20 ms, the extension withdrew both findings and a fresh comparison passed. The pinned job also marked an injected timing gap inconclusive. Five loopback probes saw no future or invalid starts, followed by five successful fresh passes.
+
+### Timing and runner warnings
+
+The [Chrome 145 baseline](https://github.com/DJW1080/Transparency-Engine/actions/runs/50836164769/job/156895903609) recorded a real timing gap during the controlled POST example on 0.14.0. The result stayed inconclusive. Five loopback probes recorded zero future or invalid starts, then a fresh POST trial passed within the same job. The 0.15.0 candidate completed that example without this warning.
+
+Neither the earlier Edge 159 action comparison fault nor the incomplete Chrome 159 observer run recurred. Their causes remain open. GitHub warned that checkout and setup actions targeting Node.js 20 ran under Node.js 24. The warning did not fail any job.
+
+The hosted checks open the shield in a tab. Physical Windows 11 toolbar and screen-reader checks and the [participant pilot](stage-15-pilot.md) remain outstanding.

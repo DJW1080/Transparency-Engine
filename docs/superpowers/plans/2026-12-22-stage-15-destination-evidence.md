@@ -39,7 +39,7 @@
 - [x] In the fixture catch failures at the operation that failed. Validate the safe structure in `flow_probe.py` before indexing any passes or report. Keep `tests/flow/chromium.cjs` launch and worker diagnostics separate. Allow only exact safe output in the Windows runner.
 - [x] Repeat both test commands. Run `python3 -B tests/stage12.py --browser edge` and `python3 -B tests/flow_probe.py --browser all` on the unchanged local baseline. Record versions, expected injection, clean results and any real failure separately. Commit the test-only diagnostics.
 - [x] Prepare the read-only workflow and runner guard for `codex/stage-15`. Initially retain the 0.14.0 candidate and 0.13.0 reference, and include the new Python tests in discovery.
-- [ ] On the first authorised diagnostic run, collect the Windows baseline from this test-only commit before publishing product changes. Preserve the job links even when a rerun succeeds.
+- [x] On the first authorised diagnostic run, collect the Windows baseline from this test-only commit before publishing product changes. Preserve the job links even when a rerun succeeds.
 - [ ] If either fault recurs, isolate a minimal failing case, distinguish fixture, driver and product causes and review the repair separately. Keep unproven causes open. Rerun affected checks and the final matrix after any repair.
 
 ### Task 2: Compute the breakdown once
@@ -104,5 +104,5 @@ python3 -B tests/flow_probe.py --browser all
 ```
 
 - [x] Repeat the [full regression commands](../../stage-14-validation.md#reproduction) with 0.15.0 packages. Require green suites, successful rejection tests and matching hashes. Commit the candidate separately from diagnostic findings.
-- [ ] On the authorised Windows run, record each first attempt and retry against one candidate. Require Firefox 140, 153 and current, Chrome 145 and current, Edge 145, current and pinned 159.0.4402.55. Record actual versions, shared builds, 404 cycles, 192 cases and 168 receiver checks. Keep the Firefox 140 exception limited to live comparisons.
+- [x] On the authorised Windows run, record each first attempt and retry against one candidate. Require Firefox 140, 153 and current, Chrome 145 and current, Edge 145, current and pinned 159.0.4402.55. Record actual versions, shared builds, 404 cycles, 192 cases and 168 receiver checks. Keep the Firefox 140 exception limited to live comparisons.
 - [x] Update `README.md`, `docs/receipts.md` and `docs/privacy.md`. Add `docs/stage-15.md`, `docs/stage-15-validation.md` and `docs/stage-15-pilot.md` with the walkthrough, results, outstanding issues and separate Windows 11 and participant checks from the design. Commit verified results. Apply the release decision in the design before any separate publication request.
