@@ -8,6 +8,10 @@ Desktop Microsoft Edge, Chrome and Firefox · Version 0.16.0 · 22 December 2026
 
 **What the page can see.** A script running on a permitted page or frame can detect the canvas instrumentation. It can observe the page event naming the canvas API used. That event contains no drawing pixels, stored records or signing key. A page can also imitate, suppress or interfere with these signals.
 
+## Chrome and Limited Use
+
+Transparency Engine’s use of information from Chrome APIs complies with the [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/policies#limited-use), including its Limited Use requirements. The extension uses this information only to help you inspect and control page requests and verify the evidence locally. The developer cannot access your activity through the extension. Saved receipts are readable in your profile. Signing lets you check for changes and does not encrypt the contents.
+
 ## Microsoft Edge
 
 Manage Transparency Engine in `edge://extensions`. Edge keeps the selected protection mode between sessions. A temporary allowance can apply again when you revisit the site or a subdomain in that tab. Use **Revoke** in the shield to end it. **Rule matches** asks Edge for counts for this tab after a toolbar action. Counts may include earlier pages. They are outside receipts and clearing activity does not erase the browser's own counts. Edge keeps its own local profile data and keys. The data and deletion controls below apply in full.
