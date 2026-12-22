@@ -1,5 +1,7 @@
 # Firefox Add-ons · Submission worksheet
 
+This worksheet covers 0.8.0 only. See the [0.16.0 publication record](../stage-16-validation.md#firefox-add-ons) and [public listing](https://addons.mozilla.org/en-US/firefox/addon/transparency-engine/) for the signed release.
+
 **Hold** · Transparency Engine 0.8.0 · 17 December 2026
 
 **Candidate** · `output/transparency-engine-0.8.0-firefox.zip` · [SHA-256 and test record](../stage-8-validation.md) for this exact file. Unsigned desktop candidate. No submission or approval is recorded for this version.

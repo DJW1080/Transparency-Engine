@@ -4,6 +4,8 @@ Open the shield to see a page's network activity and canvas signals, change prot
 
 ## Stage 16 · What changed at this destination?
 
+[Install Firefox 0.16.0 from Mozilla](https://addons.mozilla.org/en-US/firefox/addon/transparency-engine/) · [GitHub prerelease](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.16.0) · [Windows results](docs/stage-16-validation.md#windows-verification)
+
 **0.16.0 unsigned desktop builds** · [Firefox](output/transparency-engine-0.16.0-firefox.zip) · [Chrome](output/transparency-engine-0.16.0-chrome.zip) · [Edge](output/transparency-engine-0.16.0-edge.zip)
 
 Choose a destination in **Inspect → Find in saved receipts**, then **Compare two saves** for one page hostname. Follow a difference back to its signed rows. Each explanation separates what the browser recorded, what the request could reveal and what remains unknown.
@@ -210,7 +212,7 @@ Use the [Firefox test ZIP](output/transparency-engine-0.8.0-firefox.zip) and lea
 
 The ZIP is unsigned. Firefox unloads [temporary extensions](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/) on restart. Some local data, such as settings, can survive temporary removal.
 
-Mozilla’s Developer Hub showed version 0.1.0 awaiting review on 17 December 2026. No 0.8.0 update has been submitted. See the [Firefox worksheet](docs/store/firefox.md).
+The [0.8.0 submission worksheet](docs/store/firefox.md) is historical. Mozilla now distributes [the signed Firefox extension](https://addons.mozilla.org/en-US/firefox/addon/transparency-engine/).
 
 ### Try a controlled example in Firefox
 

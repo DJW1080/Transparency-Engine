@@ -1,6 +1,6 @@
 # Stage 16 validation
 
-22 December 2026 · Unsigned desktop builds, 0.16.0 · [Walkthrough](stage-16.md) · [Implementation plan](superpowers/plans/2026-12-22-stage-16-destination-review.md) · [Pilot guide](stage-16-pilot.md)
+22 December 2026 · Desktop pilot, 0.16.0 · [Walkthrough](stage-16.md) · [Implementation plan](superpowers/plans/2026-12-22-stage-16-destination-review.md) · [Pilot guide](stage-16-pilot.md)
 
 ## What a person can check
 
@@ -89,8 +89,47 @@ node tests/chrome.mjs --edge --digest-recovery
 python3 -B tests/flow_probe.py --browser all
 ```
 
+## Windows verification
+
+The [Windows Server 2025 run](https://github.com/DJW1080/Transparency-Engine/actions/runs/50956603957) used [commit bb9e186](https://github.com/DJW1080/Transparency-Engine/commit/bb9e18692b02dc002000adefbe11efca3ea4bb4a). Six of eight jobs passed on the first attempt. Only the two failed Edge jobs ran again. The eight configurations cover seven distinct browser builds because current and pinned Edge used the same version.
+
+All eight configurations passed the full suite with the same extension packages and checks. Each successful job verified saved comparisons, explanations and live tab protections in the installed 0.16.0 build. Counting each configuration once gives **404 protection cycles, 192 independent observer cases and 168 receiver checks**. All job logs, including the failed attempts, matched all three [ZIP hashes](#package-verification). Each job rebuilt its browser’s package twice.
+
+| Browser and version | Track | Completed cycles | Windows suite |
+| --- | --- | ---: | --- |
+| Firefox 162.0 | Current | 100 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50956603957/job/157308736285) |
+| Firefox 153.0 | Document identity | 1 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50956603957/job/157308736100) |
+| Firefox 140.0 | Minimum | 1 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50956603957/job/157308736235) |
+| Chrome for Testing 159.0.8154.112 | Current | 100 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50956603957/job/157308736395) |
+| Chrome for Testing 145.0.7632.117 | Minimum | 1 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50956603957/job/157308735985) |
+| Microsoft Edge 159.0.4402.55 | Current | 100 | [Passed on attempt 3](https://github.com/DJW1080/Transparency-Engine/actions/runs/50956603957/job/157314765301) |
+| Microsoft Edge 159.0.4402.55 | Pinned 159 | 100 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/50956603957/job/157308736244) |
+| Microsoft Edge 145.0.3800.97 | Minimum | 1 | [Passed on attempt 4](https://github.com/DJW1080/Transparency-Engine/actions/runs/50956603957/job/157318106946) |
+
+### What happened on the earlier attempts
+
+- Edge 145 [first attempt](https://github.com/DJW1080/Transparency-Engine/actions/runs/50956603957/job/157308736171) and current Edge 159 [second attempt](https://github.com/DJW1080/Transparency-Engine/actions/runs/50956603957/job/157312020333) passed saved comparisons. Both timed out waiting for “Earlier rows were discarded” after 200 requests in the live action test. The subsequent checks for withdrawal of results did not run.
+- Edge 145 [second attempt](https://github.com/DJW1080/Transparency-Engine/actions/runs/50956603957/job/157312019829) stopped while selecting save 9 for A after reopening the comparison by keyboard at 320 CSS pixels. The log does not identify why selection failed.
+- Current Edge 159 [first attempt](https://github.com/DJW1080/Transparency-Engine/actions/runs/50956603957/job/157308736228) passed saved comparisons and the earlier live action checks. During repeated protection cycles the browser reported fewer than two successful image loads after a confirmed allowance. Server arrival counts for this failure are unavailable. A separate Linux repeat on the same build passed all 100 cycles.
+
+Those four attempts stopped before the new tab protection checks. A separate Linux repeat on Edge 145 passed the saved comparison by keyboard and the live test that checks withdrawal after older rows are discarded.
+
+On [attempt three](https://github.com/DJW1080/Transparency-Engine/actions/runs/50956603957/job/157314765952) Edge 145 passed both Stage 16 checks and the protection cycle. The three-pass independent example then gave an inconclusive timing result twice. Between trials one of seven clock probes recorded a future or invalid start. Five consecutive clean probes allowed a fresh trial. The second timing gap stopped the job before the independent observer. A separate Linux repeat on Edge 145 passed the three-pass and five-pass examples without timing warnings. The causes of the Windows failures remain open.
+
+### Timing and compatibility
+
+Firefox 140 passed saved comparisons. Its separate live action test lacks document identity and returned eight quick and five controlled inconclusive verdicts as expected. Chrome for Testing 159 matched the earlier observer build exactly. On Chrome 145 a real timing gap during the controlled variable test produced an inconclusive result. Five subsequent loopback probes showed no future or invalid starts and a fresh trial passed in the same job. Pinned Edge 159 also reported an intentionally injected timing gap as inconclusive and passed the recovery checks.
+
+The [earlier Edge 159 timing and Chrome 159 observer investigations](stage-15-validation.md#timing-and-runner-warnings) remain open, including the separate 0.14.0 Chrome 145 baseline warning. Timing checks still reject a one-millisecond future start.
+
+## Firefox Add-ons
+
+Mozilla approved 0.16.0 on the [existing experimental listing](https://addons.mozilla.org/en-US/firefox/addon/transparency-engine/) under MIT. On 22 December the public [signed XPI](https://addons.mozilla.org/firefox/downloads/file/5447397/transparency_engine-0.16.0.xpi) had SHA-256 `4cae0a5887a3da3c750b7b8ec19b0d942fae39d92628038da04932a44bb78cb3`. Compared with the Firefox ZIP above, 45 files matched byte for byte, the reformatted manifest parsed identically and Mozilla added five signing files.
+
+The downloaded XPI passed the Firefox driver in a fresh Linux Firefox 162.0.1 profile using a temporary installation and one protection cycle. In a second disposable profile, a non-temporary installation of [Mozilla’s signed 0.1.0](https://addons.mozilla.org/firefox/downloads/file/5403605/transparency_engine-0.1.0.xpi) started in Standard mode. After selecting Strict in the shield, installing the signed 0.16.0 XPI over 0.1.0 preserved Strict. The shield still showed Strict and the extension reported 0.16.0 after restarting Firefox without reinstalling. This check covered a manual update. Automatic delivery and Android remain untested.
+
+Chrome and Edge have separate store submission processes. Their ZIPs can be [loaded manually](stage-16.md#install-in-a-separate-profile).
+
 ## Outstanding checks
 
-The [Windows workflow](../.github/workflows/stage-16-windows.yml) is prepared for a separate run on the Stage 16 branch. It requires saved and live Stage 16 results for the same installed browser version and retains the earlier checks. The [earlier Edge 159 timing and Chrome 159 observer investigations](stage-15-validation.md#timing-and-runner-warnings) remain open, including the Chrome 145 baseline warning. The timing checks still reject a one-millisecond future start.
-
-Keep these builds in the desktop pilot. Windows Server 2025 automation, physical Windows 11 toolbar and screen reader checks and the [voluntary participant exercise](stage-16-pilot.md) remain outstanding. No one has been recruited. The local checks provide no participant success rate or evidence for broader rollout.
+Physical Windows 11 toolbar and screen reader checks and the [voluntary participant exercise](stage-16-pilot.md) remain outstanding. No one has been recruited. Automated checks provide no participant success rate or evidence for broader rollout.

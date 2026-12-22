@@ -1,12 +1,14 @@
 # Stage 16 · What changed at this destination?
 
-**0.16.0 unsigned desktop builds** · [Checks and hashes](stage-16-validation.md) · [Privacy](privacy.md) · [Pilot guide](stage-16-pilot.md)
+**0.16.0 desktop pilot** · [Checks and hashes](stage-16-validation.md) · [Privacy](privacy.md) · [Pilot guide](stage-16-pilot.md)
 
 Use **Inspect** to compare earlier observations. Open the shield on the actual page to review controls that apply now. The two tools work independently.
 
 ## Install in a separate profile
 
 Turn off sync and autofill. Start in Standard mode with site access for the exercise. Keep other websites closed. Changing protection mode affects every tab in this profile.
+
+On Firefox desktop, [install the signed extension from Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/transparency-engine/). For a temporary Firefox installation or manual testing on Chrome and Edge, use the unsigned ZIPs below.
 
 | Browser | Load the test build |
 | --- | --- |
