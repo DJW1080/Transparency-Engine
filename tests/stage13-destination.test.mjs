@@ -66,6 +66,54 @@ test("five saves, two page hosts count only verified receipts and original match
     [receipt.checkpoint, receipt.fingerprint, Date.parse(receipt.issuedAt), expires]);
   assert.match(match.warnings.join(" "), /partial/i);
   assert.doesNotMatch(JSON.stringify(r), /rejected|static\.test|sub\.media|publicKey|snapshot|signature/i);
+
+  const choices = await DestinationHistory.choices(r.host, "shop.test", fiveSaves);
+  assert.deepEqual(choices.map(c => [c.id, c.rows]), [[13, []], [12, [3]], [9, [2, 4]]]);
+  assert.deepEqual(choices[2], {id:9, checkpoint:receipt.checkpoint, issued:Date.parse(receipt.issuedAt),
+    expires, partial:true, rows:[2,4]});
+  const pairResult = await ReceiptComparison.compare(fiveSaves[1].receipt, fiveSaves[2].receipt);
+  const view = DestinationHistory.projectPair(r.host, 9, 12, pairResult);
+  assert.equal(view.groups.length, 1);
+  assert.deepEqual(view.warnings, pairResult.warnings);
+  const [group] = view.groups;
+  assert.deepEqual([group.kind, group.a.total, group.b.total], ["changed", 2, 1]);
+  assert.deepEqual(group.a.observations.noStage, [{id:9, row:2}, {id:9, row:4}]);
+  assert.doesNotMatch(JSON.stringify(view), /sub\.media|static\.test|snapshot|signature|initiator/i);
+});
+
+test("pair preserves status and independently compares stage signals", async () => {
+  const host = "media.test";
+  const pairOf = async (before, after) => {
+    const a = await save(1,[canvas, ...before.map(e => request(host,e))]);
+    const b = await save(2,[...after.map(e => request(host,e)), canvas]);
+    const result = await ReceiptComparison.compare(a.receipt,b.receipt);
+    return DestinationHistory.projectPair(host,1,2,result).groups[0];
+  };
+  const ok = {status:200}, missing = {status:404}, redirect = {outcome:"redirected",status:307};
+  const status = await pairOf([ok],[missing]);
+  assert.equal(status.kind,"changed");
+  assert.deepEqual(status.a.outcomes, {"Completed · HTTP 200":[{id:1,row:2}]});
+  assert.deepEqual(status.b.outcomes, {"Completed · HTTP 404":[{id:2,row:1}]});
+  const swapped = await pairOf([ok, missing],[missing, ok]);
+  assert.equal(swapped.kind,"same");
+  assert.deepEqual(swapped.b.outcomes["Completed · HTTP 200"],[{id:2,row:2}]);
+  const response = await pairOf([ok],[{...ok,responseStage:true}]);
+  assert.equal(response.kind,"same");
+  assert.deepEqual(response.a.observations.response,[]);
+  assert.deepEqual(response.b.observations.response,[{id:2,row:1}]);
+  const cached = await pairOf([{...redirect,fromCache:true}],[{...redirect,fromCache:false}]);
+  assert.equal(cached.kind,"changed");
+  assert.deepEqual(cached.a.outcomes, {"Redirected · cached · HTTP 307":[{id:1,row:2}]});
+  assert.deepEqual(cached.a.observations.cache,[{id:1,row:2}]);
+  assert.deepEqual(cached.b.observations.cache,[]);
+  assert.equal((await pairOf([{...redirect,fromCache:false}],[redirect])).kind,"same");
+  const failed = await pairOf([{outcome:"failed"}],[{outcome:"failed",fromCache:true}]);
+  assert.equal(failed.kind,"same");
+  assert.deepEqual(failed.b.observations.cache,[{id:2,row:1}]);
+  assert.deepEqual(failed.b.outcomes, {Failed:[{id:2,row:1}]});
+  const implicit = await pairOf([{outcome:"cached"}],[{outcome:"cached",fromCache:true}]);
+  assert.deepEqual(implicit.a.observations.cache,[{id:1,row:2}]);
+  assert.deepEqual(implicit.b.observations.cache,[{id:2,row:1}]);
 });
 
 test("groups separate exact method and type while leaving HTTP status and context in the receipt", async () => {
@@ -171,6 +219,9 @@ test("only newest verified checkpoint copies count, overlapping records and diff
   const newest = {...first, id:8};
   const altered = {...structuredClone(first), id:9};
   altered.receipt.snapshot.partial = true;
+  const expired = {...first, id:11, expires:Date.now()};
+  const choices = await DestinationHistory.choices("media.test","shop.test",[first,second,altered,newest,expired]);
+  assert.deepEqual(choices.map(c => c.id),[8,2]);
   const pending = DestinationHistory.find("media.test", [first,second,altered,newest]);
   second.receipt.snapshot.site = "changed.test";
   newest.id = 10;

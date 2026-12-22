@@ -40,6 +40,8 @@ host on the same computer. The terminal counts requests that reach the server.</
 <button id="pair">Request two images together</button>
 <button id="redirect">Load a cacheable image through a redirect</button>
 <output id="result" aria-live="polite">No attempts yet</output>
+<button id="emptyPost">Send an empty test POST</button>
+<output id="postResult" aria-live="polite">This uses the same local destination as the image.</output>
 <h2>Trace a read</h2>
 <p>In Trace, enable email fields and start watching. This button reads a test address
 and makes an unrelated request for a counter. The address stays here.</p>
@@ -136,6 +138,16 @@ async function request(count, path) {
     results.filter(Boolean).length + ' of 2 images received'
   button.disabled = pair.disabled = redirect.disabled = false
   return results
+}
+document.querySelector('#emptyPost').onclick = async () => {
+  const output = document.querySelector('#postResult')
+  if (location.hostname !== 'localhost') return
+  try {
+    await fetch('http://127.0.0.1:' + location.port + '/pixel.png', {method:'POST', mode:'no-cors', credentials:'omit'})
+    output.textContent = 'Test finished. Check the POST row in the shield.'
+  } catch {
+    output.textContent = 'Test failed. Check the POST row in the shield.'
+  }
 }
 button.onclick = () => request(1)
 pair.onclick = () => request(2)

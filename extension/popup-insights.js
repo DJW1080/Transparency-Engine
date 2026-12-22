@@ -12,7 +12,7 @@
   function resource(type) {
     return ({
       main_frame: "page", sub_frame: "frame", xmlhttprequest: "fetch or XHR",
-      stylesheet: "style sheet", imageset: "image", csp_report: "security report"
+      stylesheet: "style sheet", imageset: "image set (imageset)", csp_report: "security report"
     })[type] || type.replaceAll("_", " ");
   }
 
@@ -64,22 +64,17 @@
     while (list.childElementCount > state.events.length) list.lastElementChild.remove();
   }
 
-  function observation(event, decision, observed, limit) {
-    observed.replaceChildren();
-    observed.append(node("strong", event.method + " " + resource(event.type)),
-      node("span", RequestInspector.outcome(event)));
-    const stages = RequestEvidence.stages(event);
-    if (stages.length) observed.append(node("span", stages.join(" → "), "insight-stages"));
-
-    let caution;
+  function observation(event, decision) {
+    const answers = RequestEvidence.explain(event);
     if (decision && event.action === "block") {
-      caution = event.outcome === "cancelled" ? "Firefox reported cancellation after the block decision. Delivery is unknown." :
+      const caution = event.outcome === "cancelled" ? "Firefox reported cancellation after the block decision. Delivery is unknown." :
         "Firefox could not confirm the requested block.";
+      answers.unknown = caution + " " + answers.unknown;
     } else if (event.outcome === "failed" && !event.responseStage) {
-      caution = "The cause is unknown. Even a failed request may have reached the server.";
-    } else caution = RequestEvidence.delivery(event);
-    limit.textContent = caution || "";
-    limit.hidden = !caution;
+      answers.unknown = "The cause is unknown. Even a failed request may have reached the server. " + answers.unknown;
+    }
+    for (const [id, text] of Object.entries(answers)) document.getElementById(id).textContent = text;
+    document.getElementById("stages").textContent = RequestEvidence.stages(event).join(" → ") || "None recorded";
   }
 
   // Streaming responses can stay unconfirmed indefinitely. Update just the
@@ -94,8 +89,7 @@
       panel.scrollTop = top;
     } else if (selected.sendStage !== latest.sendStage || selected.responseStage !== latest.responseStage ||
         selected.fromCache !== latest.fromCache || selected.status !== latest.status) {
-      observation(latest, decision, document.querySelector("#content .insight-facts"),
-        document.querySelector("#content .insight-limit"));
+      observation(latest, decision);
     }
   }
 
@@ -109,21 +103,29 @@
     const heading = node("div", "", "insight-header");
     heading.append(node("strong", event.host, "insight-host"),
       node("span", service.area + " · " + service.basis, "insight-basis"));
-    const observed = node("div", "", "insight-facts");
-    observed.setAttribute("aria-live", "polite");
-    const limit = node("p", "", "insight-limit");
-    content.append(heading, observed, node("p", service.note, "insight-note"), limit);
-    observation(event, decision, observed, limit);
-
-    const possible = node("div", "", "insight-possible");
-    possible.append(node("h3", "What it could reveal"), node("p", service.possible),
-      node("p", "Missing stages are inconclusive. Request contents and what a service received or kept are unknown.", "insight-limit"));
-    content.append(possible);
+    const explanation = node("div", "");
+    explanation.id = "requestExplanation";
+    for (const [id, question, style] of [
+      ["observed", "What did the browser record?", "insight-facts"],
+      ["possible", "What could that reveal?", "insight-possible"],
+      ["unknown", "What is unknown?", "insight-limit"],
+      ["next", "What can I check?"]
+    ]) {
+      const answer = node("p", "", style);
+      answer.id = id;
+      if (id === "observed") answer.setAttribute("aria-live", "polite");
+      explanation.append(node("h3", question), answer);
+    }
+    content.append(heading, node("p", service.note, "insight-note"), explanation);
 
     const facts = node("dl", "", "insight-details");
     const field = (label, value) => facts.append(node("dt", label), node("dd", value));
     field("Activity ID", String(event.id));
     field("Page", state.site);
+    field("Request", event.method + " " + resource(event.type));
+    const stages = node("dd", "", "insight-stages");
+    stages.id = "stages";
+    facts.append(node("dt", "Stages"), stages);
     field("Company", company ? company.name + " · Host association only" : "No reviewed match");
     if (company) {
       field("Organisation", company.organisation.text);
@@ -140,6 +142,7 @@
     field("Observed", new Date(event.time).toLocaleString("en-AU"));
     if (service.source) field("Reference", service.source);
     content.append(facts);
+    observation(event, decision);
   }
 
   // Compare only retained rows in the original document. These are starts
@@ -186,24 +189,264 @@
       latest.events.some(e => e.kind === "request" && (id == null || e.id === id));
   }
 
-  function tabControls({command, show, button, actions, back, change, detail, fail, subdomains}) {
+  // The same edit guard applies to Home and to the review. Keep the exact
+  // values attached to the displayed buttons, including a null page ID.
+  function editTarget(state) {
+    const {tabId, site, pageId, controlRevision} = state;
+    if (!Number.isSafeInteger(tabId) || typeof site !== "string" || pageId === undefined || !controlRevision) return null;
+    return {tabId, site, pageId, controlRevision};
+  }
+
+  const sessionUnknown = state => state.sessionWarning ?? state.ruleWarning;
+
+  function protections({command, show, refresh, fail, subdomains}, pattern) {
+    const get = id => document.getElementById(id);
+    const visiting = site => site + (subdomains ? " and its subdomains" : " only");
+    const description = (rule, site) => pattern(rule) + " on " + visiting(site);
+    const result = node("p", "", subdomains ? "callout" : "notice");
+    result.id = "homeProtectionStatus";
+    result.setAttribute("role", "status");
+    result.hidden = true;
+    get("grant").after(result);
+    let review, homeRevision, confirmed;
+
+    function home(state) {
+      let revoke = get("revoke");
+      const target = editTarget(state);
+      const grant = state.grant;
+      if (confirmed && (!target || grant || sessionUnknown(state) || confirmed.site !== state.site ||
+          confirmed.pageId !== state.pageId || (confirmed.revision && confirmed.revision !== state.controlRevision))) {
+        confirmed = null;
+      }
+      if (confirmed) confirmed.revision = state.controlRevision;
+      const message = confirmed?.message || "";
+      result.hidden = !message;
+      if (result.textContent !== message) result.textContent = message;
+      // A press that began on the old button must not finish on a replacement
+      // allowance, even when its destination and type look identical.
+      if (homeRevision && homeRevision !== state.controlRevision) {
+        const focused = document.activeElement === revoke;
+        const next = revoke.cloneNode(true);
+        revoke.replaceWith(next);
+        revoke = next;
+        if (focused) get("tabBlocks").focus();
+      }
+      homeRevision = grant && state.controlRevision;
+      revoke.disabled = !target || !grant || Boolean(sessionUnknown(state));
+      revoke.onclick = revoke.disabled ? null : async () => {
+        if (!revoke.isConnected || revoke.disabled) return;
+        const focused = document.activeElement === revoke;
+        revoke.disabled = true;
+        get("error").hidden = true;
+        try {
+          await command("revoke", {...target, grant});
+          const label = description({...grant, method:"GET"}, grant.site || target.site);
+          if (!get("home").hidden) confirmed = {site:target.site, pageId:target.pageId,
+            message:"Revoked allowance for " + label + "."};
+        } catch (error) { fail(error); }
+        await refresh().catch(fail);
+        if (focused && document.activeElement === document.body) get("tabBlocks").focus();
+      };
+    }
+
+    function open() {
+      show("Tab protections");
+      const reload = node("button", "Refresh");
+      reload.id = "refreshProtections";
+      const status = node("p", "Checking tab protections…");
+      status.id = "protectionStatus";
+      status.setAttribute("role", "status");
+      const panel = node("div", "");
+      panel.id = "protectionReview";
+      const help = node("details", "");
+      help.id = "protectionHelp";
+      help.append(node("summary", "How these rules work"),
+        node("p", "Rules cover the exact destination, method and resource type on HTTP and HTTPS across all paths and ports. A matching scope alone cannot show that a rule took effect."),
+        node("p", "Tab blocks survive navigation, Clear and mode changes. Removing a block restores normal evaluation under the remaining rules. It never creates or restores an allowance."),
+        node("p", subdomains ?
+          "An allowance can cover repeated matching third-party GETs, including on return visits and after the background worker sleeps." :
+          "An allowance covers the next matching GET for up to 60 seconds. Use, attempted navigation or Firefox suspending the extension can end it sooner."),
+        node("p", "Only one allowance per tab. Replacement, revocation, changing mode, Clear, closing the tab or ending the session can end it."));
+      get("content").append(reload, status, panel, help);
+      review = {panel, status, controls:new Map(), read:0};
+      reload.onclick = refreshProtections;
+      return refreshProtections();
+    }
+
+    function close() {
+      clearTimeout(review?.timer);
+      review = null;
+      confirmed = null;
+    }
+
+    async function refreshProtections() {
+      const view = review;
+      if (!view?.panel.isConnected || view.writing) return;
+      const read = ++view.read;
+      let state;
+      try { state = await command("state", {reviewProtections:true}); }
+      catch { state = null; }
+      if (view !== review || !view.panel.isConnected || read !== view.read) return;
+      // An activity update can arrive on every request. Avoid detaching a
+      // focused or pressed button when the displayed controls did not change.
+      const key = JSON.stringify(state && [editTarget(state), state.site, state.mode, state.access,
+        state.ruleWarning, state.modeWarning, state.sessionWarning, state.settingsWarning, state.storageWarning,
+        state.blocksWarning, state.blocks, state.grant]);
+      if (view.key === key) return;
+      // Keep the edit result through its own readback only.
+      if (view.key !== null) view.status.textContent = "";
+      view.key = key;
+      renderReview(view, state);
+    }
+
+    async function edit(view, type, data, label, focus) {
+      if (view !== review || !view.panel.isConnected || view.writing) return;
+      view.writing = true;
+      view.read++;
+      view.focus = focus;
+      for (const [button, target] of view.controls) if (target.label) button.disabled = true;
+      view.status.className = "";
+      view.status.textContent = "Checking the change…";
+      try {
+        await command(type, data);
+        view.status.textContent = (type === "revoke" ? "Revoked allowance for " : "Removed block for ") + label + ".";
+      } catch (error) {
+        view.status.className = "protection-warning";
+        view.status.textContent = "Could not confirm this change. " + (error?.message || "Check the current controls and choose again.");
+      }
+      view.writing = false;
+      if (view !== review) return;
+      view.key = null;
+      await refreshProtections();
+    }
+
+    function renderReview(view, state) {
+      const {panel, controls} = view;
+      const previous = controls.get(document.activeElement) || view.focus;
+      view.focus = null;
+      clearTimeout(view.timer);
+      controls.clear();
+      panel.replaceChildren();
+      const target = state && editTarget(state);
+      const modeUnknown = !state || (state.modeWarning ?? state.ruleWarning);
+      const unavailable = !state || sessionUnknown(state);
+      const mode = modeUnknown ? "Mode unknown" : state.mode === "strict" ? "Strict" : "Standard";
+      panel.append(node("strong", (state?.site || "Current page unknown") + " · " + mode));
+      const warnings = [];
+      if (state && !state.access) warnings.push("Limited site access. Coverage and whether rules apply here are uncertain.");
+      if (state?.settingsWarning) warnings.push("Saved settings unavailable. Temporary Strict applies without saved site rules.");
+      if (state?.storageWarning) warnings.push("Session storage unavailable. Some activity may be missing.");
+      if (!target) warnings.push("Could not check all protections. Refresh to check again.");
+      else if (modeUnknown) warnings.push("Could not check the mode for all sites. Choose Refresh.");
+      if (warnings.length) panel.append(node("p", warnings.join(" "), "protection-warning"));
+      panel.append(node("p", "Matching tab blocks take priority."));
+
+      function section(id, title) {
+        const part = node("section", "");
+        part.id = id;
+        const heading = node("h3", title);
+        heading.id = id + "Title";
+        heading.tabIndex = -1;
+        controls.set(heading, {id});
+        part.setAttribute("aria-labelledby", heading.id);
+        part.append(heading);
+        panel.append(part);
+        return part;
+      }
+      function group(site) {
+        if (!state.access || !state.site) return "Page scope unknown";
+        return state.site === site || (subdomains && state.site.endsWith("." + site)) ?
+          "On this page" : "Other sites in this tab";
+      }
+      function entry(part, rule, index) {
+        const isGrant = index === undefined;
+        const request = isGrant ? {...rule, method:"GET"} : rule;
+        const site = rule.site || state.site;
+        const card = node("div", "", "tab-rule");
+        part.append(card);
+        card.append(node("strong", pattern(request)), node("p", "While visiting " + visiting(site), "page-scope"));
+        const action = node("button", isGrant ? "Revoke allowance" : "Remove block");
+        action.id = isGrant ? "revokeAllowance" : "removeBlock-" + index;
+        const label = description(request, site);
+        const focus = {id:part.id, label:action.textContent + " for " + label};
+        controls.set(action, focus);
+        action.setAttribute("aria-label", focus.label);
+        action.disabled = !target;
+        action.onclick = () => {
+          if (!action.isConnected || action.disabled) return;
+          return isGrant ? edit(view, "revoke", {...target, grant:rule}, label, focus) :
+            edit(view, "removeBlock", {...target, block:rule}, label, focus);
+        };
+        if (!isGrant) {
+          card.append(node("p", "Until you remove it, close the tab or end the session"));
+        } else if (subdomains) {
+          card.append(node("p", "Repeated third-party GETs in this tab and session"));
+        } else {
+          const left = node("p", "");
+          left.id = "allowanceCountdown";
+          left.setAttribute("aria-live", "off");
+          card.append(left);
+          function countdown() {
+            if (!left.isConnected) return;
+            const ms = rule.expires - Date.now();
+            const seconds = Math.ceil(ms / 1000);
+            if (ms <= 0) {
+              left.textContent = "Expired";
+              if (document.activeElement === action) view.focus = focus;
+              action.disabled = true;
+              return refreshProtections();
+            }
+            left.textContent = "Next GET · " + seconds + (seconds === 1 ? " second left" : " seconds left");
+            view.timer = setTimeout(countdown, Math.min(ms, 1000));
+          }
+          countdown();
+        }
+        card.append(action);
+      }
+
+      const blocks = section("tabBlockList", "Tab blocks");
+      if (unavailable || state.blocksWarning || !Array.isArray(state.blocks)) {
+        blocks.append(node("p", "Could not check tab blocks. Choose Refresh.", "protection-warning"));
+      } else if (!state.blocks.length) {
+        blocks.append(node("p", "No tab blocks."));
+      } else {
+        const groups = new Map([["On this page", []], ["Other sites in this tab", []], ["Page scope unknown", []]]);
+        state.blocks.forEach((block, i) => groups.get(group(block.site)).push([block, i]));
+        for (const [name, matches] of groups) {
+          if (!matches.length) continue;
+          blocks.append(node("h4", name));
+          for (const [block, i] of matches) entry(blocks, block, i);
+        }
+      }
+
+      const allowance = section("temporaryAllowance", "Temporary allowance");
+      const grant = state?.grant;
+      if (unavailable || grant === undefined) {
+        allowance.append(node("p", "Could not check the allowance. Choose Refresh.", "protection-warning"));
+      } else if (!grant || (!subdomains && grant.expires <= Date.now())) {
+        allowance.append(node("p", "No temporary allowance."));
+      } else {
+        allowance.append(node("h4", group(grant.site || state.site)));
+        entry(allowance, grant);
+      }
+
+      if (previous) {
+        const match = [...controls].find(([element, key]) => !element.disabled && key.id === previous.id && key.label === previous.label);
+        (match?.[0] || get(previous.id + "Title")).focus();
+      }
+    }
+    return {open, close, home, refreshProtections};
+  }
+
+  function tabControls(options) {
+    const {command, show, button, actions, back, change, detail, fail, subdomains} = options;
     const content = document.getElementById("content");
     const list = document.getElementById("tabBlocks");
     const visiting = site => site + (subdomains ? " and its subdomains" : "");
     const pattern = e => e.method + " · " + resource(e.type) + " · " + e.host;
     const limits = "All HTTP and HTTPS paths and ports on this exact host. Applies on return visits until you remove it, close this tab or end the session.";
-    function showBlocks(state) {
-      show("Tab blocks");
-      content.append(node("p", "These rules take priority over exceptions and stay in place when you clear activity or change modes. Removing a block restores the remaining rules" +
-        (subdomains ? "." : ", including saved allowances.")));
-      state.blocks.forEach((block, i) => {
-        const item = node("div", "", "tab-rule");
-        const remove = button("removeBlock-" + i, "Remove", () => change("removeBlock", {block}));
-        remove.setAttribute("aria-label", "Remove block for " + pattern(block) + " on " + visiting(block.site));
-        item.append(node("h3", pattern(block)), node("p", "While visiting " + visiting(block.site)), remove);
-        content.append(item);
-      });
-    }
+    const reviewPanel = protections(options, pattern);
+    list.onclick = reviewPanel.open;
     const panel = document.getElementById("protectionCheck");
     const heading = panel.querySelector(".check-heading");
     const get = id => document.getElementById(id);
@@ -333,7 +576,7 @@
       const controls = [button("inspectLiveRow", "Inspect request", () => detail(event))];
       if (blocked) {
         content.append(node("p", "An existing tab block covers this request."));
-        controls.push(button("manageLive", "Manage tab blocks", () => showBlocks(state)));
+        controls.push(button("manageLive", "Manage tab blocks", reviewPanel.open));
       } else if (!event.canBlock || !state.access || state.blocksWarning || state.settingsWarning || state.ruleWarning) {
         content.append(node("p", "A tab block is unavailable. Check site access, rule status and request type."));
       } else if (!Policy.guidedImage(state, target)) {
@@ -367,14 +610,12 @@
         findOnPage(state);
       };
       renderCheck(state);
-      list.hidden = !state.blocks.length;
+      reviewPanel.home(state);
       if (!panel.hidden && list.parentElement !== heading) heading.insertBefore(list, get("undoBlock"));
       if (panel.hidden && list.parentElement === heading) panel.after(list);
-      const count = state.blocks.length;
-      const label = panel.hidden ? "Tab blocks (" + count + ") · Manage" : "Manage (" + count + ")";
+      const label = panel.hidden && state.blocks.length && !sessionUnknown(state) && !state.blocksWarning ?
+        "Tab protections · Manage" : "Tab protections";
       if (list.textContent !== label) list.textContent = label;
-      list.setAttribute("aria-label", "Manage tab blocks (" + count + ")");
-      list.onclick = () => showBlocks(state);
     }
     function confirm(state, event, target) {
       show("Block matching requests?");
@@ -422,13 +663,14 @@
     }
     function addButton(buttons, state, event) {
       if (state.blocks.some(b => Policy.matchesBlock(b, state.site, event, subdomains))) {
-        buttons.push(button("manageBlocks", "Manage tab blocks", () => showBlocks(state)));
+        buttons.push(button("manageBlocks", "Manage tab blocks", reviewPanel.open));
         return true;
       }
       if (event.canBlock) buttons.push(button("blockMatch", "Block in this tab", () => confirm(state, event)));
       return false;
     }
-    return {render, addButton, confirmMode, checkPicker};
+    return {render, addButton, confirmMode, checkPicker,
+      refreshProtections:reviewPanel.refreshProtections, closeProtections:reviewPanel.close};
   }
 
   // Only the home button creates a fresh snapshot. Reuse the signed record
@@ -452,6 +694,15 @@
   }
 
   const extension = globalThis.browser ?? globalThis.chrome;
+  function watchTab(tabId, update) {
+    window.addEventListener("focus", update);
+    extension.permissions.onAdded.addListener(update);
+    extension.permissions.onRemoved.addListener(update);
+    extension.tabs.onUpdated.addListener((id, changes) => {
+      if (id === tabId && (changes.status || changes.url)) update();
+    });
+    extension.tabs.onRemoved.addListener(id => { if (id === tabId) update(); });
+  }
   function privacyTools(content, button, paragraph) {
     paragraph(content, "Local history", "Only snapshots you choose to save in Inspect go into local history. Anyone using this browser profile can read them. Open history to review or delete them.");
     content.append(button("openHistory", "Open local history ↗", () =>
@@ -503,6 +754,6 @@
 
   const privacy = "Receipts can include initiating and destination hosts, times, preparation to send, response starts, outcomes and fixed endpoint labels. They exclude paths, queries, cookies, request bodies and browser request IDs.";
   globalThis.PopupInsights = Object.freeze({
-    row, timeline, detail, refreshDetail, bindInspect, bindTrace, stopTrace, clearActivity, resource, privacy, privacyTools, tabControls, pickerCurrent, protectionCheck
+    row, timeline, detail, refreshDetail, bindInspect, bindTrace, stopTrace, clearActivity, resource, privacy, privacyTools, tabControls, watchTab, pickerCurrent, protectionCheck
   });
 })();

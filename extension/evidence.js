@@ -38,6 +38,33 @@
     }
   }
 
+  // One row only. A directory entry can describe a possible use, but never
+  // supplies an observation about the contents or the recipient.
+  function explain(event) {
+    if (event?.kind !== "request") return null;
+    const signals = stages(event);
+    const facts = [event.method + " to " + event.host, ...signals, RequestInspector.outcome(event)];
+    const limits = [delivery(event)];
+    if (event.fromCache === true && !["cached", "redirected"].includes(event.outcome)) {
+      facts.push("Cache reported");
+      if (event.outcome === "unconfirmed") limits.push("The final outcome is unknown.");
+      if (event.outcome === "failed" || event.outcome === "cancelled") {
+        limits.push("Some data may already have left the browser.");
+      }
+    }
+    if (event.status >= 400 && (event.outcome === "cached" ||
+        (event.outcome === "completed" && event.fromCache === true))) {
+      limits.push("The cached response reported an HTTP error.");
+    }
+    if (!signals.length) limits.push("No send or response signal was recorded.");
+    if (event.type === "script") limits.push("We cannot tell whether the code ran.");
+    limits.push("Request contents and what anyone received or kept are unknown.");
+    const next = event.outcome === "redirected" ? "Check each redirect step separately." :
+      "Open Tab protections in the shield on the page you want to check.";
+    return {observed:facts.join(" · "), possible:RequestInspector.describe(event).possible,
+      unknown:limits.join(" "), next};
+  }
+
   // Only use original positions from summarise(), including gaps for canvas
   // entries. A single request can supply evidence for several observations.
   function pageSummary(snapshot, report) {
@@ -115,5 +142,5 @@
     }
     return "Rows " + new Intl.ListFormat("en-AU").format(parts);
   }
-  globalThis.RequestEvidence = Object.freeze({stages, delivery, pageSummary, sourceRows});
+  globalThis.RequestEvidence = Object.freeze({stages, delivery, explain, pageSummary, sourceRows});
 })();

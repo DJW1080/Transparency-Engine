@@ -36,7 +36,7 @@ ARCHIVES = {
         "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/9f23c1fb-a743-4cb6-b882-100a949c53ab/MicrosoftEdgeEnterpriseX64.msi",
         "9c8bfc0a2b32eb8843732d334fae4de72fb6801b5e0f8d45461d4a6244a2ab9c")
 }
-CANDIDATE = "0.15.0"
+CANDIDATE = "0.16.0"
 MINIMUM = {"firefox": 140, "chrome": 145, "edge": 145}
 
 
@@ -125,6 +125,7 @@ MILESTONES = {
 def report(line):
     # Never copy free-form text from a page, assertion, network log or profile into public CI.
     if (line in MILESTONES or BANNER.fullmatch(line) or
+            re.fullmatch(r"Verified Stage 16 (?:chrome|edge|firefox) (?:saved comparison and explanations|tab protections)", line) or
             re.fullmatch(r"Verified Stage 15 (?:chrome|edge|firefox) destination evidence", line) or
             re.fullmatch(r"Verified Stage 14 (?:chrome|edge|firefox) destination investigation and guided undo", line) or
             re.fullmatch(r"History save (?:stored|busy|empty|error|ready|unknown)", line) or
@@ -196,6 +197,20 @@ def verify_candidate(browser, track, log):
         raise ValueError("Expected one installed candidate extension banner")
 
 
+def verify_stage16(browser, track, search, live):
+    # Neither a successful saved review nor a different installation can
+    # substitute for exercising the controls on the very same browser build.
+    versions = set()
+    for log, feature in ((search, "saved comparison and explanations"), (live, "tab protections")):
+        verify_candidate(browser, track, log)
+        versions.update(match[2] for line in log.splitlines() if (match := BANNER.fullmatch(line)))
+        results = [line for line in log.splitlines() if line.startswith("Verified Stage 16 ")]
+        if results != [f"Verified Stage 16 {browser} {feature}"]:
+            raise ValueError("Missing, mixed or incorrect Stage 16 result for " + feature)
+    if len(versions) != 1:
+        raise ValueError("Browser changed between the saved review and the live controls")
+
+
 def verify_stage15(browser, track, log):
     verify_candidate(browser, track, log)
     results = [line for line in log.splitlines() if line.startswith("Verified Stage 15 ")]
@@ -255,8 +270,8 @@ def main():
     args = parser.parse_args()
     if not (sys.platform == "win32" and os.getenv("GITHUB_ACTIONS") == "true" and
             os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and
-            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-15"):
-        parser.error("Only run on the disposable GitHub-hosted Stage 15 Windows jobs")
+            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-16"):
+        parser.error("Only run on the disposable GitHub-hosted Stage 16 Windows jobs")
     os.chdir(ROOT)
     print(platform.platform(), platform.version(), args.browser, args.track)
     os.environ["PYTHON"] = sys.executable
@@ -300,7 +315,7 @@ def main():
             raise ValueError("Missing Stage 11 block and undo results")
         print("Verified Stage 11 block and undo. Optional image 1/0/1, stock 1/1/1.")
         log = run(*driver, "--rounds", rounds)
-        verify_version(browser, args.track, log)
+        verify_stage16(browser, args.track, search, log)
         cycles = (f"Checked 0, 1, 0 image requests at the local server over {rounds} round(s)" if browser == "firefox"
                   else f"Verified 0 / 2 / 0 at the server across {rounds} cycle(s).")
         if cycles not in log.splitlines():

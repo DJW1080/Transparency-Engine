@@ -12,6 +12,8 @@ const source = readFileSync(new URL("../extension/background.js", import.meta.ur
 const popup = {id:"pilot", url:"moz-extension://pilot/popup.html"};
 const page = {tabId:11, url:"https://shop.test/", method:"GET", type:"main_frame", requestId:"1"};
 const image = {...page, requestId:"2", url:"https://media.test/a?secret", type:"image", thirdParty:true};
+const review = ({tabId, site, pageId, controlRevision}, fields) =>
+  ({tabId, site, pageId, controlRevision, ...fields});
 
 async function commit(browser, url = page.url, documentId = crypto.randomUUID()) {
   browser.tabs.get = async () => ({url});
@@ -21,14 +23,15 @@ async function commit(browser, url = page.url, documentId = crypto.randomUUID())
 }
 
 function firefox(session = {}, local = {}, setup) {
-  const event = () => ({addListener(fn, filter, extras) { this.fire = fn; this.extras = extras; }});
+  const event = () => ({addListener(fn, filter, extras) { this.fire = fn; this.filter = filter; this.extras = extras; }});
   const store = data => ({
     get: async () => structuredClone(data),
     set: async values => Object.assign(data, structuredClone(values)),
     remove: async key => delete data[key]
   });
   const browser = {
-    runtime:{id:"pilot", onMessage:event(), getURL:path => "moz-extension://pilot/" + path},
+    runtime:{id:"pilot", onMessage:event(), getURL:path => "moz-extension://pilot/" + path,
+      getManifest:() => ({version:"0.16.0"}), sendMessage:async () => {}},
     tabs:{onUpdated:event(), onRemoved:event(), get: async () => ({url:page.url})},
     permissions:{contains: async () => true},
     storage:{local:store(local), session:store(session)},
@@ -37,7 +40,7 @@ function firefox(session = {}, local = {}, setup) {
     action:{setBadgeText: async () => {}}
   };
   setup?.(browser);
-  vm.runInNewContext(source, { browser, TabNavigation, Engine, RequestInspector, Policy, crypto, setTimeout,
+  vm.runInNewContext(source, { browser, TabNavigation, Engine, RequestInspector, Policy, crypto, setTimeout, Date,
     Receipts:{create:snapshot => snapshot} });
   const before = browser.webRequest.onBeforeRequest.fire;
   const command = (type, data) => browser.runtime.onMessage.fire({type, tabId:page.tabId, ...data}, popup);
@@ -46,8 +49,273 @@ function firefox(session = {}, local = {}, setup) {
     const {pageId,site} = await state();
     return command(type, {site,pageId,eventId:2,...data});
   };
-  return {browser,before,state,change};
+  return {browser,before,state,change,command};
 }
+
+async function blockedImage(session = {}) {
+  const harness = firefox(session, {mode:"strict"});
+  await harness.before(page);
+  await commit(harness.browser);
+  await harness.before(image);
+  harness.browser.webRequest.onErrorOccurred.fire({...image, error:"NS_ERROR_ABORT"});
+  return harness;
+}
+
+test("Firefox: a stale removal cannot affect a replacement", async () => {
+  const {state, change, command} = await blockedImage();
+  await change("blockMatch");
+  const first = await state();
+  const remove = review(first, {block:first.blocks[0]});
+  await command("removeBlock", remove);
+  await change("blockMatch");
+  await assert.rejects(command("removeBlock", remove));
+  const current = await state();
+  assert.deepEqual(current.blocks, first.blocks);
+  assert.notEqual(current.controlRevision, first.controlRevision);
+  assert.equal(current.tabId, page.tabId);
+  assert.ok(current.controlRevision);
+  for (const bad of [{controlRevision:undefined}, {tabId:undefined}, {tabId:12}, {site:"else.test"}, {pageId:null},
+    {block:{...remove.block, method:"POST"}}, {block:{...remove.block, extra:true}}]) {
+    await assert.rejects(command("removeBlock", review(current, {block:remove.block, ...bad})));
+  }
+  const valid = review(current, {block:current.blocks[0]});
+  const results = await Promise.allSettled([command("removeBlock",valid), command("removeBlock",valid)]);
+  assert.equal(results.filter(r => r.status === "fulfilled").length, 1);
+  assert.equal((await state()).blocks.length, 0);
+  assert.ok((await state()).check.undo);
+});
+
+test("Firefox revocation requires the displayed grant even when replacement has identical scope and expiry", async t => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const {browser, state, change, command, before} = await blockedImage();
+  const signals = [];
+  browser.runtime.sendMessage = async msg => { signals.push(structuredClone(msg)); };
+  await change("once");
+  const first = await state();
+  const stale = review(first, {grant:first.grant});
+  await change("once");
+  await assert.rejects(command("revoke", stale));
+  const current = await state();
+  assert.deepEqual(current.grant, first.grant);
+  assert.notEqual(current.controlRevision, first.controlRevision);
+  const revoke = review(current, {grant:current.grant});
+  for (const bad of [{controlRevision:undefined}, {grant:undefined}, {tabId:12},
+    {grant:{...current.grant, expires:current.grant.expires+1}}, {grant:{...current.grant, extra:true}}]) {
+    await assert.rejects(command("revoke", {...revoke, ...bad}));
+  }
+  await command("revoke", revoke);
+  await assert.rejects(command("revoke", revoke));
+  assert.equal((await state()).grant, null);
+  await change("once");
+  const used = await state();
+  assert(!(await before(image)).cancel);
+  await assert.rejects(command("revoke", review(used, {grant:used.grant})));
+  assert.notEqual((await state()).controlRevision, used.controlRevision);
+  await change("once");
+  const expired = await state();
+  now += 60000;
+  await assert.rejects(command("revoke", review(expired, {grant:expired.grant})));
+  assert.notEqual((await state()).controlRevision, expired.controlRevision);
+  assert.equal((await state()).grant, null);
+  assert.ok(signals.length >= 7);
+  for (const msg of signals) assert.deepEqual(msg, {type:"protectionsChanged"});
+});
+
+test("Firefox checks the displayed block after a slow read even if only the allowance changed", async t => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const {browser, before, state, change, command} = await blockedImage();
+  await before({...image, requestId:"3", method:"POST", type:"xmlhttprequest"});
+  await change("blockMatch", {eventId:3});
+  for (const update of [
+    () => change("once"),
+    () => before(image),
+    () => { now += 60000; },
+    () => commit(browser, "https://else.test")
+  ]) {
+    await change("once");
+    const current = await state();
+    const started = Promise.withResolvers(), lookup = Promise.withResolvers();
+    browser.permissions.contains = () => { started.resolve(); return lookup.promise; };
+    const removing = command("removeBlock", review(current, {block:current.blocks[0]}));
+    await started.promise;
+    browser.permissions.contains = async () => true;
+    await update();
+    lookup.resolve(true);
+    await assert.rejects(removing, /changed/);
+    assert.deepEqual((await state()).blocks, current.blocks);
+  }
+});
+
+test("Firefox binds reviews to one tab, including when no page can be identified", async () => {
+  const block = {site:"shop.test", host:"media.test", method:"GET", type:"image"};
+  const session = {"blocks:11":[block], "blocks:12":[block]};
+  const {browser, state, command} = firefox(session);
+  browser.tabs.get = async () => ({url:"about:blank"});
+  const a = await state(), b = await command("state", {tabId:12});
+  assert.equal(a.pageId, null);
+  assert.equal(a.site, "");
+  assert.notEqual(a.controlRevision, b.controlRevision);
+  const edit = review(a, {block});
+  await assert.rejects(command("removeBlock", {...edit, pageId:undefined}));
+  await assert.rejects(command("removeBlock", {...edit, tabId:12}));
+  await command("removeBlock", edit);
+  assert.equal((await command("state", {tabId:12})).controlRevision, b.controlRevision);
+  assert.deepEqual(session["blocks:12"], [block]);
+});
+
+test("Firefox invalidates an unknown page review on loading without a URL or request", async () => {
+  const block = {site:"shop.test", host:"media.test", method:"GET", type:"image"};
+  const {browser, state, command} = firefox({"blocks:11":[block]}, {}, api => {
+    api.tabs.get = async id => ({id});
+    api.permissions.contains = async () => false;
+  });
+  const first = await state();
+  assert.equal(first.pageId, null);
+  const update = browser.tabs.onUpdated;
+  assert.ok(update.filter.properties.includes("status"));
+  update.fire(page.tabId, {status:"loading"});
+  const loading = await state();
+  update.fire(page.tabId, {status:"complete"});
+  await assert.rejects(command("removeBlock", review(first, {block})));
+  const current = await state();
+  assert.notEqual(current.controlRevision, first.controlRevision);
+  assert.equal(current.controlRevision, loading.controlRevision);
+  assert.deepEqual(current.blocks, [block]);
+  await command("removeBlock", review(current, {block}));
+});
+
+test("a late Firefox tab lookup cannot replace a newer page when rejecting a stale removal", async () => {
+  const {browser, state, before, change, command} = await blockedImage();
+  await change("blockMatch");
+  const first = await state();
+  const started = Promise.withResolvers(), lookup = Promise.withResolvers();
+  browser.tabs.get = () => { started.resolve(); return lookup.promise; };
+  const removing = command("removeBlock", review(first, {block:first.blocks[0]}));
+  await started.promise;
+  const destination = "https://else.test/";
+  await before({...page, url:destination, requestId:"3"});
+  await commit(browser, destination);
+  await before({...image, requestId:"4"});
+  browser.webRequest.onErrorOccurred.fire({...image, requestId:"4", error:"NS_ERROR_ABORT"});
+  await change("once");
+  const current = await state();
+  assert.equal(current.events.length, 2);
+  assert.ok(current.grant);
+  lookup.resolve({url:page.url});
+  await assert.rejects(removing);
+  const fresh = await state();
+  assert.equal(fresh.pageId, current.pageId);
+  assert.equal(fresh.controlRevision, current.controlRevision);
+  assert.deepEqual(fresh.events, current.events);
+  assert.deepEqual(fresh.grant, current.grant);
+  assert.deepEqual(fresh.blocks, current.blocks);
+});
+
+test("Firefox reviews survive ordinary requests but expire on controls, navigation and restart", async () => {
+  const session = {};
+  const {browser, before, state, change, command} = await blockedImage(session);
+  await change("blockMatch");
+  const first = await state();
+  await before(image);
+  await before({...page, tabId:12});
+  assert.equal((await state()).controlRevision, first.controlRevision);
+  for (const update of [
+    () => before({...page, requestId:"reload"}), () => commit(browser),
+    () => change("mode", {mode:"standard"}), () => change("clear"),
+    () => { browser.permissions.contains = async () => false; }
+  ]) {
+    const current = await state();
+    await update();
+    await assert.rejects(command("removeBlock", review(current, {block:current.blocks[0]})));
+    assert.notEqual((await state()).controlRevision, current.controlRevision);
+  }
+  await settle();
+  const latest = await state();
+  assert.doesNotMatch(JSON.stringify(session), /controlRevision/);
+  assert(!JSON.stringify(session).includes(latest.controlRevision));
+  assert(!("controlRevision" in await change("receipt")));
+  const restarted = firefox(structuredClone(session));
+  assert.equal((await restarted.state()).pageId, latest.pageId);
+  await assert.rejects(restarted.command("removeBlock", review(latest, {block:latest.blocks[0]})));
+  assert.equal((await restarted.state()).blocks.length, 1);
+});
+
+test("Firefox reads page, allowance and blocks together after a slow access lookup", async () => {
+  const {browser, state, change} = await blockedImage();
+  await change("once");
+  const started = Promise.withResolvers(), lookup = Promise.withResolvers();
+  browser.permissions.contains = () => { started.resolve(); return lookup.promise; };
+  const pending = state();
+  await started.promise;
+  browser.permissions.contains = async () => true;
+  await change("blockMatch");
+  await commit(browser, "https://else.test");
+  lookup.resolve(true);
+  const resolved = await pending;
+  assert.equal(resolved.site, "else.test");
+  assert.equal(resolved.grant, null);
+  assert.equal(resolved.blocks.length, 1);
+  assert.equal(resolved.controlRevision, (await state()).controlRevision);
+});
+
+test("Firefox popups cannot submit two different removals against the same review", async () => {
+  const {browser, before, state, change, command} = await blockedImage();
+  await before({...image, requestId:"3", method:"POST", type:"xmlhttprequest"});
+  await change("blockMatch", {eventId:3});
+  await change("once");
+  const current = await state();
+  const submitted = Promise.withResolvers(), pending = Promise.withResolvers();
+  browser.storage.session.remove = () => { submitted.resolve(); return pending.promise; };
+  const removing = command("removeBlock", review(current, {block:current.blocks[0]}));
+  await submitted.promise;
+  const revoke = review(current, {grant:current.grant});
+  await assert.rejects(command("revoke", revoke));
+  pending.resolve();
+  await removing;
+  await assert.rejects(command("revoke", revoke));
+  const fresh = await state();
+  assert.deepEqual(fresh.grant, current.grant);
+  await command("revoke", review(fresh, {grant:fresh.grant}));
+});
+
+test("Firefox navigation after submission refreshes the view without replay, including tab closure", async () => {
+  for (const close of [false,true]) {
+    const session = {};
+    const {browser, before, state, change, command} = await blockedImage(session);
+    await change("blockMatch");
+    await before({...image, requestId:"3", type:"script"});
+    await change("blockMatch", {eventId:3, replaceCheck:(await state()).check.token});
+    const current = await state();
+    const submitted = Promise.withResolvers(), pending = Promise.withResolvers();
+    let writes = 0;
+    const save = browser.storage.session.set;
+    browser.storage.session.set = async values => {
+      if ("blocks:11" in values) {
+        writes++;
+        submitted.resolve();
+        await pending.promise;
+      }
+      return save(values);
+    };
+    const removing = command("removeBlock", review(current, {block:current.blocks[0]}));
+    await submitted.promise;
+    if (close) await browser.tabs.onRemoved.fire(page.tabId);
+    else await commit(browser, "https://else.test");
+    pending.resolve();
+    if (close) {
+      await assert.rejects(removing);
+      assert(!("blocks:11" in session));
+    } else {
+      await removing;
+      const fresh = await state();
+      assert.equal(fresh.site, "else.test");
+      assert.deepEqual([...fresh.blocks], [current.blocks[1]]);
+    }
+    assert.equal(writes, 1);
+  }
+});
 
 test("Firefox observes browser stages without requesting headers or restoring cleared activity", async () => {
   const {browser,before,state,change} = firefox();
@@ -75,7 +343,7 @@ test("Firefox observes browser stages without requesting headers or restoring cl
 });
 
 test("Firefox blocks only the selected pattern in this tab, including over site and one-time allowances", async () => {
-  const {browser,before,state,change} = firefox({}, {mode:"strict"});
+  const {browser,before,state,change,command} = firefox({}, {mode:"strict"});
   await before(page);
   assert((await before(image)).cancel);
   browser.webRequest.onErrorOccurred.fire({...image, error:"NS_ERROR_ABORT"});
@@ -100,10 +368,10 @@ test("Firefox blocks only the selected pattern in this tab, including over site 
   await commit(browser);
   await change("clear");
   assert((await before(image)).cancel);
-  const [block] = (await state()).blocks;
+  const current = await state(), [block] = current.blocks;
   assert.deepEqual(structuredClone(block), {site:"shop.test",host:"media.test",method:"GET",type:"image"});
-  await assert.rejects(change("removeBlock", {block:{...block, host:"another.test"}}));
-  await change("removeBlock", {block});
+  await assert.rejects(command("removeBlock", review(current, {block:{...block, host:"another.test"}})));
+  await command("removeBlock", review(current, {block}));
   assert(!(await before(image)).cancel);
 });
 
@@ -123,7 +391,7 @@ test("Firefox session blocks survive suspension and stay outside the page log un
 });
 
 test("Firefox refuses to promise a new block without access and keeps protection on failed removal", async () => {
-  const {browser,before,state,change} = firefox();
+  const {browser,before,state,change,command} = firefox();
   await before(page);
   await before(image);
   browser.permissions.contains = async () => false;
@@ -131,26 +399,26 @@ test("Firefox refuses to promise a new block without access and keeps protection
   await assert.rejects(change("blockMatch"));
   browser.permissions.contains = async () => true;
   await change("blockMatch");
-  const [block] = (await state()).blocks;
+  const current = await state(), [block] = current.blocks;
   browser.storage.session.remove = async () => { throw new Error("unavailable"); };
-  await assert.rejects(change("removeBlock", {block}));
+  await assert.rejects(command("removeBlock", review(current, {block})), /save/);
   assert.equal((await state()).blocks.length, 1);
   assert((await before(image)).cancel);
 });
 
-test("a pending Firefox revoke keeps blocking until session storage confirms the change", async () => {
-  const {browser,before,state,change} = firefox();
+test("a pending Firefox removal keeps blocking until session storage confirms the change", async () => {
+  const {browser,before,state,change,command} = firefox();
   await before(page);
   await before(image);
   await change("blockMatch");
-  const [block] = (await state()).blocks;
+  const current = await state(), [block] = current.blocks;
   const started = Promise.withResolvers();
   const pending = Promise.withResolvers();
   browser.storage.session.remove = () => {
     started.resolve();
     return pending.promise;
   };
-  const revoking = change("removeBlock", {block});
+  const revoking = command("removeBlock", review(current, {block}));
   await started.promise;
   assert((await before(image)).cancel);
   pending.resolve();

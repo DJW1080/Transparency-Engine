@@ -100,7 +100,7 @@ window.stage13 = (() => {
     return all(".evidenceRef");
   }
 
-  async function original(button, id, row, facts = []) {
+  async function original(button, id, row, facts = [], explanation = []) {
     check(button.textContent === "Receipt " + id + " · Row " + row, "Incorrect receipt or row reference");
     button.click();
     await until(() => document.activeElement === $("#destinationDetail tr[data-row='" + row + "']"),
@@ -109,6 +109,10 @@ window.stage13 = (() => {
     check(all("#destinationDetail tbody tr").length === 1, "Unrelated rows appeared in a filtered detail");
     check(!$("#destinationDetail a[href]"), "Filtered row can be copied into a URL");
     for (const fact of facts) check(document.activeElement.innerText.includes(fact), "Row omitted " + fact);
+    check(all(".rowExplanation dt").map(e => e.textContent).join() === [
+      "What did the browser record?", "What could that reveal?", "What is unknown?", "What can I check?"
+    ].join() && all(".rowExplanation dd").every(e => e.textContent), "Missing explanation");
+    for (const part of explanation) check(text(".rowExplanation").includes(part), "Explanation omitted " + part);
     $("#destinationDetail button").click();
     await until(() => document.activeElement === button, "Lost row link focus");
   }
@@ -163,13 +167,129 @@ window.stage13 = (() => {
 
   async function openSource() {
     await discovery();
+    await openNine();
+  }
+
+  async function openNine() {
     const open = '.openHistory[aria-label^="Open snapshot 9 "]';
     await until(() => $(open), "Missing saved source");
     $(open).click();
-    await until(() => $("#groups .card"), "Missing destination cards");
+    await until(() => $("#groups .card") && !$("#showHistory").disabled, "Missing destination cards");
     const card = all("#groups .card").find(c => c.querySelector(".host").textContent === "media.test");
     card.querySelector("summary").click();
     check(find() && $("#destinationHistory").hidden && !status(), "Search must be opt-in");
+  }
+
+  async function choosePage(site) {
+    const group = all(".destinationGroup").find(g => g.querySelector("h3").textContent === site);
+    const toggle = group?.querySelector(".compareSaves");
+    check(toggle?.textContent === "Compare two saves", "Missing Compare two saves for " + site);
+    toggle.click();
+    await until(() => group.querySelector("#saveA") && group.querySelector("#saveB"), "Missing selectors");
+    for (const id of ["#saveA", "#saveB"]) {
+      check(!$(id).value && $(id).labels.length, "Missing empty labelled choice");
+    }
+    check($("#compareSelected").disabled, "Cannot compare empty choices");
+  }
+
+  function setSave(side, id) {
+    const select = $("#save" + side);
+    select.value = String(id);
+    select.dispatchEvent(new Event("change", {bubbles:true}));
+  }
+
+  async function compare(a, b) {
+    setSave("A", a);
+    setSave("B", b);
+    check(!$(".pairGroup") && !$(".pairRef"), "Old comparison survived a changed selection");
+    check(!$("#compareSelected").disabled, "Available pair disabled");
+    $("#compareSelected").click();
+    await until(() => $(".pairGroup"), "Missing comparison");
+    return all(".pairGroup");
+  }
+
+  async function pairCount(group, side, key, count) {
+    const button = group.querySelector('[data-side="' + side + '"] [data-bucket="' + key + '"]');
+    check(button?.querySelector("strong")?.textContent === String(count), "Wrong pair count for " + key);
+    button.click();
+    await until(() => button.getAttribute("aria-expanded") === "true" && $(".pairRef"), "Missing pair references");
+    check($("#pairLinks").contains(document.activeElement), "Pair references did not receive focus");
+    return all(".pairRef");
+  }
+
+  async function compareSaves() {
+    await until(() => $(".openHistory") && !$("#showHistory").disabled, "Missing saves");
+    const originals = async () => JSON.stringify(await Promise.all([9,12].map(id => SnapshotHistory.read(id))));
+    const signed = await originals();
+    $("#findRecurring").click();
+    await until(() => $(".recurringHost"), "Missing overview");
+    $(".recurringHost").click();
+    await until(() => matches().length === 3, "Missing recurring host matches");
+    check(!$("#saveA") && !$(".destinationMatch .compareSaves"), "Choices must be separate and opt-in");
+    await choosePage("other.test");
+    check(/only one|at least two/i.test(text(".destinationGroup")), "One save needs an explanation");
+    await choosePage("shop.test");
+    check(all("#saveA option").map(o => o.value).join() === ",13,12,9", "Wrong choice order or scope");
+    check(/No matching rows recorded/.test(text("#saveA option[value='13']")) &&
+      /partial/i.test(text("#saveA option[value='9']")) && /Issued .* UTC.*Expires .* UTC/.test(text("#saveA")),
+      "Missing coverage or time label");
+    setSave("A", 9);
+    setSave("B", 9);
+    check($("#compareSelected").disabled && /different/i.test(status()), "Identical saves allowed");
+    const [group] = await compare(9,12);
+    check(status().startsWith("4 of 5 receipts checked.") && /1 unavailable/.test(text("#destinationResults")),
+      "Lost whole-search coverage");
+    check(/partial/i.test(text("#pairResults")) && /overlap/i.test(text("#pairResults")) &&
+      /Count or outcome changed/.test(group.innerText) && !/sub\.media/.test(group.innerText), "Wrong pair limits");
+    for (const [side,id,rows] of [["a",9,[2,4]],["b",12,[3]]]) {
+      for (const key of ["total","completed","noStage"]) {
+        const refs = await pairCount(group, side, key, rows.length);
+        check(refs.length === rows.length, "Extra pair rows");
+        for (const [i,row] of rows.entries()) await original(refs[i], id, row, ["HTTP 200"]);
+      }
+    }
+    const [zero] = await compare(12,13);
+    check(await originals() === signed, "Viewing a comparison changed the signed originals");
+    const absent = zero.querySelector('[data-side="b"]');
+    check(zero.innerText.includes("Only recorded in A") && absent.innerText.includes("No matching rows recorded") &&
+      !absent.querySelector("button,a"), "Zero is not an unavailable receipt or a link");
+    // Hold a finished comparison past a selection change.
+    const history = window.SnapshotHistory, gate = Promise.withResolvers();
+    let pending;
+    window.SnapshotHistory = {...history, compareDestination:async (...args) => {
+      const data = await history.compareDestination(...args);
+      pending = gate.promise.then(() => data);
+      return pending;
+    }};
+    try {
+      setSave("A", 9);
+      $("#compareSelected").click();
+      await until(() => pending, "Comparison did not start");
+      check(!$("#saveA").disabled, "Cannot change pending selection");
+      setSave("A", 12);
+    } finally {
+      window.SnapshotHistory = history;
+      gate.resolve();
+    }
+    await pending;
+    await SnapshotHistory.list();
+    check(!$(".pairGroup"), "Stale pair returned");
+    $("#backRecurring").click();
+    await until(() => $(".recurringHost") && !$("#saveA"), "Back retained choices");
+    $("#closeDestination").click();
+    await openNine();
+    await search("4 of 5");
+    await choosePage("shop.test");
+    const [reverse] = await compare(13,9);
+    check(reverse.innerText.includes("Only recorded in B"), "Wrong source-route comparison");
+    const links = await pairCount(reverse,"b","total",2);
+    await original(links[1],9,4);
+    check(!/media|shop|receipt/i.test(location.href), "Comparison leaked into the URL");
+    $("#closeDestination").click();
+    check(cleared() && document.activeElement === find(), "Close retained comparison");
+    $("#showHistory").click();
+    await until(() => $(".openHistory") && !$("#showHistory").disabled, "Missing saves after close");
+    offline();
   }
 
   async function detail(index, id, rows) {
@@ -352,8 +472,9 @@ window.stage13 = (() => {
 
   // Run in an empty disposable store. A POST can fail even after a response
   // starts. A redirect can come from cache. Neither implies delivery.
-  async function mixed(browser) {
+  async function seedMixed(browser) {
     const history = window.SnapshotHistory;
+    check(!(await history.list()).length, "Expected an empty profile");
     const host = "objects.test";
     const base = {time:new Date(Date.now()-5000).toISOString(), host, kind:"request",
       method:"GET", type:"image", outcome:"redirected", fromCache:true, status:307};
@@ -368,14 +489,21 @@ window.stage13 = (() => {
       {...base, outcome:"completed", fromCache:false, status:200},
       {...base, outcome:"unconfirmed", responseStage:true, status:200}]);
     const other = await save("unrelated.test", [{...base, host:"unrelated.test"}]);
-    async function inspect() {
+    return {first, second, other, long};
+  }
+
+  async function mixed(browser) {
+    const history = window.SnapshotHistory;
+    const {first, second, other, long} = await seedMixed(browser);
+    async function inspect(count = 3) {
       if (!$("#historyPanel").hidden) $("#showHistory").click();
       $("#showHistory").click();
-      await until(() => all(".openHistory").length === 3 && !$("#showHistory").disabled, "Missing mixed history");
+      await until(() => all("#historyList > li").length === count && !$("#showHistory").disabled, "Missing mixed history");
       $("#findRecurring").click();
       await until(() => $(".recurringHost"), "Missing mixed destination");
       $(".recurringHost").click();
       await until(() => $("#reviewEvidence"), "Missing review for mixed receipt");
+      if (count !== 3) return;
       await review();
       const groups = all(".evidenceGroup");
       check(groups.length === 3 && groups[2].textContent.includes(long), "Long hostname or group missing");
@@ -383,13 +511,15 @@ window.stage13 = (() => {
     }
     let groups = await inspect();
     const [cached] = await chooseCount(groups[2], "cache", 1);
-    await original(cached, second, 3, ["Unconfirmed", "Response started", "Cache reported"]);
+    await original(cached, second, 3, ["Unconfirmed", "Response started", "Cache reported"], ["unknown"]);
     const completed = await chooseCount(groups[2], "completed", 2);
-    await original(completed[0], second, 1, ["HTTP 404"]);
+    await original(completed[0], second, 1, ["HTTP 404"], ["HTTP error"]);
     await original(completed[1], second, 2, ["HTTP 200"]);
     for (const [i,key] of [[0,"redirected"],[0,"cache"],[0,"noStage"],[1,"failed"],[1,"prepared"],[1,"response"]]) {
       const [ref] = await chooseCount(groups[i], key, 1);
-      await original(ref, first, i+1);
+      await original(ref, first, i+1, [], i ?
+        ["POST to objects.test", "Prepared to send", "Response started", "Failed", "Some data may have passed.",
+          "contents", "shield"] : ["Redirected", "cached", "HTTP 307", "no new transfer"]);
     }
     // Substitute a different bucket after real verification. Never reveal
     // another row in place of the one selected.
@@ -443,7 +573,99 @@ window.stage13 = (() => {
       again.click();
       await withdrawn();
     } finally { window.SnapshotHistory = history; }
+
+    // Keep the facilitator data independent. Only the automated run adds a
+    // second save of the long page and exercises status-specific links.
+    const {snapshot} = await history.read(second);
+    const events = structuredClone(snapshot.events);
+    events[0].status = 200;
+    events[0].sendStage = true;
+    events[1].status = 500;
+    events[1].responseStage = true;
+    const third = await history.save(await Receipts.create({...snapshot,events}),1);
+    await inspect(4);
+    await choosePage(long);
+    const [pair] = await compare(second,third);
+    check(text("#pairResults").includes(long) && pair.innerText.includes("Observation counts differ") &&
+      pair.innerText.includes("Count or outcome changed"), "Missing hostname, stage or status change");
+    const before = await pairCount(pair, "a", "completed", 1);
+    await original(before[0], second, 1, ["HTTP 404"], ["HTTP error"]);
+    const prepared = await pairCount(pair, "b", "prepared", 1);
+    await original(prepared[0], third, 1, ["HTTP 200"], ["Prepared to send"]);
+    const after = await pairCount(pair, "b", "total", 3);
+    await original(after[1], third, 2, ["HTTP 500"], ["Response started", "HTTP error"]);
+    // Even a different HTTP status on the very same completed row is stale.
+    window.SnapshotHistory = {...history, readMatch:async (...args) => {
+      const data = await history.readMatch(...args);
+      data.entries[1].status = 200;
+      return data;
+    }};
+    try {
+      after[1].click();
+      await withdrawn();
+    } finally { window.SnapshotHistory = history; }
     offline();
+  }
+
+  // Keep all 6,000 rows. The last group has 21 original references, with
+  // mixed statuses in a different order, and only stage observations change.
+  async function capacityPair(browser, time) {
+    const history = window.SnapshotHistory, site = "pair.test";
+    const rows = await history.list();
+    await history.remove(rows.slice(0,2).map(r => r.id));
+    await withdrawn();
+    const ids = [];
+    for (const b of [false,true]) {
+      const events = Array.from({length:200}, (_,i) => {
+        const entry = {kind:"request",host:"js.stripe.com",method:"GET",time,outcome:"completed"};
+        if (i < 179) return {...entry,type:"asset" + (i%20),status:b ? 404 : 200};
+        return {...entry,type:"script",status:i === (b ? 199 : 179) ? 404 : 200, responseStage:b};
+      });
+      ids.push(await history.save(await Receipts.create({site,browser,mode:"standard",
+        version:"0.16.0",policyVersion:"standard-1",identificationVersion:1,fullHostAccess:true,
+        partial:false,instrumented:true,dropped:0,events}),1));
+    }
+    $("#showHistory").click();
+    await until(() => all(".openHistory").length === 30 && !$("#showHistory").disabled, "Missing pair saves");
+    $("#findRecurring").click();
+    await until(() => $(".recurringHost"), "Missing capacity overview");
+    $(".recurringHost").click();
+    await until(() => matches().length === 30, "Missing full destination search");
+    await choosePage(site);
+    let start, end;
+    window.SnapshotHistory = {...history,compareDestination:async (...args) => {
+      start = performance.now();
+      const data = await history.compareDestination(...args);
+      end = performance.now();
+      return data;
+    }};
+    try {
+      const ready = new Promise(resolve => {
+        const observer = new MutationObserver(() => {
+          if (!$(".pairGroup")) return;
+          observer.disconnect();
+          resolve(performance.now());
+        });
+        observer.observe($("#pairResults"),{childList:true});
+      });
+      const first = await compare(...ids);
+      const drawn = await ready;
+      check(first.length === 20, "Missing comparison group limit");
+      $("#pairResults > .evidencePages button:last-child").click();
+      await until(() => all(".pairGroup").length === 1 && document.activeElement === $("#pairResults h4"),
+        "Missing group 21 or focus");
+      const group = $(".pairGroup");
+      check(group.innerText.includes("Same count and outcomes") &&
+        group.innerText.includes("Observation counts differ"), "Independent stage changes missing");
+      check((await pairCount(group,"b","total",21)).length === 20, "Missing reference limit");
+      $("#pairLinks .evidencePages button:last-child").click();
+      await until(() => all(".pairRef").length === 1 && document.activeElement === $("#pairLinks h5"),
+        "Missing reference 21 or focus");
+      const last = $(".pairRef");
+      await original(last,ids[1],200,["HTTP 404","Response started"]);
+      check(last === $(".pairRef") && group === $(".pairGroup"), "Back lost comparison pages");
+      return [Math.round(end-start), Math.round(drawn-end)];
+    } finally { window.SnapshotHistory = history; }
   }
 
   // Exercise full-capacity disclosure, paging and invalidation with synthetic
@@ -465,7 +687,7 @@ window.stage13 = (() => {
     else { $("#showHistory").click(); $("#showHistory").click(); }
     await until(() => all(".openHistory").length === 30 && !$("#showHistory").disabled, "History incomplete");
     const history = window.SnapshotHistory;
-    let start, end, reviewed;
+    let start, end, reviewed, pairTiming = [null,null];
     const timed = async options => {
       start = performance.now();
       const result = await history.recurring(options);
@@ -518,17 +740,19 @@ window.stage13 = (() => {
         const ref = $(".evidenceRef");
         await original(ref, Number(ref.textContent.split(" ")[1]), 21);
         check(group === $(".evidenceGroup") && $(".evidenceRef") === ref, "Back lost pagination");
+        window.SnapshotHistory = history;
+        pairTiming = await capacityPair(browser,time);
       }
       const rows = await history.list();
       await history.remove([rows[0].id]);
       await withdrawn();
       await history.remove(rows.map(row => row.id));
       offline();
-      return [Math.round(end-start), Math.round(drawn-end), reviewed ?? null];
+      return [Math.round(end-start), Math.round(drawn-end), reviewed ?? null, ...pairTiming];
     } finally {
       window.SnapshotHistory = history;
     }
   }
 
-  return {capacity, mixed, seed, zero, openSource, lifecycle, remove, afterDelete, afterClear, saveLive};
+  return {capacity, seedMixed, mixed, seed, zero, compareSaves, openSource, lifecycle, remove, afterDelete, afterClear, saveLive};
 })();

@@ -28,7 +28,8 @@ def check_files(ff, directory, bundle):
         ff.click("#groups .card summary")
         assert ff.js("""return ![...document.querySelectorAll("button")].some(
             button => button.textContent === "Find in saved receipts") &&
-            !document.querySelector("#reviewEvidence") && document.querySelector("#destinationHistory").hidden &&
+            !document.querySelector("#reviewEvidence, .compareSaves, #pairResults") &&
+            document.querySelector("#destinationHistory").hidden &&
             document.querySelector("#discover").hidden && !document.body.innerText.includes("other.test")""")
         if url == standalone:
             assert ff.js("return document.querySelector('#showHistory').hidden")
@@ -52,6 +53,29 @@ def check_evidence_keyboard(ff):
     press("#reviewEvidence")
     wait_for(lambda: ff.js("return document.querySelector('#evidenceReview').hidden"), "close review")
 
+    # The second page has two matching saves. Follow the second image in A
+    # using real keyboard activation, then close the chooser before lifecycle tests.
+    compare = ".destinationGroup:last-of-type .compareSaves"
+    press(compare)
+    wait_for(lambda: ff.js("return !!document.querySelector('#saveB')"), "pair selectors")
+    ff.js("""
+        for (const [id, number] of [["saveA",9],["saveB",12]]) {
+          const input = document.getElementById(id);
+          input.value = number;
+          input.dispatchEvent(new Event("change", {bubbles:true}));
+        }
+    """)
+    press("#compareSelected")
+    press("[data-side='a'] [data-bucket='total']")
+    press(".pairRef:last-child")
+    wait_for(lambda: ff.js("return document.activeElement.matches('#destinationDetail tr[data-row=\"4\"]')"),
+             "original comparison row focus")
+    press("#destinationDetail button")
+    wait_for(lambda: ff.js("return document.activeElement.matches('.pairRef:last-child')"),
+             "return to second comparison link")
+    press(compare)
+    wait_for(lambda: ff.js("return !document.querySelector('#saveA')"), "close comparison")
+
 
 def check_history(ff, directory, bundle):
     live = ff.call("WebDriver:GetWindowHandle")["value"]
@@ -62,6 +86,7 @@ def check_history(ff, directory, bundle):
     ff.switch(saved)
     ff.navigate(ff.popup_url.replace("popup.html", "inspector.html#history"))
     ff.js(FIXTURE)
+    ff.js("return window.stage13.compareSaves()")
     ff.js("return window.stage13.openSource()")
     ff.call("WebDriver:ElementSendKeys", id=ff.element("#groups .card[open] .destinationAction button"), text="\ue007")
     check_evidence_keyboard(ff)
@@ -78,7 +103,7 @@ def check_history(ff, directory, bundle):
     ff.js("return window.stage13.saveLive()")
     ff.js("document.querySelector('#closeDestination').click()")
     for spread in (False, True):
-        print("Discovery scan, render and review ms", "spread" if spread else "single",
+        print("Discovery scan, render, review, pair scan and pair render ms", "spread" if spread else "single",
               ff.js('return window.stage13.capacity("Firefox", arguments[0])', spread), flush=True)
     ff.js('return window.stage13.mixed("Firefox")')
 
@@ -132,6 +157,7 @@ def run(name):
         assert fixture.hits == 1
         print("Verified Stage 13", name, "saved destination search", flush=True)
         print("Verified Stage 15", name, "destination evidence", flush=True)
+        print("Verified Stage 16", name, "saved comparison and explanations", flush=True)
 
 
 if __name__ == "__main__":

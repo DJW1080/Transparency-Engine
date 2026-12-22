@@ -23,8 +23,9 @@
 .insight-facts { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; padding: 8px 10px; border-radius: 6px; background: var(--ice); font-size: 13px; color: #193f68; font-weight: 600; overflow-wrap: anywhere }
 #content p.insight-note { font-size: 13.5px; color: var(--ink); margin: 0 }
 #content p.insight-limit { color: var(--muted); font-size: 13px; margin-top: 0 }
-#content .insight-possible p.insight-limit { margin-top: 5px }
-.insight-possible h3 { font-size: 14px }
+#requestExplanation h3 {font-size:14px}
+#requestExplanation h3:not(:first-child) {margin-top:9px}
+#requestExplanation .insight-facts {font-size:13px; color:#193f68}
 #content dl.insight-details { padding-block: 10px; font-size: 13px; gap: 5px 10px; grid-template-columns: 91px minmax(0,1fr) }
 #content .actions:has(#inspectExport) button { font-size: 13px; padding-inline: 10px }
 @media (max-width: 380px) {
@@ -35,8 +36,24 @@
 .tabs #trace.watching { color: #a02d13 }
 #home .tabs { gap: 8px }
 #tabBlocks {align-self:flex-start;margin-top:8px;padding:6px 10px;border-color:#b5d6d1;color:#075e54;font-size:13px}
-.tab-rule {padding:12px;background:var(--ice);border-radius:8px}
-.tab-rule button {font-size:13px;padding:6px 10px;margin-top:8px}
+.tab-rule {display:grid; grid-template-columns:minmax(0,1fr) auto; gap:1px 8px; align-items:center; padding:8px 10px; margin-block:4px; font-size:14px; background:var(--ice); border-radius:8px}
+.tab-rule strong, .page-scope {grid-column:1 / -1}
+.tab-rule button {font-size:13px; padding:6px 9px}
+#content:has(#protectionReview) {grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px}
+#refreshProtections {font-size:13px; padding:7px 11px}
+#protectionReview, #protectionStatus, #protectionHelp {grid-column:1 / -1; overflow-wrap:anywhere}
+#protectionHelp summary {padding-block:4px}
+#content #protectionHelp p {margin-top:8px}
+#protectionStatus:empty {display:none}
+#content #protectionStatus, #content .protection-warning {font-size:13px; padding:8px; color:#075e54; background:#e2f6f3; border-radius:6px}
+#content .protection-warning, #content #protectionStatus.protection-warning {color:#713908; background:#fff4e1}
+#protectionReview section {border-top:1px solid var(--line); margin-top:8px; padding-top:6px}
+#protectionReview h3 {display:inline-block; font-size:15px; margin-right:10px}
+#protectionReview h3:focus-visible {outline:2px solid var(--blue)}
+#protectionReview h4 {display:inline-block; margin:0; font-size:13px; color:var(--blue)}
+#content #protectionReview p {font-size:13px}
+#content #protectionReview .page-scope {margin:0 0 3px}
+#content #allowanceCountdown {font-variant-numeric:tabular-nums; font-weight:650; color:#075e54}
 
 /* Keep the decision and evidence within reach in a native toolbar panel. */
 #beforeEntry {margin:9px 0 0; font-size:13px; line-height:1.4; color:var(--muted)}

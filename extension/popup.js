@@ -17,7 +17,7 @@
     type, tabId, site: state?.site, pageId: state?.pageId, ...data
   });
 
-  const tabControls = PopupInsights.tabControls({command, show, button, actions, back, change, detail, fail, subdomains:false});
+  const tabControls = PopupInsights.tabControls({command, refresh, show, button, actions, back, change, detail, fail, subdomains:false});
 
   function fail(error) {
     $("error").textContent = error?.message || "Unable to complete this action. Reopen the extension.";
@@ -58,6 +58,8 @@
   }
 
   function show(title) {
+    tabControls.closeProtections();
+    clearTimeout(expiry);
     pendingDetail = null;
     if (!$("home").hidden) lastFocus = document.activeElement;
     $("home").hidden = true;
@@ -69,6 +71,7 @@
   }
 
   async function back() {
+    tabControls.closeProtections();
     pendingDetail = null;
     $("error").hidden = true;
     $("sub").hidden = true;
@@ -336,7 +339,6 @@
     if (mode !== state.mode) tabControls.confirmMode(mode);
   };
   $("access").onclick = () => browser.permissions.request({ origins: ["http://*/*", "https://*/*"] }).then(refresh).catch(fail);
-  $("revoke").onclick = () => command("revoke").then(refresh).catch(fail);
   PopupInsights.bindInspect(command, fail);
   $("export").onclick = () => review().catch(fail);
   $("clear").onclick = () => {
@@ -347,15 +349,25 @@
   document.addEventListener("keydown", e => {
     if (e.key === "Escape" && !$("sub").hidden) back().catch(fail);
   });
+  function updated() {
+    if (pendingDetail) checkOutcome().catch(fail);
+    else if (!$("home").hidden) refresh().catch(fail);
+    else {
+      tabControls.refreshProtections().catch(fail);
+      tabControls.checkPicker().catch(fail);
+    }
+  }
+
   async function start() {
     const target = new URLSearchParams(location.search).get("tabId");
     tabId = target === null ? (await browser.tabs.query({ active: true, currentWindow: true }))[0].id : Number(target);
     PopupInsights.bindTrace(tabId, fail);
+    PopupInsights.watchTab(tabId, updated);
     browser.storage.onChanged.addListener((data, area) => {
-      if (area !== "local" && !data["page:" + tabId]) return;
-      if (pendingDetail) checkOutcome().catch(fail);
-      else if (!$("home").hidden) refresh().catch(fail);
-      else tabControls.checkPicker().catch(fail);
+      if (area === "local" || data["page:" + tabId] || data["blocks:" + tabId]) updated();
+    });
+    browser.runtime.onMessage.addListener((message, sender) => {
+      if (sender.id === browser.runtime.id && message?.type === "protectionsChanged") updated();
     });
     await refresh();
   }

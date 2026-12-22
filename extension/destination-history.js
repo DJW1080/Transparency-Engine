@@ -19,7 +19,7 @@
 
   async function inspectSave(row) {
     const {id, expires, receipt} = row ?? {};
-    if (!Number.isSafeInteger(id) || id < 1 || !Number.isSafeInteger(expires) ||
+    if (!Number.isSafeInteger(id) || id < 1 || !Number.isSafeInteger(expires) || expires <= Date.now() ||
         !Number.isFinite(new Date(expires).getTime())) return null;
     let record;
     try { record = await ReceiptComparison.inspectOne(receipt, ""); }
@@ -92,19 +92,47 @@
   const buckets = keys => Object.fromEntries(Array.from(keys, key => [key, []]));
   const lexical = (a,b) => a < b ? -1 : a > b ? 1 : 0;
 
+  function addRow(group, id, entry, outcome) {
+    const ref = {id, row:entry.row};
+    (group.outcomes[outcome] ??= []).push(ref);
+    for (const key of observationKeys) {
+      if (inBucket(entry, "observations", key)) group.observations[key].push(ref);
+    }
+  }
+
   function addEvidence(groups, site, id, entry) {
-    const {method, type, row} = entry;
+    const {method, type} = entry;
     const tuple = JSON.stringify([site, method, type]);
     if (!groups.has(tuple)) {
       groups.set(tuple, {site, method, type, outcomes:buckets(RequestInspector.outcomes.keys()),
         observations:buckets(observationKeys)});
     }
     // scan visits newest saves first, and entries retain signed row order.
-    const group = groups.get(tuple), ref = {id, row};
-    group.outcomes[entry.outcome].push(ref);
-    for (const key of observationKeys) {
-      if (inBucket(entry, "observations", key)) group.observations[key].push(ref);
+    addRow(groups.get(tuple), id, entry, entry.outcome);
+  }
+
+  // Include verified zeroes only when someone opens the page's comparison.
+  async function choices(host, site, rows) {
+    if (!canonicalHost(host) || !canonicalHost(site)) throw new Error("Choose supported hostnames.");
+    const saves = [];
+    await scan(rows, record => {
+      if (record.site !== site) return;
+      const {id, checkpoint, issued, expires} = record.match;
+      saves.push({id, checkpoint, issued, expires, partial:record.partial, rows:matchingRows(host, record.requests)});
+    });
+    return saves;
+  }
+
+  function projectPair(host, aId, bId, comparison) {
+    function side(id, entries) {
+      const data = {id, total:entries.length, outcomes:{}, observations:buckets(observationKeys)};
+      for (const entry of entries) addRow(data, id, entry, RequestInspector.outcome(entry));
+      return data;
     }
+    // Preserve the whole-receipt limits, ordering and exact outcome mix.
+    const groups = comparison.groups.filter(g => g.host === host).map(({method, type, kind, a, b}) =>
+      ({method, type, kind, a:side(aId,a), b:side(bId,b)}));
+    return {site:comparison.site, host, warnings:comparison.warnings, groups};
   }
 
   async function find(value, rows) {
@@ -152,5 +180,6 @@
     return {...coverage, pageCount:pages.size, destinations};
   }
 
-  globalThis.DestinationHistory = Object.freeze({canonicalHost, matchingEntries, matchingRows, inBucket, find, recurring});
+  globalThis.DestinationHistory = Object.freeze({canonicalHost, matchingEntries, matchingRows, inBucket,
+    find, recurring, choices, projectPair});
 })();

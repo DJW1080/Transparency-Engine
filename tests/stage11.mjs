@@ -57,7 +57,7 @@ try {
       await history.click("#findRecurring");
       await history.getByRole("button",{name:/^127\.0\.0\.1 · 2 page hostnames/}).click();
       assert.match(await history.innerText(".provider"), /No reviewed provider/);
-      await history.locator(".destinationGroup").filter({hasText:"localhost"}).locator("button").first().click();
+      await history.locator('.destinationMatch button[aria-label$="for localhost"]').click();
       await history.locator(".destinationRows a").first().click();
       await history.waitForSelector("tr[data-row]:focus");
       assert.match(await history.innerText("#destinationDetail h3"), /^localhost /);

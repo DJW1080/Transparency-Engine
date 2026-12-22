@@ -12,7 +12,7 @@
   };
   const marks = { completed: "check", cached: "check", failed: "alert", redirected: "arrow", canvas: "pulse" };
   const resource = PopupInsights.resource;
-  const tabControls = PopupInsights.tabControls({command, show, button, actions, back, change, detail, fail, subdomains:true});
+  const tabControls = PopupInsights.tabControls({command, refresh, show, button, actions, back, change, detail, fail, subdomains:true});
   const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const content = $("content");
   let tabId, state, lastFocus, pending, updating = false, sequence = 0;
@@ -64,6 +64,7 @@
   }
 
   function show(title) {
+    tabControls.closeProtections();
     pending = null;
     if (!$("home").hidden) lastFocus = document.activeElement;
     $("home").hidden = true;
@@ -75,6 +76,7 @@
   }
 
   async function back() {
+    tabControls.closeProtections();
     pending = null;
     $("error").hidden = true;
     $("sub").hidden = true;
@@ -98,7 +100,8 @@
       throw error;
     } finally {
       updating = false;
-      $("mode").disabled = $("revoke").disabled = false;
+      $("mode").disabled = false;
+      $("revoke").disabled = !$("revoke").onclick;
     }
     if ($("home").hidden) await back();
     else await refresh();
@@ -203,11 +206,13 @@
 
   function render() {
     const { site, mode, events, instrumented, partial, dropped, access, grant } = state;
+    const modeUnknown = state.modeWarning ?? state.ruleWarning;
+    const sessionUnknown = state.sessionWarning ?? state.ruleWarning;
     $("site").textContent = site || "No website";
     $("site").title = site;
     $("site").classList.toggle("long", site.length > 13);
-    $("mode").value = mode;
-    $("mode").disabled = $("revoke").disabled = updating;
+    $("mode").value = modeUnknown ? "" : mode;
+    $("mode").disabled = updating;
     $("settings").disabled = false;
     const requests = events.filter(event => event.kind === "request");
     const failures = requests.filter(event => event.outcome === "failed").length;
@@ -215,9 +220,10 @@
     $("counts").textContent = requests.length + (requests.length === 1 ? " request" : " requests") +
       "   ·   " + failures + " failed   ·   " + signals + (signals === 1 ? " signal" : " signals");
     const warnings = [];
-    if (state.ruleWarning) warnings.push("Rule status uncertain. Check the settings before relying on protection.");
+    if (modeUnknown) warnings.push("Could not check the mode for all sites.");
+    if (sessionUnknown) warnings.push("Could not check tab protections.");
     if (state.storageWarning) warnings.push("Storage unavailable. Some activity may be missing.");
-    if (mode === "strict") warnings.push("Strict applies to all sites and can interrupt sign-in, payments or video.");
+    if (!modeUnknown && mode === "strict") warnings.push("Strict applies to all sites and can interrupt sign-in, payments or video.");
     if (site && !instrumented) warnings.push("Page signals unavailable. Reload the site if permitted.");
     if (site && partial) warnings.push("Partial page history.");
     if (dropped) warnings.push(dropped + " older entries omitted.");
@@ -226,7 +232,7 @@
     $("notice").hidden = !warnings.length;
     $("accessPanel").hidden = access;
     tabControls.render(state);
-    $("grant").hidden = !grant;
+    $("grant").hidden = !grant || sessionUnknown;
     if (grant) $("grantMessage").textContent = "GET " + resource(grant.type) + " requests to " + grant.host +
       " on " + grant.site + " and its subdomains, including revisits.";
     const list = $("activity");
@@ -333,13 +339,16 @@
   $("activityTab").onclick = () => switchView(false);
   $("matches").onclick = () => matches().catch(fail);
   $("settings").onclick = settings;
+  const unknown = el("option", "Unknown");
+  unknown.value = "";
+  unknown.disabled = unknown.hidden = true;
+  $("mode").append(unknown);
   $("mode").onchange = event => {
     const mode = event.target.value;
-    event.target.value = state.mode;
-    if (mode !== state.mode) tabControls.confirmMode(mode);
+    event.target.value = (state.modeWarning ?? state.ruleWarning) ? "" : state.mode;
+    if (mode !== event.target.value) tabControls.confirmMode(mode);
   };
   $("access").onclick = () => chrome.permissions.request({ origins: ["http://*/*", "https://*/*"] }).then(refresh).catch(fail);
-  $("revoke").onclick = () => change("revoke").catch(fail);
   PopupInsights.bindInspect(command, fail);
   $("export").onclick = () => review().catch(fail);
   $("clear").onclick = () => {
@@ -351,16 +360,23 @@
     if (event.key === "Escape" && !$("sub").hidden) back().catch(fail);
   });
 
+  function updated() {
+    if (pending) checkOutcome().catch(fail);
+    else if (!$("home").hidden) refresh().catch(fail);
+    else {
+      tabControls.refreshProtections().catch(fail);
+      tabControls.checkPicker().catch(fail);
+    }
+  }
+
   async function start() {
     const target = new URLSearchParams(location.search).get("tabId");
     if (target !== null) document.body.classList.add("standalone");
     tabId = target === null ? (await chrome.tabs.query({ active: true, currentWindow: true }))[0].id : Number(target);
     PopupInsights.bindTrace(tabId, fail);
+    PopupInsights.watchTab(tabId, updated);
     chrome.storage.session.onChanged.addListener(changes => {
-      if (!changes["page:" + tabId] && !changes.controls) return;
-      if (pending) checkOutcome().catch(fail);
-      else if (!$("home").hidden) refresh().catch(fail);
-      else tabControls.checkPicker().catch(fail);
+      if (changes["page:" + tabId] || changes.controls) updated();
     });
     await refresh();
   }

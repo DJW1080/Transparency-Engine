@@ -2,6 +2,18 @@
 
 Open the shield to see a page's network activity and canvas signals, change protection and save a signed receipt. The Firefox, Chrome and Microsoft Edge desktop pilots run locally without an account. Each browser profile has its own settings and signing key.
 
+## Stage 16 · What changed at this destination?
+
+**0.16.0 unsigned desktop builds** · [Firefox](output/transparency-engine-0.16.0-firefox.zip) · [Chrome](output/transparency-engine-0.16.0-chrome.zip) · [Edge](output/transparency-engine-0.16.0-edge.zip)
+
+Choose a destination in **Inspect → Find in saved receipts**, then **Compare two saves** for one page hostname. Follow a difference back to its signed rows. Each explanation separates what the browser recorded, what the request could reveal and what remains unknown.
+
+To check a live page, open **Tab protections** in the shield. Review its blocks and temporary allowance together. Choosing a saved receipt never changes a rule.
+
+[Try the local example](docs/stage-16.md) · [Validation](docs/stage-16-validation.md) · [Pilot guide](docs/stage-16-pilot.md) · [Privacy](docs/privacy.md)
+
+![Comparing media.test on shop.test. Save 9 has two image rows and save 12 has one. The time ranges overlap and save 9 is partial.](docs/screenshots/stage-16-comparison.png)
+
 ## Stage 15 · Check what happened to a request
 
 **0.15.0 unsigned desktop candidates** · [Firefox](output/transparency-engine-0.15.0-firefox.zip) · [Chrome](output/transparency-engine-0.15.0-chrome.zip) · [Edge](output/transparency-engine-0.15.0-edge.zip)

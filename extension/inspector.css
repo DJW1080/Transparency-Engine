@@ -245,8 +245,8 @@ table {min-width:580px}
 .evidenceCounts button {padding:7px 10px; text-align:left; font-variant-numeric:tabular-nums}
 .evidenceCounts strong {padding:1px 6px; margin-left:8px; background:var(--soft); color:var(--ink); border-radius:5px}
 #destinationHistory .evidenceCounts button[aria-expanded=true] {background:var(--blue); border-color:var(--blue); color:white}
-#evidenceLinks {margin:14px -16px -14px; border-radius:0 0 10px 10px; padding:14px 16px; background:var(--soft)}
-#evidenceLinks p {margin:4px 0 12px; font-size:14px}
+#evidenceLinks,#pairLinks {margin:14px -16px -14px; border-radius:0 0 10px 10px; padding:14px 16px; background:var(--soft)}
+#evidenceLinks p,#pairLinks p {margin:4px 0 12px; font-size:14px}
 .evidencePages {margin-top:14px}
 .evidencePages span {margin-right:auto}
 #destinationHistory .evidencePages button:disabled {color:var(--muted); opacity:.7; cursor:default}
@@ -258,3 +258,30 @@ table {min-width:580px}
 #destinationHistory .provider h3 {margin:0}
 #destinationHistory .guide summary {font-weight:650; color:var(--blue)}
 #destinationHistory .guide li {margin:6px 0}
+.destinationHeading {margin:24px 0 10px}
+#destinationHistory .destinationHeading h3 {margin:0}
+.saveComparison {flex:1 1 100%; min-width:0; padding:14px; background:var(--soft); border-radius:9px}
+.saveComparison > p:first-child {margin-top:0}
+.pairSides {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px}
+.pairSides label {font-weight:650}
+.pairSides small {font-weight:400}
+.pairSides select {display:block; width:100%; margin:4px 0; text-overflow:ellipsis}
+#destinationHistory #compareSelected:enabled {color:white; background:var(--blue); border-color:var(--blue)}
+#destinationHistory #compareSelected:disabled {color:var(--muted); cursor:default}
+#pairResults h4 {font-size:19px; margin:18px 0 8px}
+.pairGroup {border:1px solid var(--line); border-radius:10px; margin-top:14px; padding:14px 16px; background:white}
+.pairGroup h5,.pairGroup h6 {font-size:16px; margin:0}
+.pairGroup .changeLabel {margin:0}
+.pairGroup .observationChange {color:#744300; font-size:14px}
+.pairGroup .pairSides > div {border-top:1px solid var(--line); padding:10px 0 0}
+.pairGroup .evidenceCounts {display:grid; grid-template-columns:minmax(0,1fr); margin-top:8px}
+.pairGroup .evidenceCounts button {display:flex; align-items:center; justify-content:space-between; gap:6px}
+.pairGroup .evidenceCounts span {margin-top:4px}
+.rowExplanation {display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:12px; font-size:14px}
+.rowExplanation dt {font-weight:650}
+.rowExplanation dd {margin:0}
+@media(max-width:700px) {
+  .pairSides,.rowExplanation {grid-template-columns:minmax(0,1fr)}
+  .rowExplanation {gap:4px}
+  .rowExplanation dd {margin-bottom:8px}
+}

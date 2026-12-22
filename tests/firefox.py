@@ -551,6 +551,41 @@ def check_trace(ff, page, tab_id, command, screenshots):
     print("Opt-in reads, request comparison, clear, stop, navigation and receipt separation passed")
 
 
+def check_tab_protections(ff, server, page, popup, tab_id, command):
+    ff.switch(page)
+    ff.navigate(server.url + "?controls")
+    before = server.hits
+    ff.click("#emptyPost")
+    wait_for(lambda: ff.js("return document.querySelector('#postResult').textContent.startsWith('Test finished')"),
+             "empty POST to the local test server")
+    assert server.hits == before + 1
+    ff.switch(popup)
+    command("mode", mode="strict")
+    ff.switch(page)
+    assert ff.js("return request(1)") == [False]
+    ff.switch(popup)
+    ff.navigate(f"{ff.popup_url}?tabId={tab_id}")
+    wait_for(lambda: any(e.get("type") == "image" and e["outcome"] == "cancelled"
+                         for e in command()["events"]), "image cancelled")
+    harness = Path(__file__).with_name("tab-protections.js").read_text("utf8")
+    other = ff.call("WebDriver:NewWindow", type="tab")["handle"]
+    try:
+        ff.switch(other)
+        second = server.url + "?second-tab"
+        ff.navigate(second)
+        assert ff.js("return request(1)") == [False]
+        ff.switch(popup)
+        args = {"tabId":tab_id, "firefox":True, "secondUrl":second}
+        assert ff.js("return (" + harness + ")(arguments[0])", args)
+    finally:
+        ff.switch(other)
+        ff.call("WebDriver:CloseWindow")
+        ff.switch(popup)
+    assert server.hits == before + 1
+    command("mode", mode="standard")
+    print("Verified Stage 16 firefox tab protections", flush=True)
+
+
 def check_stages_and_cleanup(ff, server, page, popup, tab_id, command):
     ff.switch(page)
     ff.navigate(server.url + "cacheable?stream")
@@ -1157,6 +1192,7 @@ def exercise(ff, server, directory, rounds, screenshots, repeat=False, baseline=
         return ff.js("return browser.runtime.sendMessage(arguments[0])",
                      dict(type=name, tabId=tab_id, site="localhost") | values)
 
+    print("Firefox", ff.version, "extension", ff.js("return browser.runtime.getManifest().version"), flush=True)
     if repeat or baseline:
         if repeat:
             check_repeated_address(ff, server, page, popup, tab_id, command, screenshots)
@@ -1336,6 +1372,7 @@ def exercise(ff, server, directory, rounds, screenshots, repeat=False, baseline=
     wait_for(lambda: not command()["blocks"], "remove tab block")
     attempt(1, "default")
     print("Verified opt-in URL and audio signals, history, alias review and tab block at the receiver.")
+    check_tab_protections(ff, server, page, popup, tab_id, command)
     check_stages_and_cleanup(ff, server, page, popup, tab_id, command)
     check_repeated_address(ff, server, page, popup, tab_id, command, screenshots)
     check_repeated_address(ff, server, page, popup, tab_id, command, screenshots, baseline=True)

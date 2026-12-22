@@ -1,5 +1,13 @@
 # Checking a saved receipt
 
+## Compare one destination in 0.16.0
+
+Choose **Compare two saves** under a page hostname in either installed destination search. Only unexpired, verified local saves for that exact page hostname are eligible. The newest verified copy of each checkpoint counts once. A verified save with zero matching rows can be compared with a matching save. An unavailable save cannot supply a zero.
+
+The Inspector compares both complete receipts, preserves coverage warnings and displays only the chosen destination. It groups signed rows by method and resource type. The outcome mix includes recorded HTTP statuses and cached redirects. Other observations can differ even when outcomes match. Follow a count to its original signed row. The [worked example](stage-16.md#interpret-a-difference) shows why counts do not measure deliveries.
+
+These labels and explanations are calculated locally and are outside the signature. Closing the search clears the comparison. The original receipts keep their own expiry. Use **Tab protections** separately to check the controls on a live page.
+
 ## Review request evidence in 0.15.0
 
 From either saved search below, choose one exact hostname and **Review request evidence**. Find the page hostname, HTTP method and resource type. Select a count and then a **Receipt · Row** button. The Inspector checks the saved set again, verifies the selected receipt and focuses that original row. **Back to results** restores your selection. If a save changed or expired, run the search again.

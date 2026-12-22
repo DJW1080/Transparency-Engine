@@ -1176,6 +1176,28 @@ async function checkPageSummary(popup) {
   await checkComparisonExpiry(await open("inspector"), record);
 }
 
+async function checkTabProtections(page, popup, state, tabId, url, setMode, expectHits, images) {
+  await page.goto(url + "?controls");
+  await popup.reload();
+  await expectHits(1, () => page.evaluate(() => document.querySelector("#emptyPost").onclick()), "empty POST");
+  await setMode("strict");
+  await images(1, 0);
+  await until(async () => (await state()).events.some(e => e.type === "image" && e.outcome === "failed"),
+    "failed image for the allowance");
+  const harness = await readFile(new URL("./tab-protections.js", import.meta.url), "utf8");
+  const other = await page.context().newPage();
+  try {
+    await other.goto(url + "?second-tab");
+    await images(1, 0, other);
+    const args = {tabId, firefox:false, secondUrl:other.url()};
+    assert(await popup.evaluate("(" + harness + ")(" + JSON.stringify(args) + ")"));
+  } finally {
+    await other.close();
+  }
+  await setMode("standard");
+  console.log("Verified Stage 16", target, "tab protections");
+}
+
 async function checkAuditRegressions(page, popup, state, change, url) {
   console.log("Testing streaming and cleanup");
   const loopback = url.replace("localhost", "127.0.0.1");
@@ -1357,6 +1379,7 @@ async function exercise(ctx, url) {
   const { popup, tabId, state, change, installed } = await openPopup(ctx, page);
   await until(async () => (await state()).events.some(e => e.kind === "canvas"), "canvas signal");
   const initial = await state();
+  assert.equal(await popup.evaluate(() => chrome.runtime.getManifest().version), manifest.version);
   assert.equal(initial.mode, "standard");
   assert(initial.access && initial.instrumented);
   await checkStandardRules(popup);
@@ -1375,8 +1398,10 @@ async function exercise(ctx, url) {
   const waitGrant = async active => {
     await until(async () => Boolean((await state()).grant) === active, "allowance update");
     const scoped = (await installed()).filter(r => r.condition.tabIds?.includes(tabId));
-    assert.equal(scoped.length, Number(active));
-    return scoped[0];
+    const grants = scoped.filter(r => r.action.type === "allow");
+    assert.equal(grants.length, Number(active));
+    assert.equal(scoped.length - grants.length, (await state()).blocks.length);
+    return grants[0];
   };
   // Confirm the browser's effective rule for this exact tab and image before
   // issuing the real requests. A failed request must never be retried.
@@ -1443,7 +1468,8 @@ async function exercise(ctx, url) {
     await allow();
     await checkImageGrant(true);
     await images(2, 2);
-    await change("revoke");
+    const {controlRevision, grant} = await state();
+    await change("revoke", {controlRevision, grant});
     await checkImageGrant(false);
     await images(1, 0);
   }
@@ -1516,18 +1542,24 @@ async function exercise(ctx, url) {
   await storeShot(popup, "shield");
   await popup.click("#confirmBlockMatch");
   await until(async () => (await state()).blocks.length === 1, "tab block");
+  // Wait for the original popup to finish its confirmation before stopping
+  // its worker. The review button moves into this panel after the edit.
+  await popup.locator("#protectionCheck #tabBlocks").waitFor();
   await images(1, 0);
   await stopWorker(ctx, popup);
   await images(1, 0);
   await expectHits(1, () => page.evaluate(() =>
     fetch("http://127.0.0.1:" + location.port + "/pixel.png", {mode:"no-cors"}).then(() => true)),
     "a fetch to the same host stays outside the image block");
-  await popup.click("#tabBlocks");
+  assert.equal((await state()).blocks.length, 1, "installed block after worker restart");
+  await popup.locator("#tabBlocks").press("Enter");
+  await popup.locator("#tabBlockList").filter({hasText:"127.0.0.1"}).waitFor();
   await popup.click("#removeBlock-0");
   await until(async () => !(await state()).blocks.length, "block removal");
   await images(1, 1);
   await popup.reload();
   console.log("Verified opt-in URL and audio signals, history, alias review and tab block at the receiver.");
+  await checkTabProtections(page, popup, state, tabId, url, setMode, expectHits, images);
   await checkAuditRegressions(page, popup, state, change, url);
   await checkRepeatedAddress(page, popup, change, url);
   await checkRepeatedAddress(page, popup, change, url, true);

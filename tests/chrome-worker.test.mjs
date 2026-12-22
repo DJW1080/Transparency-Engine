@@ -14,11 +14,13 @@ const source = readFileSync(new URL("../chrome/background.js", import.meta.url),
 const tab = { id: 12, url: "https://shop.test/private-path" };
 const popup = { id: "pilot", url: "chrome-extension://pilot/popup.html" };
 const script = { id: "pilot", tab, frameId: 0, documentId: "page1", url: tab.url };
+const review = ({tabId, site, pageId, controlRevision}, fields) =>
+  ({tabId, site, pageId, controlRevision, ...fields});
 
 function createWorker(options = {}) {
   const event = () => ({ addListener(fn, filter, extras) { this.fire = fn; this.extras = extras; } });
-  const stored = {};
-  let session = [], dynamic = [ChromeRules.strict()];
+  const stored = options.stored || {};
+  let session = options.session || [], dynamic = [ChromeRules.strict()];
   const dnr = {
     DYNAMIC_RULESET_ID: "_dynamic", SESSION_RULESET_ID: "_session",
     getEnabledRulesets: async () => ["standard"],
@@ -70,8 +72,8 @@ function createWorker(options = {}) {
     const async = chrome.runtime.onMessage.fire({ type, tabId: tab.id, ...fields }, popup, resolve);
     assert.equal(async, true);
   });
-  const state = async () => {
-    const result = await send("state");
+  const state = async fields => {
+    const result = await send("state", fields);
     assert(result.ok, result.error);
     return result.value;
   };
@@ -79,14 +81,270 @@ function createWorker(options = {}) {
     const { pageId, site } = await state();
     return send(type, { pageId, site, eventId: 2, ...fields });
   };
+  if (options.stored) return { chrome, dnr, state, change, send, stored };
   chrome.webRequest.onBeforeRequest.fire({ tabId: tab.id, url: tab.url, type: "main_frame", method: "GET", requestId: "1" });
   chrome.runtime.onMessage.fire({ type: "page" }, script, () => {});
   const image = { tabId: tab.id, frameId: 0, url: "https://media.test/a?secret", type: "image",
     method: "GET", documentId: script.documentId, requestId: "2" };
   chrome.webRequest.onBeforeRequest.fire(image);
   chrome.webRequest.onErrorOccurred.fire({ ...image, error: "unrelated failure" });
-  return { chrome, dnr, state, change, stored };
+  return { chrome, dnr, state, change, send, stored };
 }
+
+test("a Chromium protection review refreshes session and mode without polling on activity reads", async () => {
+  const {state, change, dnr} = createWorker();
+  assert((await change("blockMatch")).ok);
+  const initial = await state();
+  const [rule] = await dnr.getSessionRules();
+  await dnr.updateSessionRules({removeRuleIds:[rule.id], addRules:[]});
+  await dnr.updateDynamicRules({addRules:[]});
+  assert.equal((await state()).controlRevision, initial.controlRevision);
+  const fresh = await state({reviewProtections:true});
+  assert.equal(fresh.blocks.length, 0);
+  assert.equal(fresh.mode, "standard");
+  assert.notEqual(fresh.controlRevision, initial.controlRevision);
+  for (const snapshot of [initial, fresh]) {
+    assert.equal(snapshot.sessionWarning, false);
+    assert.equal(snapshot.modeWarning, false);
+    assert.equal(snapshot.ruleWarning, false);
+  }
+});
+
+test("an unreadable Chromium session hides controls and invalidates edits through recovery", async () => {
+  const {state, change, send, dnr, chrome} = createWorker();
+  assert((await change("allow")).ok);
+  chrome.webRequest.onBeforeRequest.fire({tabId:tab.id, url:"https://other.test/form", method:"POST",
+    documentId:script.documentId, type:"xmlhttprequest", frameId:0, requestId:"3"});
+  assert((await change("blockMatch", {eventId:3})).ok);
+  const initial = await state();
+  const read = dnr.getSessionRules;
+  dnr.getSessionRules = async () => { throw Error("session unavailable"); };
+  const unknown = await state({reviewProtections:true});
+  assert.equal(unknown.sessionWarning, true);
+  assert.equal(unknown.modeWarning, false);
+  assert.equal(unknown.ruleWarning, true);
+  assert.equal(unknown.blocks.length, 0);
+  assert.equal(unknown.grant, null);
+  assert(!(await send("revoke", review(initial, {grant:initial.grant}))).ok);
+  assert(!(await send("removeBlock", review(initial, {block:initial.blocks[0]}))).ok);
+  assert(!(await change("clear")).ok);
+  assert(!(await change("mode", {mode:"standard"})).ok);
+  assert.equal((await read()).length, 2);
+  dnr.getSessionRules = read;
+  assert(!(await send("revoke", review(initial, {grant:initial.grant}))).ok);
+  assert(!(await send("removeBlock", review(unknown, {block:initial.blocks[0]}))).ok);
+  const current = await state({reviewProtections:true});
+  assert.deepEqual(current.blocks, initial.blocks);
+  assert.deepEqual(current.grant, initial.grant);
+  assert((await send("revoke", review(current, {grant:current.grant}))).ok);
+});
+
+test("an uncertain Chromium mode allows removal of verified controls but prevents creation", async () => {
+  for (const failure of ["getEnabledRulesets", "getDynamicRules", "disabled", "inconsistent"]) {
+    const {state, change, send, dnr, chrome} = createWorker();
+    assert((await change("allow")).ok);
+    chrome.webRequest.onBeforeRequest.fire({tabId:tab.id, url:"https://other.test/form", method:"POST",
+      documentId:script.documentId, type:"xmlhttprequest", frameId:0, requestId:"3"});
+    assert((await change("blockMatch", {eventId:3})).ok);
+    const first = await state();
+    if (failure === "disabled") dnr.getEnabledRulesets = async () => [];
+    else if (failure === "inconsistent") dnr.getDynamicRules = async () => [{id:2}];
+    else dnr[failure] = async () => { throw Error("mode unavailable"); };
+    const current = await state({reviewProtections:true});
+    assert.equal(current.modeWarning, true);
+    assert.equal(current.sessionWarning, false);
+    assert.equal(current.ruleWarning, true);
+    assert.notEqual(current.controlRevision, first.controlRevision);
+    assert.deepEqual(current.grant, first.grant);
+    assert.deepEqual(current.blocks, first.blocks);
+    assert(!(await change("allow")).ok);
+    assert(!(await send("revoke", review(first, {grant:first.grant}))).ok);
+    assert((await send("revoke", review(current, {grant:current.grant}))).ok);
+    const remaining = await state({reviewProtections:true});
+    assert.equal(remaining.grant, null);
+    assert.deepEqual(remaining.blocks, first.blocks);
+    assert((await send("removeBlock", review(remaining, {block:remaining.blocks[0]}))).ok);
+    assert.equal((await dnr.getSessionRules()).length, 0);
+  }
+});
+
+test("an unreadable mode at worker startup preserves a verified Strict allowance", async () => {
+  const image = {kind:"request", host:"media.test", type:"image", method:"GET"};
+  const grant = ChromeRules.allowance(1, tab.id, "shop.test", image, "strict");
+  const {state, dnr} = createWorker({session:[grant], stored:{}});
+  dnr.getDynamicRules = async () => { throw Error("unavailable"); };
+  const current = await state({reviewProtections:true});
+  assert.equal(current.modeWarning, true);
+  assert.deepEqual(current.grant, ChromeRules.scope(grant));
+  assert.deepEqual(await dnr.getSessionRules(), [grant]);
+});
+
+test("Chromium: a stale removal cannot affect a replacement", async () => {
+  for (const [add, remove, key] of [["blockMatch","removeBlock","block"], ["allow","revoke","grant"]]) {
+    const {state, change, send} = createWorker();
+    assert((await change(add)).ok);
+    const first = await state();
+    const scope = first.grant || first.blocks[0];
+    const old = review(first, {[key]:scope});
+    assert((await send(remove, old)).ok);
+    assert((await change(add)).ok);
+    assert(!(await send(remove, old)).ok);
+    const current = await state();
+    assert.deepEqual(current.grant || current.blocks[0], scope);
+    assert.ok(current.controlRevision);
+    assert.equal(current.tabId, tab.id);
+    assert.notEqual(current.controlRevision, first.controlRevision);
+    const edit = review(current, {[key]:scope});
+    for (const bad of [{tabId:undefined}, {tabId:13}, {site:"else.test"}, {pageId:null}, {controlRevision:undefined},
+      {[key]:undefined}, {[key]:{...scope, host:"other.test"}}, {[key]:{...scope, extra:true}}]) {
+      assert(!(await send(remove, {...edit,...bad})).ok);
+    }
+    const results = await Promise.all([send(remove,edit), send(remove,edit)]);
+    assert.deepEqual(results.map(r => r.ok), [true,false]);
+    assert.equal((await state()).blocks.length, 0);
+    assert.equal((await state()).grant, null);
+    if (key === "block") assert.ok((await state()).check.undo);
+  }
+});
+
+test("a repeated Chrome allowance invalidates the previous review, including other controls", async () => {
+  const {change, state, send, chrome} = createWorker();
+  assert((await change("allow")).ok);
+  chrome.webRequest.onBeforeRequest.fire({ tabId:tab.id, url:"https://other.test/form", method:"POST",
+    documentId:script.documentId, type:"xmlhttprequest", frameId:0, requestId:"3" });
+  assert((await change("blockMatch", {eventId:3})).ok);
+  const first = await state();
+  assert((await change("allow")).ok);
+  assert(!(await send("revoke", review(first,{grant:first.grant}))).ok);
+  assert(!(await send("removeBlock", review(first,{block:first.blocks[0]}))).ok);
+  const current = await state();
+  assert.deepEqual(current.grant, first.grant);
+  assert.deepEqual(current.blocks, first.blocks);
+  assert((await send("revoke", review(current, {grant:current.grant}))).ok);
+  assert.deepEqual((await state()).blocks, first.blocks);
+});
+
+test("Chromium binds reviews to one tab, including when no page can be identified", async () => {
+  const image = {kind:"request", host:"media.test", type:"image", method:"GET"};
+  const session = [tab.id,13].map(id => ChromeRules.block(ChromeRules.FIRST_BLOCK_ID+id, id, "shop.test", image));
+  const {chrome, state, send} = createWorker({session, stored:{}});
+  chrome.tabs.get = async id => ({id, url:"about:blank"});
+  chrome.tabs.query = async () => [tab, {id:13}];
+  const a = await state(), b = (await send("state",{tabId:13})).value;
+  assert.equal(a.pageId, null);
+  assert.equal(a.site, "");
+  assert.notEqual(a.controlRevision, b.controlRevision);
+  const edit = review(a, {block:a.blocks[0]});
+  assert(!(await send("removeBlock",{...edit, pageId:undefined})).ok);
+  assert(!(await send("removeBlock",{...edit, tabId:13})).ok);
+  assert((await send("removeBlock",edit)).ok);
+  const other = (await send("state",{tabId:13})).value;
+  assert.equal(other.controlRevision, b.controlRevision);
+  assert.equal(other.blocks.length, 1);
+});
+
+test("Chromium invalidates an unknown page review on loading without a URL or request", async () => {
+  const image = {kind:"request", host:"media.test", type:"image", method:"GET"};
+  const block = ChromeRules.block(ChromeRules.FIRST_BLOCK_ID, tab.id, "shop.test", image);
+  const {chrome, state, send} = createWorker({session:[block], stored:{}, denied:true});
+  chrome.tabs.get = async id => ({id});
+  const first = await state();
+  assert.equal(first.pageId, null);
+  chrome.tabs.onUpdated.fire(tab.id, {status:"loading"});
+  const loading = await state();
+  chrome.tabs.onUpdated.fire(tab.id, {status:"complete"});
+  assert(!(await send("removeBlock", review(first, {block:first.blocks[0]}))).ok);
+  const current = await state();
+  assert.notEqual(current.controlRevision, first.controlRevision);
+  assert.equal(current.controlRevision, loading.controlRevision);
+  assert.deepEqual(current.blocks, first.blocks);
+  assert((await send("removeBlock", review(current, {block:current.blocks[0]}))).ok);
+});
+
+test("Chromium reviews survive ordinary requests but expire on controls, navigation and restart", async () => {
+  const options = {};
+  const {chrome, dnr, state, send, change, stored} = createWorker(options);
+  assert((await change("blockMatch")).ok);
+  const first = await state();
+  const request = {tabId:tab.id, url:tab.url, type:"image", method:"GET", requestId:"activity"};
+  chrome.webRequest.onBeforeRequest.fire(request);
+  chrome.webRequest.onBeforeRequest.fire({...request, type:"main_frame", tabId:13});
+  assert.equal((await state()).controlRevision, first.controlRevision);
+  for (const update of [
+    () => chrome.webRequest.onBeforeRequest.fire({...request, type:"main_frame"}),
+    () => chrome.runtime.onMessage.fire({type:"page"}, {...script, documentId:"next"}, () => {}),
+    () => { options.denied = true; chrome.permissions.onRemoved.fire(); },
+    () => change("mode", {mode:"standard"}), () => change("clear")
+  ]) {
+    const current = await state();
+    await update();
+    assert(!(await send("removeBlock", review(current, {block:current.blocks[0]}))).ok);
+    assert.notEqual((await state()).controlRevision, current.controlRevision);
+  }
+  const latest = await state();
+  assert.doesNotMatch(JSON.stringify(stored), /controlRevision/);
+  assert(!JSON.stringify(stored).includes(latest.controlRevision));
+  assert(!("controlRevision" in (await change("receipt")).value.snapshot));
+  const restarted = createWorker({stored:structuredClone(stored), session:await dnr.getSessionRules()});
+  assert.equal((await restarted.state()).pageId, latest.pageId);
+  assert(!(await restarted.send("removeBlock", review(latest, {block:latest.blocks[0]}))).ok);
+  assert.equal((await restarted.state()).blocks.length, 1);
+});
+
+test("Chromium refreshes installed rules and rejects navigation before submission", async () => {
+  for (const reason of ["navigation","replacement","read failure"]) {
+    const {chrome, dnr, state, send, change} = createWorker();
+    assert((await change("blockMatch")).ok);
+    const current = await state();
+    const [block] = await dnr.getSessionRules();
+    const read = dnr.getSessionRules;
+    const started = Promise.withResolvers(), lookup = Promise.withResolvers();
+    dnr.getSessionRules = () => { started.resolve(); return lookup.promise; };
+    const removing = send("removeBlock", review(current, {block:current.blocks[0]}));
+    await started.promise;
+    if (reason === "navigation") {
+      chrome.webRequest.onBeforeRequest.fire({tabId:tab.id, url:tab.url, type:"main_frame", method:"GET", requestId:"reload"});
+    } else if (reason === "replacement") {
+      await dnr.updateSessionRules({removeRuleIds:[block.id], addRules:[{...block,id:block.id+1}]});
+    }
+    dnr.getSessionRules = read;
+    if (reason === "read failure") lookup.reject(Error("unavailable"));
+    else lookup.resolve(await read());
+    assert(!(await removing).ok);
+    assert.equal((await state()).blocks.length, 1);
+    assert.equal((await read()).length, 1);
+  }
+});
+
+test("Chromium navigation after submission refreshes the view without replay", async () => {
+  for (const end of ["navigation", "closure", "unconfirmed"]) {
+    const {chrome, dnr, state, send, change} = createWorker();
+    assert((await change("blockMatch")).ok);
+    const current = await state();
+    const submitted = Promise.withResolvers(), pending = Promise.withResolvers();
+    const write = dnr.updateSessionRules;
+    let writes = 0;
+    dnr.updateSessionRules = async values => {
+      writes++;
+      submitted.resolve();
+      await pending.promise;
+      if (end !== "unconfirmed") await write(values);
+    };
+    const removing = send("removeBlock", review(current, {block:current.blocks[0]}));
+    await submitted.promise;
+    if (end === "closure") chrome.tabs.onRemoved.fire(tab.id);
+    if (end === "navigation") {
+      chrome.tabs.get = async () => ({...tab, url:"https://else.test"});
+      chrome.tabs.onUpdated.fire(tab.id, {url:"https://else.test"});
+    }
+    pending.resolve();
+    assert.equal((await removing).ok, end !== "unconfirmed");
+    const fresh = await state();
+    assert.equal(fresh.blocks.length, end === "unconfirmed" ? 1 : 0);
+    if (end === "navigation") assert.equal(fresh.site, "else.test");
+    assert.equal(writes, 1);
+  }
+});
 
 test("the Chromium worker identifies the selected build and policy on a receipt", async () => {
   for (const [browser, policyVersion] of [["Chrome", "chrome-1"], ["Microsoft Edge", "edge-1"]]) {
@@ -142,13 +400,16 @@ test("Chrome worker rejects page control messages and stale grants", async () =>
 
 test("failed changes preserve installed Chrome controls and give the caller an error", async () => {
   const options = { rejectSession: true };
-  const { state, change } = createWorker(options);
+  const { state, change, send } = createWorker(options);
   assert(!(await change("allow")).ok);
   assert.equal((await state()).grant, null);
   options.rejectSession = false;
   assert((await change("allow")).ok);
   options.rejectSession = true;
-  assert(!(await change("revoke")).ok);
+  const current = await state();
+  const revoke = await send("revoke", review(current, {grant:current.grant}));
+  assert(!revoke.ok);
+  assert.match(revoke.error, /could not confirm/);
   assert(!(await change("clear")).ok);
   assert.equal((await state()).grant.host, "media.test");
   options.rejectSession = false;
@@ -210,7 +471,7 @@ test("rule feedback stays separate from observed events, including when unavaila
 });
 
 test("a matching tab block revokes a grant and remains through mode changes and clearing", async () => {
-  const { state, change, dnr, chrome } = createWorker();
+  const { state, change, send, dnr, chrome } = createWorker();
   assert((await change("allow")).ok);
   assert(!(await change("blockMatch", {pageId:"stale"})).ok);
   assert(!(await change("blockMatch", {eventId:1})).ok);
@@ -228,7 +489,8 @@ test("a matching tab block revokes a grant and remains through mode changes and 
   const counts = (await change("matches")).value;
   assert.equal(counts.block, 1);
   assert.equal(counts.allow, 0);
-  assert((await change("revoke")).ok);
+  assert(!(await send("revoke")).ok);
+  assert.deepEqual((await state()).blocks, current.blocks);
   assert((await change("clear")).ok);
   assert((await change("mode", {mode:"standard"})).ok);
   assert.equal((await state()).blocks.length, 1);
@@ -238,7 +500,7 @@ test("a matching tab block revokes a grant and remains through mode changes and 
 
 test("Chrome isolates session blocks from unrelated exceptions and rejected edits", async () => {
   const options = {stale:true};
-  const { state, change, chrome } = createWorker(options);
+  const { state, change, send, chrome } = createWorker(options);
   assert(!(await change("blockMatch")).ok);
   options.stale = false;
   assert((await change("allow")).ok);
@@ -246,14 +508,15 @@ test("Chrome isolates session blocks from unrelated exceptions and rejected edit
     documentId:script.documentId, type:"xmlhttprequest", frameId:0, requestId:"3" });
   assert((await change("blockMatch", {eventId:3})).ok);
   assert.equal((await state()).grant.host, "media.test");
-  const [block] = (await state()).blocks;
+  const current = await state(), [block] = current.blocks;
   assert.equal(block.method, "POST");
-  assert(!(await change("removeBlock", {block:{...block,method:"GET"}})).ok);
+  assert(!(await send("removeBlock", review(current, {block:{...block,method:"GET"}}))).ok);
   options.rejectSession = true;
-  assert(!(await change("removeBlock", {block})).ok);
+  assert(!(await send("removeBlock", review(current, {block}))).ok);
   assert.equal((await state()).blocks.length, 1);
   options.rejectSession = false;
-  assert((await change("removeBlock", {block})).ok);
+  const refreshed = await state();
+  assert((await send("removeBlock", review(refreshed, {block:refreshed.blocks[0]}))).ok);
   assert.equal((await state()).blocks.length, 0);
   assert.equal((await state()).grant.host, "media.test");
 });

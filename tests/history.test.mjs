@@ -230,8 +230,60 @@ test("the earliest expiry includes nonmatches and unavailable saves, excluding e
   assert.equal(rows.size, 2);
 });
 
-for (const operation of ["search", "detail"]) {
-  for (const mutation of ["expiry", "deletion", "replacement", "close"]) {
+test("only eligible saves from the original search can form a pair", async t => {
+  const rows = await setup(t);
+  const site = "shop.test";
+  const add = (id, receipt) => rows.set(id, {id, receipt, expires:Date.now()+86400000});
+  add(7,await sample("other.test",{events:[entry()]}));
+  add(9,await matching());
+  add(12,structuredClone(rows.get(9).receipt));
+  add(13,await sample(site,{events:[entry("sub.media.test")]}));
+  add(14,structuredClone(rows.get(9).receipt));
+  rows.get(14).receipt.signature = "";
+  add(15,await sample(site));
+  add(16,await sample(site,{events:[entry()]}));
+  rows.get(16).receipt.snapshot.extra = undefined;
+  const result = await SnapshotHistory.findDestination(destination);
+  const choices = () => SnapshotHistory.destinationChoices(result,site);
+  assert.deepEqual((await choices()).map(c => [c.id,c.rows]), [[15,[]],[13,[]],[12,[1,4]]]);
+  const pairOf = (a,b) => SnapshotHistory.compareDestination(result,site,a,b);
+  const a = await pairOf(12,13), b = await pairOf(13,12);
+  assert.deepEqual([a.groups[0].kind,b.groups[0].kind],["onlyA","onlyB"]);
+  assert.deepEqual(a.groups[0].a.outcomes.Failed,[{id:12,row:1},{id:12,row:4}]);
+  assert.deepEqual(a.groups[0].a,b.groups[0].b);
+  assert.doesNotMatch(JSON.stringify(a),/snapshot|signature|initiator|sub\.media|checkpoint/i);
+  const reject = p => assert.rejects(p,SnapshotHistory.HistoryError);
+  for (const [x,y] of [[12,12],[13,15],[9,12],[9,13],[7,12],[12,14],[16,13],["12",13]]) {
+    await reject(pairOf(x,y));
+  }
+  for (const invalid of [structuredClone(result), await SnapshotHistory.recurring(), null]) {
+    await reject(SnapshotHistory.destinationChoices(invalid,site));
+    await reject(SnapshotHistory.compareDestination(invalid,site,12,13));
+  }
+  result.host = "other.test";
+  await reject(choices());
+  await reject(pairOf(12,13));
+  result.host = destination;
+  result.sites.push({site:"invented.test",matches:[]});
+  await reject(SnapshotHistory.destinationChoices(result,"invented.test"));
+  await reject(SnapshotHistory.compareDestination(result,"other.test",12,13));
+  const match = result.sites.find(s => s.site === site).matches[0];
+  match.rows[0] = 2;
+  await reject(pairOf(12,13));
+  match.rows[0] = 1;
+  match.checkpoint = rows.get(13).receipt.checkpoint;
+  await reject(pairOf(12,13));
+  match.checkpoint = rows.get(12).receipt.checkpoint;
+  const signature = rows.get(12).receipt.signature;
+  rows.get(12).receipt.signature = "";
+  await reject(pairOf(12,13));
+  rows.get(12).receipt.signature = signature;
+  rows.get(13).expires = Date.now();
+  await reject(pairOf(12,13));
+});
+
+for (const operation of ["search", "detail", "choices", "pair"]) {
+  for (const mutation of ["expiry", "deletion", "replacement", "nonmatch edit", "close"]) {
     test(operation + " discards late responses after " + mutation + " during verification", async t => {
       const rows = await setup(t);
       let now = Date.now();
@@ -240,17 +292,24 @@ for (const operation of ["search", "detail"]) {
       const record = await matching();
       const replacement = await sample("changed.test");
       await SnapshotHistory.save(record, 7);
+      await SnapshotHistory.save(await sample("shop.test"), 7);
       await SnapshotHistory.save(await sample("other.test"), 1);
+      const result = await SnapshotHistory.findDestination(destination);
       duringVerification(t, async () => {
         if (mutation === "expiry") now += 86400000;
         if (mutation === "deletion") await SnapshotHistory.remove([1]);
         if (mutation === "replacement") rows.get(1).receipt = replacement;
+        if (mutation === "nonmatch edit") rows.get(3).receipt.snapshot.site = "changed.test";
         if (mutation === "close") controller.abort();
       });
       const options = {signal:controller.signal};
-      await assert.rejects(operation === "search" ? SnapshotHistory.findDestination(destination, options) :
-        SnapshotHistory.readMatch(1, record.checkpoint, destination, [1,4], options),
-        mutation === "close" ? {name:"AbortError"} : SnapshotHistory.HistoryError);
+      const start = {
+        search:() => SnapshotHistory.findDestination(destination, options),
+        detail:() => SnapshotHistory.readMatch(1, record.checkpoint, destination, [1,4], options),
+        choices:() => SnapshotHistory.destinationChoices(result,"shop.test",options),
+        pair:() => SnapshotHistory.compareDestination(result,"shop.test",1,2,options)
+      };
+      await assert.rejects(start[operation](), mutation === "close" ? {name:"AbortError"} : SnapshotHistory.HistoryError);
     });
   }
 }
@@ -419,5 +478,62 @@ test("a raw store edit that JSON hides must invalidate a count and a pending row
     assert.deepEqual([fresh.checked, fresh.unavailable, fresh.rowCount], [1,1,2]);
     rows.get(2).receipt = record;
     assert.equal((await SnapshotHistory.validate(fresh)).current, false);
+  }
+});
+
+test("an unavailable nonmatch remains part of the checked set, including edits during comparison", async t => {
+  const rows = await setup(t);
+  const first = await matching();
+  await SnapshotHistory.save(first,7);
+  await SnapshotHistory.save(await sample("shop.test"),7);
+  await SnapshotHistory.save(await sample("other.test"),7);
+  const unrelated = rows.get(3).receipt.snapshot;
+  unrelated.extra = undefined;
+  const result = await SnapshotHistory.findDestination(destination);
+  const compare = search => SnapshotHistory.compareDestination(search,"shop.test",1,2);
+  assert.deepEqual([result.total,result.checked,result.unavailable],[3,2,1]);
+  assert.equal((await compare(result)).groups[0].kind,"onlyA");
+  unrelated.site = "changed.test";
+  assert.equal((await SnapshotHistory.validate(result)).current,false);
+  await assert.rejects(compare(result),SnapshotHistory.HistoryError);
+  await assert.rejects(SnapshotHistory.destinationChoices(result,"shop.test"),SnapshotHistory.HistoryError);
+  await assert.rejects(SnapshotHistory.readMatch(1,first.checkpoint,destination,[1,4],{result}),
+    SnapshotHistory.HistoryError);
+  const fresh = await SnapshotHistory.findDestination(destination);
+  duringVerification(t,() => { unrelated.extra = NaN; });
+  await assert.rejects(compare(fresh),SnapshotHistory.HistoryError);
+});
+
+test("non-JSON and oversized records cannot silently replace each other or supply evidence", async t => {
+  const rows = await setup(t);
+  await SnapshotHistory.save(await matching(),7);
+  await SnapshotHistory.save(await sample("other.test"),1);
+  const record = rows.get(2).receipt.snapshot;
+  const cycle = {};
+  cycle.self = cycle;
+  for (const [before,after] of [
+    [undefined,NaN], [new Date(1),new Date(2)], [[,1],[undefined,1]],
+    [cycle,{self:undefined}], [new Uint8Array([1]),new Uint8Array([2])],
+    [new Map([[1,2]]),new Map([[1,3]])], [new Set([1]),new Set([2])], [1n,2n],
+    ["a".repeat(2_000_000),"a".repeat(1_999_999) + "b"]
+  ]) {
+    record.extra = before;
+    const result = await SnapshotHistory.findDestination(destination);
+    assert.deepEqual([result.checked,result.unavailable,result.rowCount],[1,1,2]);
+    assert.equal((await SnapshotHistory.validate(result)).current,true);
+    record.extra = after;
+    assert.equal((await SnapshotHistory.validate(result)).current,false);
+  }
+});
+
+test("two untrackable records cannot establish that a search is current", async t => {
+  const rows = await setup(t);
+  await SnapshotHistory.save(await matching(),7);
+  await SnapshotHistory.save(await sample("other.test"),1);
+  const result = await SnapshotHistory.findDestination(destination);
+  for (const extra of [/unsupported/, "x".repeat(4_000_000)]) {
+    rows.get(2).receipt.snapshot.extra = extra;
+    assert.equal((await SnapshotHistory.validate(result)).current,false);
+    await assert.rejects(SnapshotHistory.findDestination(destination),SnapshotHistory.HistoryError);
   }
 });

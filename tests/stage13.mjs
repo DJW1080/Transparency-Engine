@@ -32,7 +32,7 @@ async function checkFiles(inspector, expected) {
     assert.equal(await viewer.getByText("Find in saved receipts", {exact:true}).count(), 0);
     assert(await viewer.isHidden("#destinationHistory"));
     assert(await viewer.isHidden("#discover"));
-    assert.equal(await viewer.locator("#reviewEvidence").count(), 0);
+    assert.equal(await viewer.locator("#reviewEvidence, .compareSaves, #pairResults").count(), 0);
     assert(!await viewer.evaluate(() => document.body.innerText.includes("other.test")));
     if (url.startsWith("file:")) assert(await viewer.isHidden("#showHistory"));
   }
@@ -48,6 +48,7 @@ async function checkHistory(live, expected) {
   const saved = await opened;
   await saved.waitForSelector(".openHistory");
   await saved.evaluate(fixture);
+  await saved.evaluate(() => stage13.compareSaves());
   await saved.evaluate(() => stage13.openSource());
   await stopWorker(ctx, saved, {quiet:true});
   await saved.locator("#groups .card[open] .destinationAction button").press("Enter");
@@ -70,7 +71,7 @@ async function checkHistory(live, expected) {
   await live.evaluate(() => stage13.saveLive());
   await live.click("#closeDestination");
   for (const spread of [false,true]) {
-    console.log("Discovery scan, render and review ms", spread ? "spread" : "single",
+    console.log("Discovery scan, render, review, pair scan and pair render ms", spread ? "spread" : "single",
       await live.evaluate(([browser,spread]) => stage13.capacity(browser,spread), [edge ? "Microsoft Edge" : "Chrome",spread]));
   }
   await live.evaluate(browser => stage13.mixed(browser), browserName);
@@ -93,7 +94,7 @@ async function checkRestart(seed) {
     await p.locator(".openHistory").first().waitFor();
     assert.equal(await p.evaluate(async () => (await SnapshotHistory.list()).length), 5);
     assert(await p.isHidden("#destinationHistory"));
-    assert.equal(await p.locator("#reviewEvidence").count(), 0);
+    assert.equal(await p.locator("#reviewEvidence, #pairResults, #saveA").count(), 0);
     await p.locator("#findRecurring").press("Enter");
     await p.locator(".recurringHost").filter({hasText:/^media\.test$/}).press("Enter");
     await p.locator("#reviewEvidence").press("Enter");
@@ -110,6 +111,25 @@ async function checkRestart(seed) {
     await p.locator("#destinationDetail tr[data-row='5']:focus").waitFor();
     await p.locator("#destinationDetail button").first().press("Enter");
     await p.locator(".evidenceRef:focus").waitFor();
+    await p.locator("#reviewEvidence").press("Enter");
+    await p.locator(".compareSaves").nth(1).press("Enter");
+    await p.selectOption("#saveA", "9");
+    await p.selectOption("#saveB", "12");
+    await p.locator("#compareSelected").press("Enter");
+    await p.locator("[data-side='a'] [data-bucket='total']").press("Space");
+    const second = p.locator(".pairRef").nth(1);
+    await second.waitFor();
+    assert(await p.evaluate(() => document.documentElement.scrollWidth <= 320));
+    await p.emulateMedia({media:"print"});
+    assert(await p.locator("#pairResults").isHidden());
+    await p.emulateMedia({media:"screen"});
+    const original = p.url();
+    await second.press("Enter");
+    await p.locator("#destinationDetail tr[data-row='4']:focus").waitFor();
+    assert.equal(p.url(), original);
+    await p.locator("#destinationDetail button").first().press("Enter");
+    await p.locator(".pairRef:focus").waitFor();
+    assert(await second.evaluate(el => el === document.activeElement));
   } finally { await profile.close(); }
 }
 
