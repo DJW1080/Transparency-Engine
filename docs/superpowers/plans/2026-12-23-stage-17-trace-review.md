@@ -2,7 +2,7 @@
 
 > **For agentic workers** — Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task by task. Check off steps only after verification.
 
-**Local build** · [Test record](../../stage-17-validation.md) · The hosted and hands-on checks remain separate.
+**0.17.0 candidate** · [Local test record](../../stage-17-validation.md) · [Windows results](../../stage-17-validation.md#windows-verification) · Hands-on checks remain pending.
 
 **Goal** — Let someone review every nearby observation in either direction and see exactly where a generated address matched along a redirect, without turning proximity into a claim of transmission.
 
@@ -159,6 +159,6 @@ node tests/chrome.mjs --edge --rounds 1
 - [x] In `tools/windows.py` set candidate 0.17.0 and the branch guard to `codex/stage-17`. Reuse `verify_candidate` and require the single exact task 5 marker on the same live log as `verify_stage16`. Update the allowlist and Windows tests. Scope the new workflow, paths and concurrency to Stage 17, its exact base and new ZIPs. Preserve the existing eight jobs and timing checks.
 - [x] In `tests/candidate.py` compare 0.17.0 to 0.16.0. Allow only the exact two added scripts in the inventory delta, check all expected bytes and reject missing, extra and altered archives. Rebuild twice. Require identical SHA-256 for each browser across builds, counts 48/55/55, intact 0.16.0 checksums and no manifest changes except version.
 - [x] Run every [baseline reproduction command](../../stage-16-validation.md#reproduction) with candidate 0.17.0 and reference 0.16.0. Require no failures in the full Node and Python suites, successful lint and all earlier browser controls. Record actual counts, versions, gaps, receiver outcomes and first failures, including later successful retries. Confirm the coverage in the pilot guide. Keep the earlier Edge timing and Chrome observer investigations open until explained.
-- [ ] On a requested Windows run, require eight successful configurations with the new marker, 404 protection cycles, 192 observer cases and 168 receiver checks, counted once per successful configuration. Report duplicate builds, failed attempts and outstanding work. Never substitute a different browser’s pass.
+- [x] On a requested [Windows run](../../stage-17-validation.md#windows-verification), require eight successful configurations with the new marker, 404 protection cycles, 192 observer cases and 168 receiver checks, counted once per successful configuration. Report duplicate builds, failed attempts and outstanding work. Never substitute a different browser’s pass.
 - [x] Update the guide, public notice and validation record. Commit the three verified candidate packages with the test record.
 - [ ] Complete the physical and participant gates before recommending wider use. Review the actual 0.16.0 store outcomes and any reviewer feedback before preparing updates. Keep GitHub release, store submission and participant recruitment separate from this plan.

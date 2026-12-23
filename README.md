@@ -8,7 +8,7 @@ Open the shield to see a page's network activity and canvas signals, change prot
 
 Open **Trace** and start an ordinary five-minute watch. Select a reported read, choose **Review nearby requests** and open a destination. Or select a request to review nearby reads and script calls. **Review redirect steps** shows each browser-linked request with its own query result. A match can locate a generated test address in a URL. It cannot establish the source field or confirm delivery.
 
-[Try the two local examples](docs/stage-17.md) · [Verification and limits](docs/stage-17-validation.md) · [Pilot guide](docs/stage-17-pilot.md)
+[Try the two local examples](docs/stage-17.md) · [Verification and limits](docs/stage-17-validation.md) · [Windows results](docs/stage-17-validation.md#windows-verification) · [Pilot guide](docs/stage-17-pilot.md)
 
 ![Fictional example with one exact match at the first redirect step only](docs/screenshots/stage-17-redirect.png)
 

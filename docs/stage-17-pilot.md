@@ -53,7 +53,7 @@ Require at least five attempts per task, with **80% unaided** among unaided, ass
 ## Browser checks before the pilot
 
 - **Linux** — Run Firefox 140, 153 and current, Chrome for Testing 145, 151 and current, and Microsoft Edge 145, 159 and current where different. Record exact versions. Check ties, the five-second boundary, page 2, new arrivals, discard at row 201 and expiry with a stale button.
-- **Windows Server 2025** — Run the [eight configurations](stage-16-validation.md#windows-verification), including pinned Edge 159.0.4402.55. Report identical builds and every failed attempt. Stage 16 current and minimum Edge passed on attempts three and four respectively. Retain the timing checks and investigate any recurrence.
+- **Windows Server 2025** — Run the [eight configurations](stage-17-validation.md#windows-verification), including pinned Edge 159.0.4402.55. Report identical builds and every failed attempt. Retain the timing checks and investigate any recurrence.
 - **Physical Windows 11** — In all three browsers start from the toolbar, navigate by keyboard and listen with a screen reader. Check 200% zoom, narrow width, forced colours, status announcements, changing outcomes, Back, withdrawal and focus after Stop. Confirm the review is absent from print and saved data.
 
 After every session stop the watch, replace the clipboard contents, discard the test profile and stop the server with Ctrl+C. Do not share the generated addresses or histories.

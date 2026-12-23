@@ -80,6 +80,38 @@ node tests/chrome.mjs --edge --review
 
 The focused commands do not emit the Windows success marker. For complete suites run the [earlier regression commands](stage-16-validation.md#reproduction) from `tests/stage13.py` onwards, substituting the 0.17.0 Firefox ZIP. Use one protection cycle on the compatibility builds and 100 on each latest build in this matrix.
 
+## Windows verification
+
+The [Windows Server 2025 run](https://github.com/DJW1080/Transparency-Engine/actions/runs/51317548778) tested [commit caee0f7](https://github.com/DJW1080/Transparency-Engine/commit/caee0f7100fedbb7b9868f0a17a44df5c7558b8a). All three Firefox jobs and both Chrome jobs passed on the first attempt. Only failed jobs ran again. Current and pinned Edge used the same version, so the eight configurations covered seven distinct browser builds.
+
+**All eight configurations passed** the full suite, including the Stage 17 live Trace review in the installed 0.17.0 extension. Counting each successful configuration once gives **404 protection cycles, 192 independent observer cases and 168 receiver checks**. All 15 job attempts matched the three [ZIP hashes](#package-verification) and rebuilt the target package twice. The seven failed Edge attempts are excluded from the totals. No package, test or timing rule changed between attempts.
+
+| Browser and version | Track | Protection cycles | Windows suite |
+| --- | --- | ---: | --- |
+| Firefox 162.0 | Current | 100 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/51317548778/job/158532155032) |
+| Firefox 153.0 | Document identity | 1 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/51317548778/job/158532154925) |
+| Firefox 140.0 | Minimum | 1 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/51317548778/job/158532155036) |
+| Chrome for Testing 159.0.8154.112 | Current | 100 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/51317548778/job/158532154348) |
+| Chrome for Testing 145.0.7632.117 | Minimum | 1 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/51317548778/job/158532155219) |
+| Microsoft Edge 159.0.4402.55 | Current | 100 | [Passed on attempt 5](https://github.com/DJW1080/Transparency-Engine/actions/runs/51317548778/job/158547605871) |
+| Microsoft Edge 159.0.4402.55 | Pinned 159 | 100 | [Passed on attempt 2](https://github.com/DJW1080/Transparency-Engine/actions/runs/51317548778/job/158536338820) |
+| Microsoft Edge 145.0.3800.97 | Minimum | 1 | [Passed on attempt 3](https://github.com/DJW1080/Transparency-Engine/actions/runs/51317548778/job/158540237775) |
+
+Firefox 140 passed the live review. As expected without document identity, its eight quick comparisons and five controlled comparisons returned inconclusive results.
+
+Pinned Edge 159 also returned an inconclusive result for a deliberately injected timing gap. Five clean loopback probes preceded five successful fresh passes.
+
+### Edge timing and retries
+
+All seven failed Edge attempts stopped before the Stage 17 live review. Six stopped on uncertain request timing and one during keyboard navigation. The causes remain open.
+
+- [Pinned Edge 159](https://github.com/DJW1080/Transparency-Engine/actions/runs/51317548778/job/158532155141) and [Edge 145](https://github.com/DJW1080/Transparency-Engine/actions/runs/51317548778/job/158532155236) each passed the deliberately injected future-start check. In a fresh comparison, a real request appeared to start 1 ms after its observation. This occurred in the third period on 159 and the second on 145. The [comparison test](../tests/stage12.mjs#L157) required a clean result.
+- [Current Edge 159](https://github.com/DJW1080/Transparency-Engine/actions/runs/51317548778/job/158532154920) passed that comparison and 100 protection cycles. The three-pass digest example returned an inconclusive result twice. One of nine recovery probes recorded a future or invalid start. Five consecutive clean probes allowed a fresh trial. The [second timing gap](../tests/chrome.mjs#L915) stopped the job.
+- The same 1 ms discrepancy stopped the comparison in the first period on current Edge 159 on [attempt two](https://github.com/DJW1080/Transparency-Engine/actions/runs/51317548778/job/158536339089) and [attempt four](https://github.com/DJW1080/Transparency-Engine/actions/runs/51317548778/job/158545329011). It recurred in the second period on [Edge 145’s second attempt](https://github.com/DJW1080/Transparency-Engine/actions/runs/51317548778/job/158536338779).
+- On [attempt three](https://github.com/DJW1080/Transparency-Engine/actions/runs/51317548778/job/158540237218) current Edge stopped while [selecting save 9 for A](../tests/stage13.mjs#L116) after opening the comparison by keyboard at 320 CSS pixels. The log does not identify why selection failed.
+
+On Linux, both Edge builds passed separate runs of the action comparison. Edge 159.0.4402.55 also passed the three-pass examples and the keyboard comparison exercise. These runs used the same candidate and do not explain the Windows failures.
+
 ## Outstanding checks
 
-The [Stage 17 Windows workflow](../.github/workflows/stage-17-windows.yml) is prepared for eight jobs with an exact live review marker per installed browser. Only its local verifier tests ran. No hosted job, physical Windows 11 toolbar or assistive technology session, participant study or public release was part of this build. The [Stage 16 Windows retries](stage-16-validation.md#windows-verification) and earlier observer timing questions remain relevant. A successful local run cannot explain those failures.
+The [physical Windows 11 checks and participant study](stage-17-pilot.md#browser-checks-before-the-pilot) remain pending. Hosted automation cannot verify the physical toolbar experience or screen-reader output. The [Stage 16 Windows retries](stage-16-validation.md#windows-verification) and [earlier Edge timing and Chrome observer questions](stage-15-validation.md#timing-and-runner-warnings) remain open. These checks cover the unsigned candidates.
