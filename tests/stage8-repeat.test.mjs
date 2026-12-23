@@ -264,7 +264,7 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 async function view({prepare, sampleMode, partial = false, access = async () => true} = {}) {
   const source = name => readFileSync(new URL("../extension/trace." + name, import.meta.url), "utf8");
   const element = () => ({
-    children:[], value:"", dataset:{}, focus(){}, setAttribute(){},
+    children:[], value:"", dataset:{}, focus(){}, contains(){return false;}, setAttribute(){},
     append(...nodes) {this.children.push(...nodes);},
     replaceChildren(...nodes) {this.children = nodes;}
   });
@@ -298,7 +298,9 @@ async function view({prepare, sampleMode, partial = false, access = async () => 
     return true;
   }};
   const location = {protocol:"chrome-extension:", hash:"#3." + key};
-  vm.runInNewContext(source("js"), {crypto, document, location, window:{addEventListener(){}},
+  const scripts = ["trace-review.js","trace-review-view.js","trace.js"].map(file =>
+    readFileSync(new URL("../extension/" + file, import.meta.url), "utf8"));
+  vm.runInNewContext(scripts.join("\n"), {crypto, document, location, window:{addEventListener(){}},
     chrome:{runtime,tabs,permissions,webRequest}, TraceLog, Policy, RequestInspector, RequestEvidence,
     RepeatTest:{...RepeatTest, prepare:prepare || RepeatTest.prepare},
     setTimeout:schedule, setInterval:schedule, clearTimeout:clear, clearInterval:clear});

@@ -1,21 +1,21 @@
-name: Stage 16 Windows
+name: Stage 17 Windows
 on:
   push:
-    branches: [codex/stage-16]
+    branches: [codex/stage-17]
     paths:
-      - '.github/workflows/stage-16-windows.yml'
+      - '.github/workflows/stage-17-windows.yml'
       - 'LICENSE'
       - 'extension/**'
       - 'chrome/**'
       - 'tools/**'
       - 'tests/**'
+      - 'output/transparency-engine-0.17.0-*.zip'
       - 'output/transparency-engine-0.16.0-*.zip'
-      - 'output/transparency-engine-0.15.0-*.zip'
       - 'docs/trackers.md'
 permissions:
   contents: read
 concurrency:
-  group: stage-16-windows
+  group: stage-17-windows
   cancel-in-progress: true
 jobs:
   verify:

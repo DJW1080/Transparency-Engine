@@ -44,6 +44,28 @@ test("only the target document and requests begun during this watch are eligible
   assert.doesNotMatch(JSON.stringify(log.events),/private|widget.test.*widget.test|requestBody|value|matched|transferred|cause|documentId/);
 });
 
+test("a missing document ID on an eligible ordinary start leaves a coverage gap until Clear", () => {
+  const log = TraceLog.create(options);
+  const unknown = {...request, documentId:undefined};
+  for (const phase of ["send","response","complete","redirect","error"]) {
+    assert.equal(log.network(unknown, phase), false);
+  }
+  for (const patch of [{documentId:"next"}, {tabId:42}, {frameId:1}, {incognito:true}, {url:"data:,x"}]) {
+    assert.equal(log.network({...unknown, ...patch}, "start"), false);
+  }
+  assert.equal(log.missingId, false);
+  assert.equal(log.network(unknown, "start"), false);
+  assert.equal(log.events.length, 0);
+  assert.equal(log.missingId, true);
+  assert.equal(log.network(request, "start"), true);
+  assert.equal(log.missingId, true);
+  log.clear();
+  assert.equal(log.missingId, false);
+  const repeat = TraceLog.create({...options, repeat:true});
+  assert.equal(repeat.network(unknown, "start"), false);
+  assert.equal(repeat.missingId, false, "outside a pass");
+});
+
 test("trace keeps redirect steps, cache and failures distinct and forgets on clear", () => {
   const log=TraceLog.create(options);
   log.network(request,"start");

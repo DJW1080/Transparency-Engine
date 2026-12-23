@@ -3,12 +3,14 @@
 import argparse
 import base64
 import hashlib
+import json
 import re
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Event, Lock, Thread
-from urllib.parse import parse_qs, urlsplit
+from time import monotonic
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 
 PIXEL = base64.b64decode(
@@ -16,6 +18,7 @@ PIXEL = base64.b64decode(
     "AScY42YAAAAASUVORK5CYII="
 )
 MARKER = "fixture-private-query"
+GENERATED_ADDRESS = r"te-[a-f0-9]{32}@example[.]invalid"
 PAGE = """<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -59,16 +62,27 @@ address to the local server. The server checks the address without logging it.</
 <p>In Trace, choose <strong>Follow a generated test address</strong> and start a watch.
 Paste only that fictional address below. The first button reads it and fetches an unrelated counter.
 The second sends it to this local receiver and checks the receiver’s digest.</p>
+<fieldset id="markerChecks">
+<legend>Generated address checks</legend>
 <input type="email" autocomplete="off" id="marker" placeholder="Generated test address" aria-label="Generated test address">
 <button id="readMarker">Read only and fetch counter</button>
 <button id="sendMarker">Send test address locally</button>
+<button id="reviewPair">Run both checks</button>
 <output id="markerResult" aria-live="polite"></output>
+<p>These buttons send the address to localhost. The final image receiver at
+127.0.0.1 checks what arrived after the redirect. Both are on this computer.</p>
+<button id="keepMarker">Keep address on redirect</button>
+<button id="stripMarker">Remove address on redirect</button>
+<output id="redirectResult" aria-live="polite"></output>
+</fieldset>
 <script>
+const validMarker = value => location.hostname === "localhost" && /^__ADDRESS__$/.test(value);
 async function checkMarker(send) {
   const output = document.getElementById("markerResult");
   const field = document.getElementById("marker");
   const value = field.value;
-  if (location.hostname !== "localhost" || !/^te-[a-f0-9]{32}@example[.]invalid$/.test(value)) {
+  if (!validMarker(value)) {
+    field.value = "";
     output.textContent = "Use localhost and paste only a generated test address.";
     return;
   }
@@ -90,8 +104,46 @@ async function checkMarker(send) {
     output.textContent = "Could not check the local receiver.";
   }
 }
-document.getElementById("readMarker").onclick = () => checkMarker(false);
-document.getElementById("sendMarker").onclick = () => checkMarker(true);
+async function redirectMarker(keep) {
+  const output = document.getElementById("redirectResult");
+  const field = document.getElementById("marker");
+  const value = field.value;
+  field.value = "";
+  if (!validMarker(value)) {
+    output.textContent = "Use localhost and paste only a generated test address.";
+    return;
+  }
+  output.textContent = "Checking…";
+  const received = await new Promise(resolve => {
+    const image = new Image();
+    image.referrerPolicy = "no-referrer";
+    image.onload = () => resolve(true);
+    image.onerror = () => resolve(false);
+    image.src = (keep ? "/review-keep" : "/review-strip") + "?probe=" + encodeURIComponent(value);
+  });
+  output.textContent = !received ? "Receiver check failed." : keep ?
+    "Receiver confirmed the same test address." : "Receiver confirmed no query.";
+}
+function markerCheck(id, run) {
+  const controls = document.getElementById("markerChecks");
+  document.getElementById(id).onclick = async () => {
+    if (controls.disabled) return;
+    controls.disabled = true;
+    try {
+      await run();
+    } finally {
+      controls.disabled = false;
+    }
+  };
+}
+markerCheck("readMarker", () => checkMarker(false));
+markerCheck("sendMarker", () => checkMarker(true));
+markerCheck("reviewPair", async () => {
+  await checkMarker(false);
+  await checkMarker(true);
+});
+markerCheck("keepMarker", () => redirectMarker(true));
+markerCheck("stripMarker", () => redirectMarker(false));
 document.getElementById("readAudio").onclick = () => {
   const samples = new AudioBuffer({numberOfChannels:1, length:16, sampleRate:44100}).getChannelData(0);
   document.getElementById("audioResult").textContent = "Read " + samples.length + " silent samples locally.";
@@ -153,7 +205,40 @@ button.onclick = () => request(1)
 pair.onclick = () => request(2)
 redirect.onclick = () => request(1, 'jump')
 </script>
-</html>""".replace("__MARKER__", MARKER).encode()
+</html>""".replace("__MARKER__", MARKER).replace("__ADDRESS__", GENERATED_ADDRESS).encode()
+
+
+class FixtureServer(ThreadingHTTPServer):
+    # One exercise at a time. Empty bytes expect no query, None means no pending redirect.
+    _expected = None
+    _deadline = 0
+
+    @staticmethod
+    def _review_digest(address):
+        return hashlib.sha256(address.encode("ascii")).digest() if address else b""
+
+    def expect_review(self, address):
+        with self.lock:
+            self._expected = self._review_digest(address)
+            self._deadline = monotonic() + 30
+
+    def receive_review(self, address):
+        actual = self._review_digest(address)
+        with self.lock:
+            expected, self._expected = self._expected, None
+            if expected != actual or monotonic() >= self._deadline:
+                return False
+            if address:
+                self.review_marked += 1
+            else:
+                self.review_unmarked += 1
+            return True
+
+    def service_actions(self):
+        # A blocked or abandoned image may never reach the receiver.
+        with self.lock:
+            if self._expected is not None and monotonic() >= self._deadline:
+                self._expected = None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -166,10 +251,58 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(405)
         self.do_GET()
 
+    def review(self, path):
+        port = self.server.server_port
+        host = "127.0.0.1" if path == "/review-end" else "localhost"
+        requested, separator, query = self.path.partition("?")
+        if self.headers.get_all("Host") != [f"{host}:{port}"] or requested != path:
+            return self.send_error(400)
+
+        location = None
+        if path == "/review-counts":
+            if separator:
+                return self.send_error(400)
+            with self.server.lock:
+                counts = {"marked": self.server.review_marked, "unmarked": self.server.review_unmarked}
+            mime, data = "application/json", json.dumps(counts).encode()
+        else:
+            address = None
+            if self.path != "/review-end":
+                try:
+                    fields = parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=1)
+                except ValueError:
+                    return self.send_error(400)
+                if "probe" not in fields or not re.fullmatch(GENERATED_ADDRESS, fields["probe"][0]):
+                    return self.send_error(400)
+                address = fields["probe"][0]
+            if path == "/review-end":
+                if not self.server.receive_review(address):
+                    return self.send_error(400)
+                mime, data = "image/png", PIXEL
+            else:
+                keep = path == "/review-keep"
+                self.server.expect_review(address if keep else None)
+                location = f"http://127.0.0.1:{port}/review-end"
+                if keep:
+                    location += "?" + urlencode({"probe": address})
+                mime, data = "image/png", b""
+
+        self.send_response(307 if location else 200)
+        if location:
+            self.send_header("Location", location)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_GET(self):
         host = self.headers.get("Host", "")
         port = self.server.server_port
         path = urlsplit(self.path).path
+        if path in ("/review-keep", "/review-strip", "/review-end", "/review-counts"):
+            return self.review(path)
         cache_control = "no-store"
         # The Chrome runner maps only these reserved .test names to loopback.
         pages = ("localhost", "shop.test", "child.shop.test", "other.test")
@@ -226,7 +359,7 @@ class Handler(BaseHTTPRequestHandler):
                 if set(query) != {"probe"} or len(query["probe"]) != 1:
                     return self.send_error(400)
                 raw = query["probe"][0].encode()
-            marker = rb"te-[a-f0-9]{32}@example[.]invalid"
+            marker = GENERATED_ADDRESS.encode("ascii")
             if not (raw == b"counter" or re.fullmatch(marker, raw) or re.fullmatch(rb"[0-9a-f]{64}", raw)):
                 if not re.fullmatch(rb"[a-zA-Z0-9+/]{68}", raw) or not re.fullmatch(marker, base64.b64decode(raw)):
                     return self.send_error(400)
@@ -234,7 +367,7 @@ class Handler(BaseHTTPRequestHandler):
         elif host == f"localhost:{port}" and path == "/marker":
             query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
             if (set(query) != {"probe"} or len(query["probe"]) != 1
-                    or not re.fullmatch(r"te-[a-f0-9]{32}@example[.]invalid", query["probe"][0])):
+                    or not re.fullmatch(GENERATED_ADDRESS, query["probe"][0])):
                 return self.send_error(400)
             # The fixture returns a digest only. The extension never sees the body.
             mime = "text/plain"
@@ -267,9 +400,10 @@ class Handler(BaseHTTPRequestHandler):
 
 @contextmanager
 def serve(port=0, verbose=False):
-    with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
+    with FixtureServer(("127.0.0.1", port), Handler) as server:
         server.nothing, server.begin, server.finish = Event(), Event(), Event()
         server.hits = server.lost_replies = 0
+        server.review_marked = server.review_unmarked = 0
         server.lock = Lock()
         server.verbose = verbose
         server.url = f"http://localhost:{server.server_port}/"
@@ -282,6 +416,8 @@ def serve(port=0, verbose=False):
             server.finish.set()
             server.shutdown()
             worker.join()
+            with server.lock:
+                server._expected = None
 
 
 if __name__ == "__main__":

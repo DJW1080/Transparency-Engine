@@ -206,8 +206,10 @@
       if (!host) return false;
       const pass = phase === "start" && repeat ? passFor(d.timeStamp) : 0;
       if (documentId && !d.documentId) {
-        if (pass) missingId = true;
-        if (phase === "start") action?.invalidate("document");
+        if (phase === "start") {
+          if (action) action.invalidate("document");
+          else if (!repeat || pass) missingId = true;
+        }
         return false;
       }
       if (phase === "start") {

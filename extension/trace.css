@@ -177,3 +177,68 @@ footer {margin:28px 0;padding-top:16px;border-top:1px solid var(--line)}
   #actionResults article .actionCounts span {font-size:13px}
   .actionCounts li span:last-child {min-height:44px}
 }
+
+/* The full review sits below the timeline and keeps its own reading position. */
+#details button[data-review] {border-color:#92b8df;color:#074f9e;font-weight:650}
+#details button[data-review=nearby] {margin-top:15px;background:#075bbd;color:white;border-color:#075bbd}
+#details button[data-review=nearby]:hover {background:#004388}
+#reviewStatus:not(:empty) {margin-top:16px;color:#364d67}
+#traceReview {
+  margin-top:22px;
+  padding:clamp(12px,3vw,26px);
+  border:1px solid #b7cee5;
+  border-top:4px solid var(--blue);
+  border-radius:12px;
+  overflow-wrap:anywhere;
+  scroll-margin:18px;
+}
+#traceReview .line {align-items:flex-start}
+#traceReview .label {margin:0 0 5px}
+#traceReview h2 {font-size:23px}
+#traceReview h3 {font-size:17px;margin:20px 0 8px}
+#traceReview .reviewLimit, .reviewWarning:not(:empty), .reviewNew {
+  font-size:14px;
+  padding:10px 14px;
+  border-radius:7px;
+  background:var(--soft);
+  margin:12px 0;
+}
+#traceReview .reviewLimit {max-width:none}
+.reviewWarning:not(:empty) {background:#fff5e1;color:#764204}
+.reviewNew {justify-content:space-between}
+#traceReview ol {padding:0;margin:8px 0;list-style:none}
+#traceReview li {margin:0}
+#traceReview button {color:#0757a9;white-space:normal;overflow-wrap:anywhere}
+#traceReview button[data-group] {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:4px 16px;
+  text-align:left;
+  width:100%;
+  padding:13px 15px;
+  margin:8px 0;
+}
+#traceReview button[data-group] strong {font-size:16px}
+#traceReview button[data-group] span,.reviewEntry span,.reviewEntry small {
+  display:block;
+  color:var(--muted);
+  font-size:14px;
+  font-weight:400;
+}
+#traceReview .reviewMatch,#traceReview button[data-group] .reviewMatch {color:#066053;font-weight:650}
+#traceReview button[data-group]:has(.reviewMatch) {background:#f0fbf7;border-color:#92c8bc}
+#traceReview button[data-group]:has(.reviewMatch):hover {background:#def4eb}
+.reviewEntry {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:13px 0;border-top:1px solid var(--line)}
+.reviewEntry>div {min-width:0;flex:1 1 250px}
+.reviewEntry span,.reviewEntry small {margin-top:3px}
+.reviewPages {margin-top:12px}
+#traceReview button[data-review=back] {margin:14px 0 0}
+.reviewDetail {background:var(--soft);border-radius:8px;padding:16px;margin:14px 0;font-size:14px}
+.reviewDetail h4 {font-size:15px;margin:16px 0 0}
+.reviewDetail .stages {font-weight:600;color:#075e54}
+@media (forced-colors:active) {
+  #traceReview button,#details button[data-review] {border:1px solid ButtonText}
+  #traceReview :focus-visible {outline:3px solid Highlight}
+}

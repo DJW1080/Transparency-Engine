@@ -68,7 +68,10 @@ class Driver:
         assert (kind, seq) == (1, self.seq)
         if error:
             exception = StaleElementError if error.get("error") == "stale element reference" else RuntimeError
-            raise exception(f"{method}: {error['message']}\n{error.get('stacktrace', '')}")
+            detail = f"{error['message']}\n{error.get('stacktrace', '')}"
+            # A Marionette stack can include the document key from the URL.
+            detail = re.sub(r"moz-extension://[^\s]+/trace\.html#[^\s]+", "Trace", detail)
+            raise exception(f"{method}: {detail}")
         return reply
 
     def js(self, script, *args):
@@ -384,7 +387,115 @@ def check_trace_tools(ff, screenshots, check_separation):
     print("Offline A/B/A tests and alias save, reload, lookup, note and deletion passed")
 
 
-def check_trace(ff, page, tab_id, command, screenshots):
+REVIEW_DRIVER = Path(__file__).with_name("stage17-review.js").read_text("utf8")
+REVIEW_PRIVATE = re.compile(r"te-[0-9a-f]{32}|example[.]invalid|trace-example|fixture-private|testHint|"
+                            r"queryHint|reviewOptions|traceReview|Test address matched|No exact query match|Review nearby requests|probe=|/review-(?:keep|strip|end)", re.I)
+
+
+def review(ff, task):
+    legacy = int(ff.version.split(".")[0]) < 153
+    return ff.js("return (" + REVIEW_DRIVER + ")(arguments[0], arguments[1])", task, legacy)
+
+
+def check_live_review(ff, page, popup, trace, server, directory):
+    def fixture(button, output, expected):
+        marker = review(ff, "start")
+        ff.switch(page)
+        ff.js("document.querySelector('#marker').value = arguments[0]", marker)
+        ff.click(button)
+        wait_for(lambda: ff.js("return document.querySelector(arguments[0]).textContent === arguments[1]",
+                               output, expected), "independent receiver")
+        ff.switch(trace)
+
+    fixture("#reviewPair", "#markerResult", "Receiver confirmed this test address.")
+    review(ff, "read")
+    ff.call("WebDriver:ElementSendKeys", id=ff.element("#details [data-review=nearby]"), text="\ue007")
+    review(ff, "pair")
+    size = ff.call("WebDriver:GetWindowRect")
+    width = ff.js("return outerWidth - innerWidth")
+    ff.call("WebDriver:SetWindowRect", width=320+width, height=640)
+    review(ff, "layout")
+    ff.call("WebDriver:SetWindowRect", width=size["width"], height=size["height"])
+    assert ff.js("""
+        const live = document.querySelector('#live')
+        return [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]).some(rule =>
+          rule.conditionText === 'print' && [...rule.cssRules].some(r =>
+            live.matches(r.selectorText) && r.style.display === 'none'))
+    """)
+
+    def burst(count):
+        ff.switch(page)
+        ff.js("""
+            const field = document.querySelector('#demoEmail')
+            for (let i = 0; i < arguments[0]; i++) void field.value
+        """, count)
+        ff.switch(trace)
+
+    ff.switch(page)
+    ff.click("#testEmail")
+    ff.switch(trace)
+    burst(review(ff, "refresh"))
+    review(ff, "discard")
+    burst(1000)
+    review(ff, "cap")
+    review(ff, "erased")
+
+    assert (server.review_marked, server.review_unmarked) == (0, 0)
+    fixture("#keepMarker", "#redirectResult", "Receiver confirmed the same test address.")
+    assert (server.review_marked, server.review_unmarked) == (1, 0)
+    review(ff, "keep")
+    ff.click("#stop")
+    review(ff, "erased")
+    fixture("#stripMarker", "#redirectResult", "Receiver confirmed no query.")
+    assert (server.review_marked, server.review_unmarked) == (1, 1)
+    review(ff, "strip")
+
+    # Export while both steps are visible. Verify the actual file and both
+    # renderers. Fail without including the reviewed text or test addresses.
+    ff.switch(popup)
+    ff.navigate(ff.js("return location.href"))
+    previous = set(directory.glob("*.json"))
+    ff.click("#export")
+    ff.click("#save")
+    saved = wait_for(lambda: next((f for f in set(directory.glob("*.json")) - previous
+                                   if f.stat().st_size), None), "review-time receipt")
+    assert not REVIEW_PRIVATE.search(saved.read_text("utf8"))
+    open_panel(ff, "#print", "receipt.html", "main:not([hidden])")
+    assert not REVIEW_PRIVATE.search(ff.js("return document.querySelector('main').innerText"))
+    ff.call("WebDriver:CloseWindow")
+    ff.switch(popup)
+    ff.click("#back")
+    ff.click("#settings")
+    ff.call("WebDriver:ElementSendKeys", id=ff.element("#verify"), text=str(saved))
+    open_panel(ff, "#inspectSaved", "inspector.html", "#report #groups .card")
+    assert not REVIEW_PRIVATE.search(ff.js("return document.querySelector('#report').textContent"))
+    ff.call("WebDriver:CloseWindow")
+    ff.switch(popup)
+    ff.navigate(ff.js("return location.href"))
+    ff.click("#trace.watching")
+    ff.switch(trace)
+    review(ff, "erased")
+    ff.click("#actionCheck")
+    wait_for(lambda: ff.js("return !document.querySelector('#actionBox').hidden"), "one action")
+    ff.switch(page)
+    ff.click("#testEmail")
+    ff.switch(trace)
+    review(ff, "action")
+    ff.click("#start")
+    wait_for(lambda: ff.js("return !document.querySelector('#live').hidden"), "expiry watch")
+    ff.switch(page)
+    ff.click("#testEmail")
+    ff.switch(trace)
+    review(ff, "open")
+    ff.js("window.beforeExpiry = window.Date.now; window.Date.now = () => window.beforeExpiry() + 301000")
+    review(ff, "erased")
+    ff.js("window.Date.now = window.beforeExpiry; delete window.beforeExpiry")
+    assert "elapsed" in ff.js("return document.querySelector('#message').textContent")
+    synthetic = Path(__file__).with_name("stage17-synthetic.js").read_text("utf8")
+    assert ff.js("return (" + synthetic + ")(false)")
+
+
+def check_trace(ff, page, tab_id, command, screenshots, server, directory):
     ff.navigate(f"{ff.popup_url}?tabId={tab_id}")
     popup = open_panel(ff, "#trace", "trace.html", "#start")
     trace = ff.call("WebDriver:GetWindowHandle")["value"]
@@ -521,6 +632,7 @@ def check_trace(ff, page, tab_id, command, screenshots):
     ff.click("#stop")
     assert ff.js("return !document.querySelector('#testAddress').value")
     print("Verified signed browser stages, inspector filters and isolated test-address tracing.")
+    check_live_review(ff, page, popup, trace, server, directory)
     ff.call("WebDriver:CloseWindow")
     ff.switch(popup)
 
@@ -539,12 +651,14 @@ def check_trace(ff, page, tab_id, command, screenshots):
     wait_for(lambda: ff.js("return !!document.querySelector('#events .request')"), "request after marker")
     ff.click("#finish")
     assert ff.js("return !!document.querySelector('#comparison tbody tr')")
+    review(ff, "open")
     ff.switch(page)
     ff.navigate(ff.js("return location.href"))
     ff.switch(trace)
     wait_for(lambda: ff.js("""
         return document.querySelector('#live').hidden && !document.querySelector('#events').childElementCount
     """), "watch erased after reloading the selected document")
+    review(ff, "erased")
     assert not ff.js("return !!document.querySelector('#comparison tbody tr')")
     ff.call("WebDriver:CloseWindow")
     ff.switch(popup)
@@ -803,6 +917,7 @@ def check_repeated_address(ff, server, page, popup, tab_id, command, screenshots
             wait_for(lambda: ff.js("return document.activeElement.id === 'details'"), "repeat row focus")
             assert f"Pass {selected}" in ff.js("return document.querySelector('#details').innerText")
             clean(ff.js("return document.querySelector('#details').innerText"))
+            assert not ff.js("return !!document.querySelector('#details [data-review], #traceReview:not([hidden])')")
         clean(ff.js("return document.querySelector('#repeatResults').innerText"))
         clean(ff.js("return Promise.all([browser.storage.local.get(null), browser.storage.session.get(null)])"), stored=True)
         ff.switch(popup)
@@ -1175,7 +1290,7 @@ def check_navigation(ff, server, page, popup, command):
     print("Tab block and signed attribution verified after HTTP 204 and cached Back and Forward.")
 
 
-def exercise(ff, server, directory, rounds, screenshots, repeat=False, baseline=False):
+def exercise(ff, server, directory, rounds, screenshots, repeat=False, baseline=False, review_only=False):
     page = ff.call("WebDriver:GetWindowHandle")["value"]
     ff.navigate(server.url)
     assert ff.js("return document.title") == "Transparency Engine test page"
@@ -1193,6 +1308,11 @@ def exercise(ff, server, directory, rounds, screenshots, repeat=False, baseline=
                      dict(type=name, tabId=tab_id, site="localhost") | values)
 
     print("Firefox", ff.version, "extension", ff.js("return browser.runtime.getManifest().version"), flush=True)
+    if review_only:
+        open_panel(ff, "#trace", "trace.html", "#start")
+        trace = ff.call("WebDriver:GetWindowHandle")["value"]
+        check_live_review(ff, page, popup, trace, server, directory)
+        return
     if repeat or baseline:
         if repeat:
             check_repeated_address(ff, server, page, popup, tab_id, command, screenshots)
@@ -1350,7 +1470,7 @@ def exercise(ff, server, directory, rounds, screenshots, repeat=False, baseline=
             ff.call("WebDriver:CloseWindow")
             ff.switch(popup)
     print("Inspector and signed 307 → 200 chains verified with two cold and zero warm server hits")
-    check_trace(ff, page, tab_id, command, screenshots)
+    check_trace(ff, page, tab_id, command, screenshots, server, directory)
     ff.switch(popup)
     ff.navigate(f"{ff.popup_url}?tabId={tab_id}")
     event_id = attempt(1, "default")
@@ -1377,30 +1497,57 @@ def exercise(ff, server, directory, rounds, screenshots, repeat=False, baseline=
     check_repeated_address(ff, server, page, popup, tab_id, command, screenshots)
     check_repeated_address(ff, server, page, popup, tab_id, command, screenshots, baseline=True)
     check_navigation(ff, server, page, popup, command)
+    ff.switch(popup)
+    ff.navigate(f"{ff.popup_url}?tabId={tab_id}")
+    open_panel(ff, "#trace", "trace.html", "#start")
+    trace = ff.call("WebDriver:GetWindowHandle")["value"]
+    ff.click("#start")
+    wait_for(lambda: ff.js("return !document.querySelector('#live').hidden"), "tab closure watch")
+    ff.switch(page)
+    ff.click("#read")
+    ff.switch(trace)
+    ff.click("#events .read")
+    ff.click("#details [data-review=nearby]")
+    assert ff.js("return !document.querySelector('#traceReview').hidden")
+    ff.switch(page)
+    ff.call("WebDriver:CloseWindow")
+    ff.switch(trace)
+    review(ff, "erased")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--addon", type=Path, default=EXTENSION, help="Unpacked extension directory or ZIP")
+    parser.add_argument("--review", action="store_true", help="Only the Stage 17 live review")
     parser.add_argument("--repeat", action="store_true", help="Only the three-pass test cases")
     parser.add_argument("--baseline", action="store_true", help="Only the five-pass baseline cases")
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--screenshots", type=Path, help="Directory for PNGs and the A4 test PDF")
     args = parser.parse_args()
+    if args.review and (args.repeat or args.baseline or args.rounds != 1):
+        parser.error("Run --review separately from the comparison and protection exercises.")
     if args.rounds < 1 or not __debug__:
         parser.error("Use at least one round and run Python with assertions enabled")
     with tempfile.TemporaryDirectory(prefix="te-test-") as td, serve() as server:
         directory = Path(td)
         with browser(directory, args.addon) as driver:
             try:
-                exercise(driver, server, directory, args.rounds, args.screenshots, args.repeat, args.baseline)
+                exercise(driver, server, directory, args.rounds, args.screenshots, args.repeat, args.baseline, args.review)
             except Exception:
                 if not os.environ.get("CI"):
-                    print(driver.js("return document.body?.innerText"))
+                    body = driver.js("return document.querySelector('#live') ? '' : document.body?.innerText")
+                    if body and not REVIEW_PRIVATE.search(body):
+                        print(body)
                 raise
-        errors = [line for line in (directory / "firefox.log").read_text(errors="replace").splitlines()
+        log = (directory / "firefox.log").read_text(errors="replace")
+        assert not REVIEW_PRIVATE.search(log), "Private review data in Firefox log"
+        errors = [line for line in log.splitlines()
                   if "JavaScript error:" in line and "moz-extension:" in line]
         assert not errors, errors
+        if args.review:
+            print("Focused live review passed.", flush=True)
+        elif not args.repeat and not args.baseline:
+            print("Verified Stage 17 firefox live trace review", flush=True)
 
 
 if __name__ == "__main__":

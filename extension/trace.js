@@ -8,6 +8,8 @@
   const target = /^#(\d+)\.([a-f0-9]{32})$/.exec(location.hash);
   const tabId = Number(target?.[1]), key = target?.[2];
   const clock = new Intl.DateTimeFormat("en-GB", {hour:"2-digit", minute:"2-digit", second:"2-digit"});
+  const receiptTime = time => Number.isSafeInteger(time) && Number.isFinite(new Date(time).getTime()) ?
+    clock.format(time) : "Time unavailable";
   const browserName = location.protocol === "moz-extension:" ? "Firefox" : "Chrome";
   let watch, selected, timer;
   const make = (tag,text) => {
@@ -208,6 +210,18 @@
     if (Date.now() < session.until) return true;
     stop("Five minutes elapsed. The live trace was erased.");
     return false;
+  }
+  async function checkWatchAccess(session) {
+    const {generation} = session;
+    const risk = " Trace may miss requests to other destinations.";
+    session.accessWarning = "Checking website access." + risk;
+    let access;
+    try { access = await fullAccess(); }
+    catch { access = null; }
+    if (!current(session, generation)) return;
+    session.accessWarning = access === true ? "" : (access === false ?
+      "Website access is restricted." : "Trace could not verify website access.") + risk;
+    render();
   }
   const title = document.title;
   const periods = ["Quiet 1", "Quiet 2", "Action"];
@@ -644,22 +658,13 @@
       $("comparisonRows").replaceChildren(...rows.map(comparisonRow));
     }
   }
-  function showDetails(log) {
-    const panel = $("details");
-    const focused = watch.action && panel.contains(document.activeElement) ? document.activeElement : null;
-    const event = log.events.find(e => e.id === selected);
-    panel.replaceChildren();
-    if (!event) {
-      panel.append(make("h3","What left this page?"),
-        make("p",watch.action ? "Select a request to check its destination and browser outcome." :
-          watch.repeat ? "Select a row to check its query match and browser outcome." :
-          "Select a request to check its destination, possible contents and outcome. Select a read to see what the page reported."));
-      return;
-    }
+  // Both views resolve the original observation from the active watch.
+  // Keep counts and redirect text within the review’s opening range.
+  function evidence(panel, event, log) {
     const request = event.kind === "request";
     const info = TraceLog.explain(event, log.events, Boolean(watch.action));
-    const label = make("div",(request ? "Browser observation" : "Page report") + " · " + clock.format(event.time));
-    if (watch.repeat || watch.action) label.textContent += " · Row " + event.id;
+    const label = make("div",(request ? "Browser observation" : "Page report") + " · " + receiptTime(event.time));
+    label.textContent += " · Row " + event.id;
     if (watch.action) label.textContent += " · " + (periods[watch.action.periodOf(event.id)] || "No period assigned");
     label.className = "label";
     panel.append(label, make("h3",name(event)));
@@ -675,13 +680,15 @@
       outcome.append(stages, make("p", info.delivery));
       panel.append(outcome, make("p",RequestInspector.context(event)),
         make("p",info.frequency + " retained " + (info.frequency === 1 ? "request" : "requests") + " with this host, method and type."));
-      const path = RequestInspector.chain(event, log.events);
-      if (path) panel.append(make("p","Redirect chain · " + path));
+      if (watch.action || watch.repeat || TraceReview.steps(log.events, event.id, log.events.at(-1).id).state === "ok") {
+        const path = RequestInspector.chain(event, log.events);
+        if (path) panel.append(make("p","Redirect chain · " + path));
+      } else panel.append(make("p","Redirect details unavailable."));
       const exact = event.testHint === "exact";
       const flagged = event.queryHint === "possibleEmail";
       const heading = make("h4", exact ? "Test address matched" : flagged ? "Possible email in URL" : "Request contents unknown");
       if (flagged || exact) heading.className = "attention";
-      const observation = log.observation(event.id);
+      const observation = watch.repeat && log.observation(event.id);
       if (watch.repeat) heading.textContent = observation ?
         "Pass " + observation.pass + " · " + matches[observation.category] : "No pass assigned";
       panel.append(heading, make("p",watch.repeat ?
@@ -712,6 +719,39 @@
         make("p",info.frequency + " retained " + (info.frequency === 1 ? "report" : "reports") + " for this API."),
         make("p",info.limit));
     }
+  }
+
+  const review = TraceReviewView.create($("traceReview"), {
+    read: () => watch,
+    name, script, resource,
+    status: $("reviewStatus"),
+    showRow(id, panel, throughId) {
+      const events = watch.log.events.filter(e => e.id <= throughId);
+      const event = events.find(e => e.id === id);
+      if (event) evidence(panel, event, {events});
+    },
+    restore(id, mode) {
+      if (selected !== id) return;
+      showDetails(watch.log);
+      const panel = $("details");
+      (panel.querySelector('[data-review="' + mode + '"]') ?? panel).focus();
+    }
+  });
+
+  function showDetails(log) {
+    const panel = $("details");
+    const focused = panel.contains(document.activeElement) ? document.activeElement : null;
+    const event = log.events.find(e => e.id === selected);
+    panel.replaceChildren();
+    if (!event) {
+      panel.append(make("h3","What left this page?"),
+        make("p",watch.action ? "Select a request to check its destination and browser outcome." :
+          watch.repeat ? "Select a row to check its query match and browser outcome." :
+          "Select a request to check its destination, possible contents and outcome. Select a read to see what the page reported."));
+      return;
+    }
+    evidence(panel, event, log);
+    const request = event.kind === "request";
     if (watch.action) {
       if (watch.backToResults) {
         const back = make("button","Back to results");
@@ -723,21 +763,45 @@
       return;
     }
     if (watch.repeat) return;
-    // Show context on both sides of the selection. The two channels can
-    // arrive out of order. No inferred edges or links enter a receipt.
-    const context = log.events.filter(e => (e.kind === "request") !== request &&
-      Math.abs(e.time - event.time) <= 5000).sort((a,b) =>
-        Math.abs(a.time-event.time) - Math.abs(b.time-event.time)).slice(0,5);
-    panel.append(make("h4",request ? "Nearby page reports" : "Nearby browser requests"),
-      make("p",context.length ? "Up to five within 5 seconds either side. These may be unrelated." :
-        "None observed within 5 seconds either side. Coverage can be incomplete."));
-    for (const e of context) {
-      const button = make("button",clock.format(e.time) + " · " + name(e));
-      button.onclick = () => select(e.id);
+    const id = event.id;
+    const context = TraceReview.nearby(log.events, id, log.events.at(-1).id);
+    const refs = context.state === "ok" ?
+      [...context.reads, ...context.calls, ...context.groups.flatMap(g => g.refs)] : [];
+    const nearest = refs.sort((a,b) =>
+      Math.abs(a.deltaMs) - Math.abs(b.deltaMs) || a.id - b.id).slice(0,5);
+    const note = context.state !== "ok" ? "Could not compare times." :
+      nearest.length ? "Showing " + nearest.length + " of " + context.total +
+        " within 5 seconds either side. These may be unrelated." :
+      "None observed within 5 seconds either side. Coverage can be incomplete.";
+    panel.append(make("h4",request ? "Nearby page reports" : "Nearby browser requests"), make("p",note));
+    for (const ref of nearest) {
+      const e = log.events.find(row => row.id === ref.id);
+      const button = make("button",receiptTime(e.time) + " · Row " + e.id + " · " + name(e));
+      button.dataset.quick = ref.id;
+      button.onclick = () => { if (panel.contains(button)) select(ref.id); };
       panel.append(button);
     }
+    const dropped = log.dropped;
+    function entry(mode, text) {
+      const button = make("button",text);
+      button.dataset.review = mode;
+      button.disabled = !$("traceReview").hidden;
+      button.onclick = () => {
+        if (button.disabled || !panel.contains(button) || selected !== id ||
+            log !== watch?.log || log.dropped !== dropped) return;
+        review.open(id, mode);
+        showDetails(log);
+      };
+      panel.append(button);
+    }
+    entry("nearby", request ? "Review nearby page reports" : "Review nearby requests");
+    if (request && (event.outcome === "redirected" || event.hop > 1)) entry("steps","Review redirect steps");
+    if (focused?.dataset.review) panel.querySelector('[data-review="' + focused.dataset.review + '"]')?.focus({preventScroll:true});
+    if (focused?.dataset.quick) panel.querySelector('[data-quick="' + focused.dataset.quick + '"]')?.focus({preventScroll:true});
+    if (focused?.href) [...panel.querySelectorAll("a")].find(link => link.href === focused.href)?.focus({preventScroll:true});
   }
   function select(id) {
+    review.close();
     selected = id;
     if (!watch.action) $("filter").value = "all";
     render();
@@ -763,8 +827,9 @@
     if (watch.checked && log.dropped !== watch.shownDropped) showResults(watch);
     else if (watch.checked) showOutcomes(watch);
     const alerts = [];
+    if (watch.accessWarning) alerts.push(watch.accessWarning);
     if (!action && repeat && (partial || log.missingId)) alerts.push("Some website access or document identifiers were unavailable.");
-    else if (!action && partial) alerts.push("Some page hooks or document identifiers were unavailable.");
+    else if (!action && (partial || log.missingId)) alerts.push("Some page hooks or document identifiers were unavailable.");
     if (log.timingGap) alerts.push("A request start arrived late or its timing was uncertain.");
     if (log.skippedQueries) alerts.push(skippedNotice(log.skippedQueries));
     if (limited) alerts.push("The 1,000 page report limit was reached. Further page reports are omitted.");
@@ -791,14 +856,18 @@
         row = make("button","");
         row.className = e.kind;
         row.dataset.id = e.id;
-        row.append(make("time",clock.format(e.time)),make("span",name(e)),make("small",""));
-        if (repeat || action) row.children[1].textContent = "Row " + e.id + " · " + name(e);
+        row.append(make("time",receiptTime(e.time)),make("span","Row " + e.id + " · " + name(e)),make("small",""));
         if (e.testHint === "exact" || e.queryHint === "possibleEmail") {
           const flag = make("strong", e.testHint === "exact" ? "Test address matched" : "Possible email in URL");
           flag.className = "attention";
           row.children[1].append(flag);
         }
-        row.onclick = () => { selected = e.id; render(); };
+        row.onclick = () => {
+          if (!list.contains(row)) return;
+          review.close();
+          selected = e.id;
+          render();
+        };
       }
       row.setAttribute("aria-pressed",String(selected === e.id));
       row.lastChild.textContent = e.kind === "request" ? RequestInspector.outcome(e) + " · " + resource(e.type) : script(e);
@@ -806,6 +875,7 @@
       cursor = row.nextElementSibling;
     }
     while (list.children.length > visible.length) list.lastElementChild.remove();
+    review.update();
     showDetails(log);
   }
   function schedule() {
@@ -814,6 +884,7 @@
   function stop(message) {
     const prior = watch;
     if (!prior) return;
+    review.close();
     watch = null;
     for (const off of prior.cleanup) off();
     prior.port?.disconnect();
@@ -874,6 +945,7 @@
     const reads = canvas && email ? "both" : canvas ? "canvas" : email ? "email" : "";
     const mode = [reads, audio && "audio"].filter(Boolean).join("+") || "network";
     const session = watch = {cleanup: [], until:Date.now()+300000, repeat, baseline, action, durationMs, generation:0};
+    if (!action && !repeat) session.reviewOptions = {email, canvas, audio, query, test};
     update();
     const listen = (event, fn, ...args) => {
       event.addListener(fn, ...args);
@@ -921,7 +993,10 @@
           $("return").hidden = Boolean(action);
           if (action) resetAction(session);
           else if (repeat) prepareRepeat(session);
-          else showComparison(log);
+          else {
+            checkWatchAccess(session);
+            showComparison(log);
+          }
           tick();
           render();
         } else if (msg.type === "limit") {
@@ -943,6 +1018,7 @@
             if (Date.now() >= session.until) return tick();
             if (phase === "start" && d.type === "main_frame") return ended();
             const hadGap = log.timingGap;
+            const hadIdentity = !repeat && !action && !log.missingId;
             const priorGap = action?.gap;
             const added = log.network(d,phase);
             // A missing identity can rule out a finding without adding a row.
@@ -960,7 +1036,7 @@
             if (session.checked && phase === "start" && (newGap ||
                 (added && log.observation(log.events.at(-1).id)) ||
                 (!session.shownDropped && log.dropped))) showResults(session);
-            if (added || newGap) schedule();
+            if (added || newGap || (hadIdentity && log.missingId)) schedule();
           }, filter);
         }
         listen(api.tabs.onRemoved, id => { if (id === tabId) ended(); });
@@ -985,6 +1061,7 @@
   $("showExact").onclick = () => {
     const latest = watch?.log?.events.findLast(e => e.testHint === "exact");
     if (!latest) return;
+    review.close();
     selected = latest.id;
     $("filter").value = "exact";
     render();
@@ -1017,6 +1094,7 @@
   $("stop").onclick = () => stop("Stopped and erased this trace.");
   $("clear").onclick = () => {
     if (!watch?.log) return;
+    review.close();
     watch.log.clear();
     selected = null;
     $("filter").value = "all";
@@ -1025,7 +1103,7 @@
     else showComparison(watch.log);
     render();
   };
-  $("filter").onchange = () => { selected = null; render(); };
+  $("filter").onchange = () => { review.close(); selected = null; render(); };
   const returnToPage = () => api.tabs.update(tabId,{active:true}).catch(ended);
   $("return").onclick = returnToPage;
   $("mark").onclick = () => {

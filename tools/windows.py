@@ -36,8 +36,9 @@ ARCHIVES = {
         "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/9f23c1fb-a743-4cb6-b882-100a949c53ab/MicrosoftEdgeEnterpriseX64.msi",
         "9c8bfc0a2b32eb8843732d334fae4de72fb6801b5e0f8d45461d4a6244a2ab9c")
 }
-CANDIDATE = "0.16.0"
+CANDIDATE = "0.17.0"
 MINIMUM = {"firefox": 140, "chrome": 145, "edge": 145}
+TRACE_REVIEW = {browser: f"Verified Stage 17 {browser} live trace review" for browser in MINIMUM}
 
 
 def fetch(url, dest, digest):
@@ -114,6 +115,7 @@ MILESTONES = {
     "Testing real timing warning.", "Verified injected timing gap was inconclusive.",
     "Verified real timing gap was inconclusive.", "Verified digest timing gap and five fresh SHA-256 passes.",
     *EDGE_TIMING,
+    *TRACE_REVIEW.values(),
     "Repeat a test passed 24 live observations, 21 receiver checks, signed evidence separation and erasure.",
     "Baseline passed 25 live passes, 24 receiver checks, signed evidence separation and erasure.",
     "Strict persisted after a browser restart.",
@@ -197,6 +199,13 @@ def verify_candidate(browser, track, log):
         raise ValueError("Expected one installed candidate extension banner")
 
 
+def verify_stage17(browser, track, live):
+    verify_candidate(browser, track, live)
+    results = [line for line in live.splitlines() if "Verified Stage 17" in line]
+    if results != [TRACE_REVIEW[browser]]:
+        raise ValueError("Missing, mixed or incorrect Stage 17 live trace review result")
+
+
 def verify_stage16(browser, track, search, live):
     # Neither a successful saved review nor a different installation can
     # substitute for exercising the controls on the very same browser build.
@@ -270,8 +279,8 @@ def main():
     args = parser.parse_args()
     if not (sys.platform == "win32" and os.getenv("GITHUB_ACTIONS") == "true" and
             os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and
-            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-16"):
-        parser.error("Only run on the disposable GitHub-hosted Stage 16 Windows jobs")
+            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-17"):
+        parser.error("Only run on the disposable GitHub-hosted Stage 17 Windows jobs")
     os.chdir(ROOT)
     print(platform.platform(), platform.version(), args.browser, args.track)
     os.environ["PYTHON"] = sys.executable
@@ -316,6 +325,7 @@ def main():
         print("Verified Stage 11 block and undo. Optional image 1/0/1, stock 1/1/1.")
         log = run(*driver, "--rounds", rounds)
         verify_stage16(browser, args.track, search, log)
+        verify_stage17(browser, args.track, log)
         cycles = (f"Checked 0, 1, 0 image requests at the local server over {rounds} round(s)" if browser == "firefox"
                   else f"Verified 0 / 2 / 0 at the server across {rounds} cycle(s).")
         if cycles not in log.splitlines():

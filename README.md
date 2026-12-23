@@ -2,6 +2,16 @@
 
 Open the shield to see a page's network activity and canvas signals, change protection and save a signed receipt. The Firefox, Chrome and Microsoft Edge desktop pilots run locally without an account. Each browser profile has its own settings and signing key.
 
+## Stage 17 · What happened around this read?
+
+**0.17.0 unsigned desktop test builds** · [Firefox](output/transparency-engine-0.17.0-firefox.zip) · [Chrome](output/transparency-engine-0.17.0-chrome.zip) · [Edge](output/transparency-engine-0.17.0-edge.zip)
+
+Open **Trace** and start an ordinary five-minute watch. Select a reported read, choose **Review nearby requests** and open a destination. Or select a request to review nearby reads and script calls. **Review redirect steps** shows each browser-linked request with its own query result. A match can locate a generated test address in a URL. It cannot establish the source field or confirm delivery.
+
+[Try the two local examples](docs/stage-17.md) · [Verification and limits](docs/stage-17-validation.md) · [Pilot guide](docs/stage-17-pilot.md)
+
+![Fictional example with one exact match at the first redirect step only](docs/screenshots/stage-17-redirect.png)
+
 ## Stage 16 · What changed at this destination?
 
 [Install Firefox 0.16.0 from Mozilla](https://addons.mozilla.org/en-US/firefox/addon/transparency-engine/) · [GitHub prerelease](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.16.0) · [Windows results](docs/stage-16-validation.md#windows-verification)
