@@ -12,19 +12,23 @@
     return Number.isSafeInteger(id) && id > 0;
   }
 
-  // Resolve the opening range again on each call. A redirect review can use
-  // the same rows even when the clock prevents a timing comparison.
-  function retained(events, anchorId, throughId) {
-    if (!Array.isArray(events) || !validId(anchorId) || !validId(throughId)) return null;
+  function rowsThrough(events, throughId) {
+    if (!Array.isArray(events) || (throughId !== 0 && !validId(throughId))) return null;
     const rows = [];
-    let anchor, last = 0;
+    let last = 0;
     for (const row of events) {
       if (!validId(row?.id) || row.id <= last) return null;
       last = row.id;
-      if (row.id > throughId) continue;
-      if (row.id === anchorId) anchor = row;
-      rows.push(row);
+      if (row.id <= throughId) rows.push(row);
     }
+    return rows;
+  }
+
+  // Resolve the opening range again on each call. A redirect review can use
+  // the same rows even when the clock prevents a timing comparison.
+  function retained(events, anchorId, throughId) {
+    const rows = rowsThrough(events, throughId);
+    const anchor = rows?.find(row => row.id === anchorId);
     return anchor ? {anchor, rows} : null;
   }
 
@@ -34,8 +38,12 @@
     return {test, query};
   }
 
+  function recognisedHost(host) {
+    return host && Policy.canonicalHost(host) === host ? host : null;
+  }
+
   function addRequest(destinations, row, ref) {
-    const host = row.host && Policy.canonicalHost(row.host) === row.host ? row.host : null;
+    const host = recognisedHost(row.host);
     // Unsupported names have no shared identity. Numeric row IDs are distinct
     // from every string key, including a hostname made entirely of digits.
     const key = host ?? row.id;
@@ -70,6 +78,65 @@
     const hasMatch = group => matchHints.some(hint => group.checks[hint]);
     const groups = [...hosts.values()].sort((a, b) => hasMatch(b) - hasMatch(a) || byFrequency(a, b));
     return {state:"ok", groups, total, matched};
+  }
+
+  function period(requests, group, side, markId) {
+    if (!Array.isArray(group[side])) return null;
+    const result = {ids:[],
+      test:{exact:0, sha256:0, both:0, none:0, skipped:0, unchecked:0, off:0},
+      query:{possibleEmail:0, none:0, skipped:0, off:0}};
+    let last = 0;
+    for (const id of group[side]) {
+      const row = requests.get(id);
+      if (!row || id <= last || (id < markId) !== (side === "before") ||
+          recognisedHost(row.host) !== group.host || row.method !== group.method || row.type !== group.type) return null;
+      const {test, query} = hints(row);
+      result.ids.push(id);
+      result.test[test]++;
+      result.query[query]++;
+      requests.delete(id);
+      last = id;
+    }
+    return result;
+  }
+
+  function compared(events, comparison) {
+    const missing = {state:"missing"};
+    const {markId, throughId, rows} = comparison ?? {};
+    const range = rowsThrough(events, throughId);
+    if (!range || !validId(markId) || !Array.isArray(rows) ||
+        (range.at(-1)?.id ?? 0) !== throughId) return missing;
+    // Clear keeps numbering rows. An empty watch has no cutoff row and
+    // its next arrival, if any, starts at the mark.
+    if (!throughId) {
+      if (events.length && events[0].id !== markId) return missing;
+    } else if (markId !== throughId + 1 && !range.some(row => row.id === markId)) return missing;
+
+    // Consume every request once. An absent ID or any request left over
+    // invalidates the entire comparison, including the other period.
+    const requests = new Map();
+    for (const row of range) if (row.kind === "request") requests.set(row.id, row);
+    const groups = [], keys = new Set();
+    for (const group of rows) {
+      if ((group?.host !== null && typeof group?.host !== "string") || typeof group.method !== "string" ||
+          typeof group.type !== "string") return missing;
+      const before = period(requests, group, "before", markId);
+      const after = period(requests, group, "after", markId);
+      if (!before || !after) return missing;
+      const firstId = before.ids[0] ?? after.ids[0];
+      const host = recognisedHost(group.host);
+      if (!firstId || (!host && before.ids.length + after.ids.length !== 1)) return missing;
+      const {method, type} = group;
+      const key = host ? JSON.stringify([host, method, type]) : firstId;
+      if (keys.has(key)) return missing;
+      keys.add(key);
+      groups.push({firstId, host, method, type, before, after});
+    }
+    if (requests.size) return missing;
+    const hasMatch = group => matchHints.some(hint => group.before.test[hint] || group.after.test[hint]);
+    const increase = group => group.after.ids.length - group.before.ids.length;
+    groups.sort((a, b) => hasMatch(b) - hasMatch(a) || increase(b) - increase(a) || a.firstId - b.firstId);
+    return {state:"ok", groups};
   }
 
   function nearby(events, anchorId, throughId) {
@@ -122,5 +189,5 @@
     return {state:"ok", steps:observed, nextUnknown:redirected};
   }
 
-  globalThis.TraceReview = Object.freeze({destinations, nearby, steps, isMatch});
+  globalThis.TraceReview = Object.freeze({destinations, compared, nearby, steps, isMatch});
 })();

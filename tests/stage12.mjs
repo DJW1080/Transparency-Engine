@@ -33,6 +33,76 @@ async function stopProbe() {
   finally { await probe.dispose(); }
 }
 
+async function checkEviction(page, trace) {
+  let reason = "driver";
+  async function burst(count) {
+    // Playwright's default timeout does not bound evaluate() itself.
+    let timer;
+    try {
+      const failure = await Promise.race([page.evaluate(async count => {
+        async function hit() {
+          const signal = AbortSignal.timeout(5000);
+          let response;
+          try { response = await fetch("/hits", {cache:"no-store", signal}); }
+          catch { return signal.aborted ? "timeout" : "fetch"; }
+          if (response.status !== 200) return "status";
+          try {
+            if (!/^\d+$/.test(await response.text())) return "body";
+          } catch { return signal.aborted ? "timeout" : "body"; }
+        }
+        for (let i = 0; i < count; i += 4) {
+          const batch = await Promise.all(Array.from({length:Math.min(4, count - i)}, hit));
+          const failed = batch.find(Boolean);
+          if (failed) return failed;
+        }
+      }, count), new Promise(resolve => {
+        timer = setTimeout(() => resolve("timeout"), 20000);
+      })]);
+      if (failure) {
+        if (["fetch", "status", "body", "timeout"].includes(failure)) reason = failure;
+        throw Error("Eviction requests failed");
+      }
+    } finally { clearTimeout(timer); }
+  }
+  async function checkRows(retained, dropped) {
+    // A prior clock warning can remain the first explanation in #actionStatus.
+    reason = "discard";
+    await trace.waitForFunction(({retained, dropped}) => {
+      const gaps = document.querySelector("#gaps");
+      const lost = gaps.textContent.match(/\b(\d+) older entries were discarded\./);
+      return document.querySelector("#counts").textContent === retained + " requests" &&
+        (dropped ? !gaps.hidden && Number(lost?.[1]) === dropped : !gaps.textContent.includes("discarded"));
+    }, {retained, dropped}, {polling:100});
+    reason = "driver";
+  }
+  try {
+    await checkRows(10, 0);
+    await burst(190);
+    await checkRows(200, 0);
+
+    // Keep an actual picker and detail link open across the first loss.
+    await trace.locator("#actionResults article button").first().click();
+    await trace.locator("#actionRows button[data-id]").first().click();
+    await trace.locator("#details button").waitFor();
+    for (const [count, dropped] of [[1, 1], [9, 10]]) {
+      await burst(count);
+      await checkRows(200, dropped);
+      reason = "withdrawal";
+      const results = trace.locator("#actionResults");
+      assert(await results.isVisible());
+      const text = await results.innerText();
+      assert.match(text, /Inconclusive/);
+      assert.doesNotMatch(text, /Only in action period|Already varied|Outcome changed|Same counts and outcomes/);
+      const stale = "#actionBox article, #actionResults button, #actionRows button, #details button, #details a";
+      assert.equal(await trace.locator(stale).count(), 0);
+      reason = "driver";
+    }
+  } catch (error) {
+    console.log("Stage 12 eviction", reason);
+    throw error;
+  }
+}
+
 try {
   ctx.setDefaultTimeout(10000);
   const errors = [];
@@ -325,16 +395,7 @@ try {
   await inspectPattern("127.0.0.1", "GET", "fetch or XHR", [0,0,1], "Only in action period");
   if (edge) console.log("Verified Stage 12 fresh clean comparison after injection.");
 
-  // Losing even one link invalidates all verdicts, including an open picker.
-  await pending.click();
-  await trace.click("#actionRows button[data-id]");
-  await page.evaluate(async () => {
-    for (let i = 0; i < 20; i++) await Promise.all(Array.from({length:10}, () => fetch("/hits")));
-  });
-  await trace.locator("#actionStatus").filter({hasText:/Earlier rows were discarded/}).waitFor();
-  assert.match(await results.innerText(), /Inconclusive/);
-  assert.doesNotMatch(await results.innerText(), /Only in action period|Already varied|Outcome changed/);
-  assert.equal(await trace.locator("#actionBox article, #actionRows button, #details button").count(), 0);
+  await checkEviction(page, trace);
   assert.deepEqual(errors, []);
 } finally {
   try { await stopProbe(); }

@@ -14,6 +14,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { stopWorker, until } from "./chromium-worker.mjs";
 import watchDestinations from "./stage18-review.js";
+import markedRequests from "./stage19-review.js";
 import { installRepeatProbe } from "./stage12-probe.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -402,7 +403,7 @@ async function checkTraceTools(trace) {
 
 const reviewDriver = await readFile(new URL("./stage17-review.js", import.meta.url), "utf8");
 const review = (trace, task) => trace.evaluate("(" + reviewDriver + ")(" + JSON.stringify(task) + ")");
-const reviewPrivate = /te-[0-9a-f]{32}|example[.]invalid|trace-example|fixture-private|testHint|queryHint|reviewOptions|traceReview|Test address matched|No exact query match|Review nearby requests|hashTest|SHA-256 matched|Destinations in this watch|probe=|\/review-(?:keep|strip|end|hash)/i;
+const reviewPrivate = /te-[0-9a-f]{32}|example[.]invalid|trace-example|fixture-private|testHint|queryHint|reviewOptions|traceReview|markId|throughId|beforeMs|afterMs|Before the mark|After the mark|Test address matched|No exact query match|Review nearby requests|hashTest|SHA-256 matched|Destinations in this watch|probe=|\/review-(?:keep|strip|end|hash)/i;
 const reviewSecrets = new Set();
 const hasSecret = text => [...reviewSecrets].some(token => text.includes(token));
 const reviewLeak = text => reviewPrivate.test(text) || hasSecret(text);
@@ -448,6 +449,39 @@ async function checkReviewExport(popup) {
   await popup.reload();
 }
 
+async function checkOpenReview(popup, trace, change, marked) {
+  const run = task => destinations(trace, task);
+  const size = trace.viewportSize();
+  await trace.setViewportSize({width:320, height:640});
+  await trace.emulateMedia({forcedColors:"active"});
+  await run("narrow");
+  if (marked) await marked("narrow");
+  await trace.emulateMedia({media:"print", forcedColors:"none"});
+  assert(await trace.isHidden("#live") && await trace.isHidden("#traceReview") && await trace.isVisible("#tracePrintNotice"));
+  await trace.emulateMedia({media:"screen"});
+  await trace.setViewportSize(size);
+  await run("zoom");
+  await run("restore");
+  await stopWorker(trace.context(), popup);
+  assert(!reviewLeak(JSON.stringify(await change("receipt"))), "Private destination data in signed snapshot");
+  if (marked) {
+    const history = await openTool(popup, "#inspect", "inspector.html");
+    await history.click("#saveHistory");
+    await history.locator("#historyList .openHistory").waitFor();
+    const saved = await history.evaluate(async () => {
+      const [{id}] = await SnapshotHistory.list();
+      const record = await SnapshotHistory.read(id);
+      await SnapshotHistory.remove([id]);
+      return record;
+    });
+    assert(saved?.snapshot && !reviewLeak(JSON.stringify(saved)), "Private data in local history");
+    await destinations(history, "audit");
+    await history.close();
+  }
+  await checkReviewExport(popup);
+  await trace.bringToFront();
+}
+
 async function checkDestinations(page, popup, trace, change) {
   const run = task => destinations(trace, task);
   const start = async task => rememberAddress(await run(task));
@@ -490,26 +524,52 @@ async function checkDestinations(page, popup, trace, change) {
       if (task !== "keep") await run("stop");
       continue;
     }
-    const size = trace.viewportSize();
-    await trace.setViewportSize({width:320, height:640});
-    await trace.emulateMedia({forcedColors:"active"});
-    await run("narrow");
-    await trace.emulateMedia({media:"print", forcedColors:"none"});
-    assert(await trace.isHidden("#live") && await trace.isHidden("#traceReview") && await trace.isVisible("#tracePrintNotice"));
-    await trace.emulateMedia({media:"screen"});
-    await trace.setViewportSize(size);
-    await run("zoom");
-    await run("restore");
-    await stopWorker(page.context(), popup);
-    assert(!reviewLeak(JSON.stringify(await change("receipt"))), "Private destination data in signed snapshot");
-    await checkReviewExport(popup);
-    await trace.bringToFront();
+    await checkOpenReview(popup, trace, change);
     assert(await trace.locator("#traceReview [data-host]").count() === 2, "Review lost after worker restart");
     await run("audit");
     await run("stop");
   }
   await run("synthetic");
   await hashCount(3);
+}
+
+async function checkMarkedRequests(page, popup, trace, change) {
+  const counts = async () => {
+    const read = async path => (await fetch(new URL(path, page.url()))).json();
+    const {marked, unmarked} = await read("/review-counts");
+    const {hashed} = await read("/review-hash-counts");
+    return [marked, unmarked, hashed];
+  };
+  const delta = async before => (await counts()).map((value, i) => value - before[i]);
+  const start = await counts();
+  for (const exercise of ["replace", "multi", "off"]) {
+    const run = task => trace.evaluate(markedRequests, {task, exercise, secrets:[...reviewSecrets]});
+    const marker = rememberAddress(await destinations(trace, exercise === "off" ? "literal" : "start"));
+    const send = async (button, action) => {
+      await setMarker(page, marker);
+      const before = await counts();
+      await page.click(button);
+      await page.locator("#redirectResult").filter({hasText:"Image loaded for " + action + "."}).waitFor();
+      const arrivals = await delta(before);
+      await trace.bringToFront();
+      return arrivals;
+    };
+    if (exercise === "multi") await run("mark");
+    assert.deepEqual(await send("#keepMarker", "Keep"), [1,0,0]);
+    if (exercise === "multi") assert.deepEqual(await send("#stripMarker", "Remove"), [0,1,0]);
+    else {
+      await run("mark");
+      assert.deepEqual(await send("#hashMarker", "Replace"), [0,0,1]);
+    }
+    await run("compare");
+    await run("inspect");
+    if (exercise === "replace") await checkOpenReview(popup, trace, change, run);
+    await destinations(trace, "audit");
+    await run("erased");
+    await destinations(trace, "audit");
+  }
+  await trace.evaluate(markedRequests, {task:"synthetic", secrets:[...reviewSecrets]});
+  assert.deepEqual(await delta(start), [3,1,2]);
 }
 
 async function checkLiveReview(page, popup, trace, change) {
@@ -573,6 +633,7 @@ async function checkLiveReview(page, popup, trace, change) {
   const synthetic = await readFile(new URL("./stage17-synthetic.js", import.meta.url), "utf8");
   assert(await trace.evaluate("(" + synthetic + ")(false)"));
   await checkDestinations(page, popup, trace, change);
+  await checkMarkedRequests(page, popup, trace, change);
   ctx.off("console", inspect);
   assert(!leaked, "Private review data in console");
 }
@@ -621,6 +682,14 @@ async function checkTrace(page, popup, change) {
   await event("read", /canvas|toDataURL/i).waitFor();
   // A page report alone must leave the baseline request count at zero.
   const rows = trace.locator("#comparison tbody tr");
+  const periodTotal = async side => {
+    const button = rows.locator('[data-first][data-period="' + side + '"]');
+    assert.equal(await button.innerText(), "1");
+    const empty = rows.locator("td").nth(side === "after" ? 0 : 1);
+    assert.equal(await empty.innerText(), "0");
+    assert.equal(await empty.locator("button").count(), 0);
+    return button;
+  };
   assert(await trace.isVisible("#mark"), "Live trace should offer a comparison marker");
   await trace.click("#mark");
   await page.click("#testEmail");
@@ -640,6 +709,7 @@ async function checkTrace(page, popup, change) {
   assert.equal(await email.count(), 0);
   assert.equal(await request.count(), 1);
   // A filter hiding network activity must not affect the comparison.
+  const requestId = await request.getAttribute("data-id");
   await trace.selectOption("#filter", "read");
   assert.equal(await request.count(), 0);
   await trace.click("#finish");
@@ -647,14 +717,20 @@ async function checkTrace(page, popup, change) {
   const header = await rows.locator("th").innerText();
   assert.match(header, /localhost/);
   assert.match(header, /GET/);
-  assert.deepEqual(await rows.locator("td").allInnerTexts(), ["0", "1"]);
-  await rows.locator("td button").click();
-  assert.equal(await trace.inputValue("#filter"), "all");
-  assert.match(await details.innerText(), /GET.*localhost/);
-  assert.match(await details.innerText(), /contents unknown/i);
+  const after = await periodTotal("after");
+  await after.press("Enter");
+  const originalRow = trace.locator("#traceReview [data-row]");
+  assert.equal(await originalRow.getAttribute("data-row"), requestId);
+  await originalRow.press("Enter");
+  const detail = await trace.innerText("#traceReview .reviewDetail");
+  assert(/GET.*localhost/.test(detail) && /contents unknown/i.test(detail) && /No single query value/.test(detail),
+    "Missing original request or query explanation");
+  await trace.press("#traceReview [data-review=close]", "Enter");
+  assert(await after.evaluate(button => button === document.activeElement), "Lost count focus");
+  assert.equal(await trace.inputValue("#filter"), "read");
   assert.doesNotMatch(await trace.innerText("#comparison"), /trace-example|fixture-private|\/hits|https?:\/\//);
   await screenshot(trace, "comparison");
-  assert.match(await details.innerText(), /No single query value/);
+  await trace.selectOption("#filter", "all");
   console.log("Testing audio and email examples");
   await page.click("#readAudio");
   await event("read", /Audio read/).waitFor();
@@ -745,7 +821,7 @@ async function checkTrace(page, popup, change) {
   await event("read", /canvas/i).waitFor();
   await trace.click("#finish");
   await rows.waitFor();
-  assert.deepEqual(await rows.locator("td").allInnerTexts(), ["1", "0"]);
+  await periodTotal("before");
   await review(trace, "open");
   await trace.evaluate(() => {
     window.originalNow = Date.now;
@@ -793,7 +869,7 @@ async function checkTrace(page, popup, change) {
   await event("request", longHost).waitFor();
   await trace.click("#finish");
   await rows.waitFor();
-  assert.deepEqual(await rows.locator("td").allInnerTexts(), ["0", "1"]);
+  await periodTotal("after");
   const size = trace.viewportSize();
   await trace.setViewportSize({width:360, height:740});
   const fits = await rows.locator("th").evaluate(cell => cell.scrollWidth <= cell.clientWidth + 1);
@@ -1898,4 +1974,5 @@ try {
 if (!values.review && !values.repeat && !values.baseline && !digestRecovery && !values.restore) {
   console.log("Verified Stage 17", target, "live trace review");
   console.log("Verified Stage 18", target, "watch destinations");
+  console.log("Verified Stage 19", target, "marked requests");
 }

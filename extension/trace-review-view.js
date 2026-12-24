@@ -25,19 +25,65 @@
     return labels.join(" · ");
   }
 
-  function testCounts({exact, sha256, both, none, skipped, off, unchecked}, hashTest) {
+  function testCounts({exact, sha256, both, none, skipped, off, unchecked}, hashTest, marked = false) {
     const notes = [];
-    if (exact) notes.push(hashTest ? count(exact, "address match", "address matches") :
+    if (exact) notes.push(hashTest || marked ? count(exact, "address match", "address matches") :
       count(exact, "exact test-address match", "exact test-address matches"));
     if (sha256) notes.push(count(sha256, "SHA-256 match", "SHA-256 matches"));
-    if (both) notes.push(count(both, "combined match", "combined matches"));
-    if (none) notes.push(none + " checked without a match");
+    if (both) notes.push(marked ? "Both forms matched · " + both : count(both, "combined match", "combined matches"));
+    if (none) notes.push(marked && !hashTest ? "No exact query match · " + none : none + " checked without a match");
     if (skipped) notes.push(skipped + " skipped");
     if (off + unchecked) notes.push((off + unchecked) + " unchecked");
     return notes;
   }
 
-  function create(root, {read, showRow, restore, restoreDestinations, status, name, script, resource}) {
+  function periodNotes({test, query}, options) {
+    const notes = options.test ? testCounts(test, options.hashTest, true) : [];
+    if (options.query) {
+      if (query.possibleEmail) notes.push(count(query.possibleEmail, "possible email"));
+      if (query.none) notes.push("No email shape · " + query.none);
+      if (query.skipped) notes.push("Email check skipped · " + query.skipped);
+      if (query.off) notes.push("Email unchecked · " + query.off);
+    }
+    return notes;
+  }
+
+  function comparisonScope({test, hashTest, query}) {
+    if (!test && !query) return "Query checks were off.";
+    const address = !test ? "Test address off" : hashTest ? "Test address and SHA-256" : "Exact address only";
+    return address + " · " + (query ? "Email shapes checked separately" : "Email shape check off");
+  }
+
+  function coverage({log, partial, limited, accessWarning}, through, fixed) {
+    const notes = [];
+    if (accessWarning) notes.push(accessWarning);
+    if (log.dropped) notes.push("Earlier rows were discarded.");
+    if (partial || log.missingId) notes.push("Coverage was incomplete. Some page hooks or document identifiers were unavailable.");
+    if (limited) notes.push("The 1,000 page report limit was reached.");
+    if (fixed && notes.length) {
+      notes.unshift("Watch coverage ·");
+      notes.push("These limits can apply outside the comparison.");
+    }
+    if (log.events.some(e => e.id <= through && (e.testHint === "skipped" || e.queryHint === "skipped"))) {
+      notes.push("Some long URLs were skipped.");
+    }
+    return notes.join(" ");
+  }
+
+  const periodLabel = side => side === "before" ? "Before the mark" : "After the mark";
+  const duration = ms => ms < 100 ? "under 0.1 s" : (ms / 1000).toFixed(1) + " s";
+  const groupName = group => group.host || "Unrecognised host · Row " + group.firstId;
+
+  // Preserve the original log for browser callbacks. A noncanonical name
+  // has no shared identity in either the comparison or its linked steps.
+  function comparisonRow(row) {
+    if (row.kind !== "request") return row;
+    const host = Policy.canonicalHost(row.host) === row.host ? row.host : "Unrecognised host · Row " + row.id;
+    const initiator = row.initiator && Policy.canonicalHost(row.initiator);
+    return host === row.host && initiator === row.initiator ? row : {...row, host, initiator};
+  }
+
+  function create(root, {read, showRow, restore, restoreDestinations, restoreComparison, expire, status, name, script, resource}) {
     let state;
     function close(message = "") {
       const inside = root.contains(document.activeElement);
@@ -51,8 +97,13 @@
     function active() {
       if (!state) return false;
       const watch = read();
-      if (!watch || watch !== state.watch || watch.action || watch.repeat || Date.now() >= watch.until) {
+      if (!watch || watch !== state.watch || watch.action || watch.repeat) {
         close();
+        return false;
+      }
+      if (Date.now() >= watch.until) {
+        close();
+        expire?.();
         return false;
       }
       const {events, dropped} = watch.log;
@@ -62,7 +113,28 @@
           "The selected observations are no longer available.");
         return false;
       }
+      if (state.comparison) {
+        const {comparison, firstId, side} = state;
+        const result = watch.log.comparison === comparison && TraceReview.compared(events, comparison);
+        const group = result.groups?.find(g => g.firstId === firstId);
+        if (!group?.[side].ids.length) {
+          close("The comparison is no longer available.");
+          return false;
+        }
+        return group;
+      }
       return true;
+    }
+
+    // Compare already chose the cutoff. Opening a count later must not
+    // extend either period or let a new redirect step enter its details.
+    function openComparison(comparison, firstId, side) {
+      const watch = read();
+      if (state || !comparison || !watch?.log || watch.log.comparison !== comparison ||
+          watch.log.dropped || !["before","after"].includes(side)) return;
+      state = {watch, mode:"comparison", comparison, firstId, side, through:comparison.throughId,
+        anchor:null, dropped:0, pages:{}, detail:null, chain:null};
+      draw();
     }
 
     function open(anchor, mode) {
@@ -134,7 +206,9 @@
       if (step?.missingBefore) li.append(make("strong", "Missing steps", "attention"));
       const line = make("div", "", "reviewEntry");
       const body = make("div");
-      const title = (step ? "Step " + step.hop + " · " : "") + name(row) + " · Row " + row.id;
+      const period = state.comparison ? periodLabel(row.id < state.comparison.markId ? "before" : "after") : "";
+      const title = (step ? "Step " + step.hop + " · " : "") + (period ? period + " · " : "") +
+        name(row) + " · Row " + row.id;
       body.append(make("strong", title));
       if (row.kind === "request") {
         const outcome = make("span");
@@ -147,7 +221,7 @@
       const id = row.id;
       const view = button("View row", "row", () => { state.detail = id; draw(); });
       view.dataset.row = id;
-      view.setAttribute("aria-label", "View row " + id + " · " + name(row));
+      view.setAttribute("aria-label", "View row " + id + " · " + name(row) + (period ? " · " + period : ""));
       line.append(body, view);
       li.append(line);
     }
@@ -267,13 +341,27 @@
       root.append(steps);
     }
 
+    function periodRequests(group, rows) {
+      const {comparison, side, watch} = state;
+      const period = group[side];
+      const notes = periodNotes(period, watch.reviewOptions);
+      root.append(make("h3", groupName(group) + " · " + group.method + " · " + resource(group.type)),
+        make("p", count(period.ids.length, "request") + " in " + duration(comparison[side + "Ms"]) +
+          " · " + comparisonScope(watch.reviewOptions)));
+      if (notes.length) root.append(make("p", notes.join(" · "), "periodSummary"));
+      root.append(make("p", "Includes requests hidden by the filter. Each redirect step counts once. " +
+        "The mark cannot establish cause. A match cannot confirm delivery.", "reviewLimit"));
+      page(period.ids, "requests", "Requests", (li, id) => item(li, rows.get(id)));
+    }
+
     function draw(focus) {
-      if (!active()) return;
-      const {watch, anchor, through} = state;
-      const rows = new Map(watch.log.events.filter(e => e.id <= through).map(e => [e.id, e]));
+      const current = active();
+      if (!current) return;
+      const {watch, anchor, through, comparison, side} = state;
+      const rows = new Map(watch.log.events.filter(e => e.id <= through).map(e => [e.id, comparison ? comparisonRow(e) : e]));
       const origin = rows.get(anchor);
       const whole = state.mode === "destinations";
-      const result = whole ? TraceReview.destinations(watch.log.events, through) :
+      const result = comparison ? {state:"ok"} : whole ? TraceReview.destinations(watch.log.events, through) :
         TraceReview.nearby(watch.log.events, anchor, through);
       if (result.state === "missing" || (state.detail && !rows.has(state.detail)) || (state.chain && !rows.has(state.chain))) {
         return close("The selected observations are no longer available.");
@@ -285,29 +373,40 @@
       const title = make("div");
       const request = origin?.kind === "request";
       const heading = state.detail ? "Original observation" : state.chain ? "Browser redirect steps" :
-        whole ? "Destinations in this watch" : request ? "Nearby page reports" : "Nearby requests";
+        comparison ? periodLabel(side) : whole ? "Destinations in this watch" : request ? "Nearby page reports" : "Nearby requests";
       const selected = rows.get(state.detail ?? state.chain ?? anchor);
       const group = !state.detail && !state.chain && result.groups?.[state.group];
       const label = group ? destination(group) : selected ? "Row " + selected.id + " · " + name(selected) :
+        comparison ? groupName(current) + " · " + current.method + " · " + resource(current.type) :
         "Through row " + through;
       root.setAttribute("aria-label", heading + " · " + label);
-      title.append(make("div", whole ? "Retained requests · Through row " + through :
-        "Starting point · " + name(origin) + " · Trace row " + anchor, "label"), make("h2", heading));
+      if (comparison) {
+        title.append(make("h2", heading), make("div", "Comparison · Through row " + through, "label"));
+      } else {
+        title.append(make("div", whole ? "Retained requests · Through row " + through :
+          "Starting point · " + name(origin) + " · Trace row " + anchor, "label"), make("h2", heading));
+      }
       top.append(title, button("Close review", "close", () => {
-        const {anchor, mode} = state;
+        const {anchor, mode, firstId} = state;
         close();
-        if (whole) restoreDestinations();
+        if (comparison) restoreComparison(firstId, side);
+        else if (whole) restoreDestinations();
         else restore(anchor, mode);
       }));
-      const more = make("div", "", "controls reviewNew");
-      more.append(make("strong", "New activity available"), button("Refresh review", "refresh", () => {
-        begin(state.anchor, state.mode);
-        status.textContent = "Review refreshed.";
-      }));
-      root.replaceChildren(top, more, make("div", "", "reviewWarning"));
+      root.replaceChildren(top);
+      if (!comparison) {
+        const more = make("div", "", "controls reviewNew");
+        more.append(make("strong", "New activity available"), button("Refresh review", "refresh", () => {
+          begin(state.anchor, state.mode);
+          status.textContent = "Review refreshed.";
+        }));
+        root.append(more);
+      }
+      root.append(make("div", "", "reviewWarning"));
       if (result.state === "clock") root.append(make("p", "Could not compare times. The recorded clock was inconsistent."));
       if (state.detail) detail();
-      else if (state.chain) chain(rows, !whole && result.state === "ok");
+      else if (state.chain) chain(rows, !whole && !comparison && result.state === "ok");
+      else if (comparison) periodRequests(current, rows);
       else if (whole) {
         const summary = watch.reviewOptions.test ? count(result.matched, "matching request") +
           " across the watch. A match cannot confirm delivery." : "A request cannot confirm delivery.";
@@ -337,19 +436,12 @@
     function update() {
       if (!active()) return;
       const {watch, through, detail:id} = state;
-      const {log, partial, limited} = watch;
+      const {log} = watch;
       const find = id => log.events.find(row => row.id === id);
-      root.querySelector(".reviewNew").hidden = log.events.at(-1).id <= through;
-      const warnings = [];
-      if (watch.accessWarning) warnings.push(watch.accessWarning);
-      if (log.dropped) warnings.push("Earlier rows were discarded.");
-      if (partial || log.missingId) warnings.push("Coverage was incomplete. Some page hooks or document identifiers were unavailable.");
-      if (limited) warnings.push("The 1,000 page report limit was reached.");
-      if (log.events.some(e => e.id <= through && (e.testHint === "skipped" || e.queryHint === "skipped"))) {
-        warnings.push("Some long URLs were skipped.");
-      }
+      if (!state.comparison) root.querySelector(".reviewNew").hidden = log.events.at(-1).id <= through;
       const warning = root.querySelector(".reviewWarning");
-      warning.textContent = warnings.join(" ");
+      const message = coverage(watch, through, Boolean(state.comparison));
+      if (warning.textContent !== message) warning.textContent = message;
       for (const node of root.querySelectorAll("[data-outcome]")) {
         const row = find(Number(node.dataset.outcome));
         if (!row) return close("The selected observations are no longer available.");
@@ -363,17 +455,27 @@
       if (!row) return close("The selected observations are no longer available.");
       const panel = root.querySelector(".reviewDetail");
       const replacement = document.createDocumentFragment();
-      showRow(id, replacement, through);
+      showRow(id, replacement, through, state.comparison?.markId);
       if (panel.textContent !== replacement.textContent || !panel.childElementCount) {
-        const link = panel.contains(document.activeElement) && document.activeElement.href;
-        panel.replaceChildren(replacement);
-        if (link) [...panel.querySelectorAll("a")].find(a => a.href === link)?.focus({preventScroll:true});
+        // Only the observation changes on a late send, response or redirect.
+        // Keep the static reference links attached, including keyboard focus.
+        const live = panel.querySelector(".liveEvidence");
+        const next = replacement.querySelector(".liveEvidence");
+        if (live && next) live.replaceChildren(...next.children);
+        else panel.replaceChildren(replacement);
       }
       root.querySelector("[data-review=steps]").hidden = !!state.chain ||
         row.kind !== "request" || (row.outcome !== "redirected" && !(row.hop > 1));
     }
 
-    return {open, openDestinations:() => open(null, "destinations"), update, close};
+    return {open, openComparison, openDestinations:() => open(null, "destinations"), update, close,
+      closeComparison() {
+        if (!state?.comparison) return false;
+        const focused = root.contains(document.activeElement);
+        close();
+        return focused;
+      }};
   }
-  globalThis.TraceReviewView = Object.freeze({create, checkLabels});
+  globalThis.TraceReviewView = Object.freeze({create, checkLabels, periodLabel, periodNotes, comparisonScope,
+    coverage, duration, groupName, comparisonRow});
 })();

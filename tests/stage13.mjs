@@ -162,6 +162,10 @@ async function checkRestart(seed) {
     await p.locator("#destinationDetail button").first().press("Enter");
     await p.locator(".evidenceRef:focus").waitFor();
     await p.locator("#reviewEvidence").press("Enter");
+    // Closing verifies the saved evidence asynchronously, then restores focus.
+    // Finish that transition before sending Enter to the comparison button.
+    await p.locator("#evidenceReview").waitFor({state:"hidden"});
+    await p.locator('#reviewEvidence[aria-expanded="false"]:focus').waitFor();
     await compareByKeyboard(p);
   } finally { await profile.close(); }
 }

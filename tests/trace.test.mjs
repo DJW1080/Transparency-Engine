@@ -93,6 +93,7 @@ test("a request stays on the side where it started even if completion crosses th
   log.network({...request, requestId:"third"}, "start");
   assert(log.finishComparison());
   log.network({...request, requestId:"past-end"}, "start");
+  assert.deepEqual([log.comparison.markId, log.comparison.throughId], [2, 4]);
   assert.deepEqual(log.comparison.rows, [{
     host:"analytics.google.com", method:"POST", type:"xmlhttprequest", before:[1], after:[3,4]
   }]);
@@ -108,6 +109,7 @@ test("an empty baseline is valid and page reports alone never create comparison 
   log.signal({api:"email", script:"widget.test"});
   log.signal({api:"fetch", script:"widget.test"});
   assert(log.finishComparison());
+  assert.deepEqual([log.comparison.markId, log.comparison.throughId], [1, 2]);
   assert.deepEqual(log.comparison.rows, []);
   log.resetComparison();
   assert.equal(log.comparison, null);

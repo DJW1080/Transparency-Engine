@@ -1,6 +1,8 @@
-# Microsoft Edge pilot 0.8.0
+# Microsoft Edge desktop pilot
 
-For the 0.14.0 development build, see [Stage 14](stage-14.md). The archived instructions below refer to the 0.8.0 test ZIP.
+For Microsoft Edge 145+, [download 0.19.0](../output/transparency-engine-0.19.0-edge.zip) and follow the [Stage 19 installation and comparison guide](stage-19.md). For a local build, load `output/edge` unpacked. [Review the test results](stage-19-validation.md).
+
+## Archived 0.8.0 instructions
 
 The Stage 5 desktop pilot adds Microsoft Edge to the [comparison workflow](stage-5.md). It shares the Chrome extension’s Manifest V3 code, permission set, seven Standard destinations and Strict rules. The build has its own description and receipt label. See Microsoft’s [porting guide](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/port-chrome-extension) and [extension API list](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/api-support).
 

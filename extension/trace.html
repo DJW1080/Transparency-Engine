@@ -149,7 +149,7 @@
         <div class="line">
           <div>
             <h2 id="compareTitle">Compare requests</h2>
-            <p class="subtle" id="compareHint" role="status"></p>
+            <p class="subtle" id="compareHint" role="status" tabindex="-1"></p>
           </div>
           <div class="controls">
             <button id="mark">Mark &amp; go to tab</button>
@@ -158,6 +158,8 @@
           </div>
         </div>
         <div id="comparison" hidden>
+          <p id="comparisonScope"></p>
+          <p id="comparisonCoverage" class="reviewWarning"></p>
           <div class="compareScroll">
             <table aria-label="Browser requests by destination, method and resource type">
               <thead>
@@ -169,7 +171,7 @@
               <tbody id="comparisonRows"></tbody>
             </table>
           </div>
-          <p class="subtle">Counts include failed attempts, cached responses and each redirect step. Other activity can coincide with your action.</p>
+          <p class="subtle">Counts include failed attempts, cached responses and each redirect step. A match cannot confirm delivery or show what caused a request. Try similar periods without the action to check background activity.</p>
         </div>
       </div>
       <div class="line">

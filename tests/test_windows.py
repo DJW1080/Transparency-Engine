@@ -11,8 +11,8 @@ from unittest.mock import patch
 from tools.windows import (ARCHIVES, EDGE_159, check_observer, prepare, report, run, verify_stage12,
                            verify_stage13, verify_stage14, verify_version)
 
-CANDIDATE = "0.18.0"
-PREVIOUS = "0.17.0"
+CANDIDATE = "0.19.0"
+PREVIOUS = "0.18.0"
 
 
 class ObserverReplayTests(unittest.TestCase):
@@ -137,22 +137,57 @@ class BrowserVersionTests(unittest.TestCase):
             report("Verified Stage 18 private watch destinations")
         self.assertEqual(output.getvalue().splitlines(), safe)
 
-    def test_full_run_requires_live_controls_and_both_reviews_in_order(self):
+    def test_stage19_requires_one_ordered_full_run(self):
         from tools import windows
-        header = f"Chromium 159.0.8154.112 extension {CANDIDATE}\n"
-        search = header + "Verified Stage 16 chrome saved comparison and explanations\n"
-        controls = "Verified Stage 16 chrome tab protections\n"
-        nearby = "Verified Stage 17 chrome live trace review\n"
-        destinations = "Verified Stage 18 chrome watch destinations\n"
-        live = header + controls + nearby + destinations
-        windows.verify_live("chrome", "current", search, live)
-        for saved, run in ((search, header + nearby + destinations),
-                           (search + nearby, header + controls + destinations),
-                           (search + destinations, header + controls + nearby),
-                           (search, header + controls + destinations + nearby),
-                           (search, live + nearby), (search, live + destinations)):
-            with self.subTest(saved=saved, run=run), self.assertRaises(ValueError):
-                windows.verify_live("chrome", "current", saved, run)
+        self.assertTrue(hasattr(windows, "verify_stage19"))
+        for browser, track, name in self.tracks:
+            installed = f"{name} extension {CANDIDATE}\n"
+            header = (name + "\n" if browser == "firefox" else "") + installed
+            saved = header + f"Verified Stage 16 {browser} saved comparison and explanations\n"
+            controls = f"Verified Stage 16 {browser} tab protections\n"
+            nearby = f"Verified Stage 17 {browser} live trace review\n"
+            destinations = f"Verified Stage 18 {browser} watch destinations\n"
+            marked = f"Verified Stage 19 {browser} marked requests\n"
+            focused = "Focused live review passed.\n"
+            results = controls + nearby + destinations + marked
+            live = header + results
+            windows.verify_stage19(browser, track, live)
+            windows.verify_live(browser, track, saved, live)
+            other = "edge" if browser != "edge" else "chrome"
+            for run in (results, header + focused, header + focused + marked, live + focused,
+                        live.replace(CANDIDATE, PREVIOUS), live.replace(CANDIDATE, CANDIDATE + "-dev"),
+                        live.replace(name, "Firefox 162.0" if browser == "chrome" else "Chromium 159.0"),
+                        live.replace(marked, marked.replace(browser, other)),
+                        live.replace(marked, "private " + marked), live.strip() + " private",
+                        live + "Verified Stage 19\n", live + marked.strip() + " private",
+                        header + nearby + controls + destinations + marked,
+                        header + controls + destinations + nearby + marked,
+                        header + controls + nearby + marked + destinations,
+                        header + controls + nearby + destinations + installed + marked,
+                        controls + header + nearby + destinations + marked):
+                with self.subTest(browser=browser, track=track, run=run), self.assertRaises(ValueError):
+                    windows.verify_stage19(browser, track, run)
+            for milestone in (controls, nearby, destinations, marked):
+                missing = live.replace(milestone, "")
+                for search, run in ((saved, missing), (saved, live + milestone), (saved + milestone, missing),
+                                    (saved + milestone, live)):
+                    with self.subTest(search=search, run=run), self.assertRaises(ValueError):
+                        windows.verify_live(browser, track, search, run)
+            for search in (saved.replace(CANDIDATE, PREVIOUS), saved.replace(name, name + "1")):
+                with self.subTest(search=search, run=live), self.assertRaises(ValueError):
+                    windows.verify_live(browser, track, search, live)
+
+    def test_stage19_only_forwards_exact_public_marked_lines(self):
+        safe = [f"Verified Stage 19 {browser} marked requests" for browser in ("firefox", "chrome", "edge")]
+        with redirect_stdout(StringIO()) as output:
+            for line in safe:
+                report(line)
+                report(line + " private.test")
+                report(line + "\nprivate")
+                report("private " + line)
+            report("Focused live review passed.")
+            report("Verified Stage 19 private marked requests")
+        self.assertEqual(output.getvalue().splitlines(), safe)
 
     def test_stage17_requires_one_exact_live_review_on_the_installed_candidate(self):
         from tools import windows
@@ -326,6 +361,19 @@ class BrowserVersionTests(unittest.TestCase):
             with self.subTest(log=log), self.assertRaises(ValueError):
                 verify_stage14("chrome", "current", log)
 
+    def test_eviction_reports_only_fixed_reasons(self):
+        safe = [f"Stage 12 eviction {reason}" for reason in
+                ("fetch", "status", "body", "timeout", "driver", "discard", "withdrawal")]
+        with redirect_stdout(StringIO()) as output:
+            for line in safe:
+                report(line)
+                report(line + " private.test")
+                report(line + "\nprivate")
+                report("private " + line)
+            report("Stage 12 eviction unknown")
+            report("Stage 12 eviction 500")
+        self.assertEqual(output.getvalue().splitlines(), safe)
+
     @patch("builtins.print")
     def test_diagnostics_are_exact_public_categories(self, output):
         labels = ("Stage 12 future lead controls period 2 1ms",
@@ -398,6 +446,7 @@ class BrowserVersionTests(unittest.TestCase):
     @patch("tools.windows.subprocess.Popen")
     def test_diagnostics_do_not_hide_driver_failures_or_expose_details(self, launch):
         for script, label in (("tests/stage13.mjs", "History comparison selectA failed"),
+                              ("tests/stage12.mjs", "Stage 12 eviction driver"),
                               ("tests/chrome.mjs", "Repeat gap ABA 2 future")):
             launch.return_value = nullcontext(SimpleNamespace(
                 stdout=[label + "\n", "private details\n", label + " 1501\n"], returncode=7))

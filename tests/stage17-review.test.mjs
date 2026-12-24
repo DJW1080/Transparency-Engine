@@ -282,7 +282,7 @@ async function trace(seed, filter = "all", access = async () => true, choices = 
     "onCompleted","onBeforeRedirect","onErrorOccurred"].map(name => [name,event()]));
   const key = "a".repeat(32);
   const ports = [];
-  const tabs = {onRemoved:event(), onUpdated:event(), onDetached:event(), onActivated:event(), async sendMessage(id, message) {
+  const tabs = {async update() {}, onRemoved:event(), onUpdated:event(), onDetached:event(), onActivated:event(), async sendMessage(id, message) {
     if (message.type === "traceInfo") return {key, site:"shop.test"};
     const onMessage = event(), onDisconnect = event();
     ports.push({onMessage, onDisconnect});
@@ -768,3 +768,300 @@ test("whole watch reaches the 21st request and redirect without a nearby anchor"
   assert.doesNotMatch(view.textContent,/nearby window|NaN/);
   ui.stop.onclick();
 });
+
+// Use the real start path so row numbers continue to advance across Clear.
+const countLink = (ui, period) => ui.comparisonRows.querySelector("[data-period=" + period + "]");
+const reviewButton = (ui, key) => ui.traceReview.querySelector("[data-review=" + key + "]");
+const reviewIds = ui => ui.traceReview.querySelectorAll("[data-row]").map(b => Number(b.dataset.row));
+
+test("a filtered comparison opens every contributing row and restores the selected read", async () => {
+  const {ui, document} = await trace(log => {
+    for (const testHint of ["exact","sha256","none"]) {
+      log.network(request, "start");
+      log.events.at(-1).testHint = testHint;
+    }
+    log.signal({api:"email", script:""});
+  }, "read", undefined, {test:true, hashTest:true});
+  ui.events.firstElementChild.onclick();
+  ui.mark.onclick();
+  ui.finish.onclick();
+  const button = countLink(ui, "before");
+  assert(button && button.textContent === "3");
+  assert(!countLink(ui, "after"));
+  assert.match(button["aria-label"], /Before the mark.*media.test.*GET.*image/);
+  assert.match(ui.comparisonRows.textContent,/1 address match.*1 SHA-256 match.*1 checked without a match/);
+  button.onclick();
+  assert.deepEqual(reviewIds(ui), [1,2,3]);
+  assert(ui.reviewDestinations.disabled && button.disabled);
+  assert(ui.details.querySelector("[data-review=nearby]").disabled);
+  assert(!reviewButton(ui,"refresh"));
+  assert.match(ui.traceReview.textContent,/Before the mark.*Through row 4/);
+  reviewButton(ui,"row").onclick();
+  assert.match(ui.traceReview.textContent,/Before the mark.*Row 1.*Test address matched/);
+  reviewButton(ui,"back").onclick();
+  assert.equal(document.activeElement, reviewButton(ui,"row"));
+  reviewButton(ui,"close").onclick();
+  assert.equal(ui.filter.value,"read");
+  assert.equal(document.activeElement,button);
+  assert.equal(ui.events.firstElementChild["aria-pressed"],"true");
+  ui.reviewDestinations.onclick();
+  assert(button.disabled);
+  reviewButton(ui,"close").onclick();
+  assert(!button.disabled);
+});
+
+test("21 rows and the last match retain their page across details", async () => {
+  const {ui,document} = await trace(log => {
+    for (let i=0;i<21;i++) log.network(request,"start");
+    log.events.at(-1).testHint = "exact";
+  }, "all", undefined, {test:true});
+  ui.mark.onclick();
+  ui.finish.onclick();
+  const button = countLink(ui,"before");
+  assert.equal(button.textContent,"21");
+  assert.match(ui.comparisonScope.textContent,/Exact address only/);
+  assert.match(ui.comparisonRows.textContent,/No exact query match/);
+  button.onclick();
+  assert.equal(reviewIds(ui).length,20);
+  reviewButton(ui,"requests1").onclick();
+  assert.deepEqual(reviewIds(ui),[21]);
+  assert.match(ui.traceReview.textContent,/Test address matched/);
+  assert.doesNotMatch(ui.traceReview.textContent,/SHA-256/);
+  reviewButton(ui,"row").onclick();
+  reviewButton(ui,"back").onclick();
+  assert.deepEqual(reviewIds(ui),[21]);
+  assert.equal(document.activeElement,reviewButton(ui,"row"));
+  reviewButton(ui,"close").onclick();
+  assert.equal(document.activeElement,button);
+});
+
+test("split chain and pending response respect the cut even after another hop", async () => {
+  let log;
+  const {ui,document,start,flush} = await trace(l => { log=l; l.network(request,"start"); });
+  ui.mark.onclick();
+  log.network({...request,statusCode:307},"redirect");
+  log.network(request,"start");
+  ui.finish.onclick();
+  assert.match(ui.comparisonScope.textContent,/Query checks were off/);
+  countLink(ui,"after").onclick();
+  assert.deepEqual(reviewIds(ui),[2]);
+  reviewButton(ui,"row").onclick();
+  reviewButton(ui,"steps").onclick();
+  assert.deepEqual(reviewIds(ui),[1,2]);
+  const step = ui.traceReview.querySelector("[data-row=1]");
+  step.focus();
+  log.network({...request,statusCode:307},"redirect");
+  start({...request,url:"https://later.test/image"});
+  flush();
+  assert.equal(document.activeElement,step);
+  assert.deepEqual(reviewIds(ui),[1,2]);
+  assert.match(ui.traceReview.textContent,/Step 1.*Before the mark.*Step 2.*After the mark.*HTTP 307.*Next step unknown/);
+  assert.doesNotMatch(ui.traceReview.textContent,/later.test|5 seconds|outside nearby|Refresh review/i);
+  step.onclick();
+  assert.match(ui.traceReview.querySelector(".reviewDetail").textContent,/Before the mark.*2 .*both periods/);
+  assert.doesNotMatch(ui.traceReview.textContent,/later.test/);
+  for (let i=0;i<3;i++) reviewButton(ui,"back").onclick();
+  assert.deepEqual(reviewIds(ui),[2]);
+  assert.equal(document.activeElement,reviewButton(ui,"row"));
+});
+
+test("new skipped URL after Compare leaves counts fixed, missing document ID updates watch coverage", async () => {
+  const {ui,start,flush} = await trace(log => log.network(request,"start"), "all", undefined, {test:true,query:true});
+  ui.mark.onclick();
+  ui.finish.onclick();
+  const rows = ui.comparisonRows.textContent;
+  countLink(ui,"before").onclick();
+  start({...request, url:request.url+"?q="+"a".repeat(8200)});
+  flush();
+  assert.equal(ui.comparisonRows.textContent,rows);
+  assert.doesNotMatch(ui.comparisonCoverage.textContent+ui.traceReview.textContent,/skipped|incomplete/i);
+  start({...request, documentId:undefined});
+  flush();
+  for (const panel of [ui.comparisonCoverage, ui.traceReview]) {
+    assert.match(panel.textContent,/Watch coverage.*Coverage was incomplete/);
+    assert.doesNotMatch(panel.textContent,/skipped/i);
+  }
+  assert.equal(ui.comparisonRows.textContent,rows);
+});
+
+test("200 rows then discard withdraws the comparison without disturbing an independent watch", async () => {
+  const {ui,start,flush,document} = await trace(log => {
+    for (let i=0;i<200;i++) log.network(request,"start");
+  });
+  ui.mark.onclick();
+  ui.finish.onclick();
+  const before = countLink(ui,"before");
+  before.onclick();
+  const old = reviewButton(ui,"row");
+  old.focus();
+  start(request);
+  flush();
+  assert(ui.traceReview.hidden && ui.comparison.hidden && ui.mark.hidden);
+  assert(!ui.reviewStatus.textContent);
+  assert.equal(document.activeElement,ui.compareHint);
+  assert.match(ui.compareHint.textContent,/lost/);
+  assert(!ui.comparisonRows.textContent && !ui.traceReview.textContent);
+  ui.reviewDestinations.onclick();
+  old.onclick();
+  before.onclick();
+  assert.match(ui.traceReview.textContent,/Destinations in this watch/);
+});
+
+for (const cause of ["reset","clear","disconnect","permission loss","navigation","stop","expiry"]) {
+  test("marked review rejects stale controls after " + cause, async t => {
+    let now=1000;
+    t.mock.method(Date,"now",()=>now);
+    const {ui,permissions,start,ports,flush} = await trace(log => log.network(request,"start"));
+    ui.mark.onclick();
+    ui.finish.onclick();
+    const open = countLink(ui,"before").onclick;
+    open();
+    const old = reviewButton(ui,"row").onclick;
+    if (cause==="reset") ui.resetComparison.onclick();
+    if (cause==="clear") ui.clear.onclick();
+    if (cause==="disconnect") ports[0].onDisconnect.fire();
+    if (cause==="permission loss") permissions.onRemoved.fire();
+    if (cause==="navigation") start({...request,type:"main_frame"});
+    if (cause==="stop") ui.stop.onclick();
+    if (cause==="expiry") { now+=300001; start(request); }
+    assert(ui.traceReview.hidden && !ui.traceReview.textContent && !ui.comparisonRows.textContent);
+    if (ui.live.hidden) await ui.start.onclick();
+    else if (cause==="clear") { start(request); flush(); }
+    ui.mark.onclick();
+    ui.finish.onclick();
+    open();
+    assert(ui.traceReview.hidden);
+    countLink(ui,"before").onclick();
+    old();
+    assert(!ui.traceReview.hidden && reviewButton(ui,"row"));
+    assert(!ui.traceReview.querySelector(".reviewDetail"));
+  });
+}
+
+test("discard moves focus from a vanished comparison count to the loss message", async () => {
+  const {ui, document, start, flush} = await trace(log => {
+    for (let i=0; i<200; i++) log.network(request,"start");
+  });
+  // The minimal controller DOM builds only nodes with IDs, not their static nesting.
+  ui.compareBox.append(ui.comparisonRows);
+  ui.mark.onclick();
+  ui.finish.onclick();
+  countLink(ui,"before").focus();
+  start(request);
+  flush();
+  assert.equal(document.activeElement, ui.compareHint);
+  assert.match(ui.compareHint.textContent, /lost/);
+});
+
+test("corrupt period references retire the whole result and review", async () => {
+  let log;
+  const {ui, start, flush} = await trace(l => {log=l; l.network(request,"start");});
+  ui.mark.onclick();
+  ui.finish.onclick();
+  const open = countLink(ui,"before");
+  open.onclick();
+  log.comparison.rows[0].before.push(1);
+  start(request);
+  flush();
+  assert(!log.comparison && !ui.comparisonRows.textContent && ui.traceReview.hidden);
+  open.onclick();
+  assert(ui.traceReview.hidden);
+});
+
+test("only a checked form earns a match and query counts stay separate", async () => {
+  const {ui} = await trace(log => {
+    for (const [testHint,queryHint] of [["both","possibleEmail"],["skipped","skipped"],["unchecked","none"]]) {
+      log.network(request,"start");
+      Object.assign(log.events.at(-1),{testHint,queryHint});
+    }
+  },"all",undefined,{test:true,hashTest:true,query:true});
+  ui.mark.onclick();
+  ui.finish.onclick();
+  const before = countLink(ui,"before");
+  assert.equal(before.textContent,"3");
+  before.onclick();
+  for (const region of [ui.comparisonRows, ui.traceReview]) {
+    assert.match(region.textContent,/Both forms matched · 1.*1 skipped.*1 unchecked/);
+    assert.match(region.textContent,/1 possible email.*No email shape · 1.*Email check skipped · 1/);
+  }
+});
+
+for (const key of ["mark", "finish", "resetComparison", "clear", "row", "close"]) {
+  test("an expired comparison erases before the next timer on " + key, async t => {
+    let now = 100;
+    t.mock.method(Date, "now", () => now);
+    const {ui} = await trace(log => log.network(request, "start"));
+    if (key !== "mark") ui.mark.onclick();
+    if (key !== "mark" && key !== "finish") ui.finish.onclick();
+    if (key === "row" || key === "close") countLink(ui, "before").onclick();
+    const control = ui[key] ?? reviewButton(ui,key);
+    now += 300000;
+    control.onclick();
+    assert(ui.live.hidden && ui.traceReview.hidden && !ui.comparisonRows.textContent);
+    assert.match(ui.message.textContent, /elapsed/);
+  });
+}
+
+test("unsupported hosts do not enter the comparison, row labels or redirect text", async () => {
+  let log;
+  const unknown = {...request,url:"https://hidden..test/"};
+  const {ui} = await trace(l => {
+    log=l;
+    l.network(unknown,"start");
+    l.network({...unknown,statusCode:307},"redirect");
+    l.network(request,"start");
+  });
+  ui.mark.onclick();
+  ui.finish.onclick();
+  assert(!JSON.stringify(log.comparison).includes("hidden..test"));
+  countLink(ui,"before").onclick();
+  const check = () => {
+    assert.match(ui.traceReview.textContent,/Unrecognised host/);
+    for (const el of ui.traceReview.all()) {
+      assert(!el.textContent.includes("hidden..test") && !el["aria-label"]?.includes("hidden..test"));
+    }
+  };
+  check();
+  reviewButton(ui,"row").onclick();
+  check();
+  reviewButton(ui,"steps").onclick();
+  check();
+  ui.traceReview.querySelector("[data-row=2]").onclick();
+  check();
+});
+
+test("a late response keeps the original company link focused in comparison detail", async () => {
+  let log;
+  const hit = {...request, url:"https://analytics.google.com/hit"};
+  const {ui, document,start,flush} = await trace(l => { log=l; l.network(hit,"start"); });
+  ui.mark.onclick();
+  ui.finish.onclick();
+  countLink(ui,"before").onclick();
+  reviewButton(ui,"row").onclick();
+  const link=ui.traceReview.all().find(el => el.href);
+  link.focus();
+  log.network({...hit,statusCode:204},"complete");
+  start(request);
+  flush();
+  assert.equal(document.activeElement,link);
+  assert(ui.traceReview.contains(link));
+  assert.match(ui.traceReview.textContent,/HTTP 204/);
+  assert.match(ui.traceReview.textContent,/fits a measurement pixel/);
+});
+
+for (const phase of ["open","render"]) {
+  test("expiry during review " + phase + " cannot render erased details", async t => {
+    let now=0;
+    t.mock.method(Date,"now",()=>now);
+    const {ui,start,flush} = await trace(log => log.network(request,"start"));
+    ui.mark.onclick();
+    ui.finish.onclick();
+    const open = countLink(ui,"before").onclick;
+    if (phase === "render") { open(); start(request); }
+    now=300000;
+    t.mock.method(Date,"now",()=>299999,{times:1});
+    (phase === "open" ? open : flush)();
+    assert(ui.live.hidden && !ui.details.textContent && !ui.traceReview.textContent);
+    assert.match(ui.message.textContent,/elapsed/);
+  });
+}

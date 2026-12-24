@@ -1,6 +1,8 @@
-# Chrome pilot 0.8.0
+# Chrome desktop pilot
 
-For the 0.14.0 development build, see [Stage 14](stage-14.md). The archived instructions below refer to the 0.8.0 test ZIP.
+For Chrome 145+, [download 0.19.0](../output/transparency-engine-0.19.0-chrome.zip) and follow the [Stage 19 installation and comparison guide](stage-19.md). For a local build, load `output/chrome` unpacked. [Review the test results](stage-19-validation.md).
+
+## Archived 0.8.0 instructions
 
 This is a local development build for desktop Chrome 145 or later. It uses Chrome's [declarative network rules](https://developer.chrome.com/docs/extensions/reference/api/declarativeNetRequest) for blocking. The browser can keep enforcing rules while the background worker sleeps.
 

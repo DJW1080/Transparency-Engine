@@ -7,7 +7,8 @@ the unpacked extension temporarily and deletes the test profile on exit.
 import argparse
 import base64
 import hashlib
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+from http.client import HTTPConnection
 import json
 import os
 from pathlib import Path
@@ -389,9 +390,11 @@ def check_trace_tools(ff, screenshots, check_separation):
 
 REVIEW_DRIVER = Path(__file__).with_name("stage17-review.js").read_text("utf8")
 DESTINATIONS_DRIVER = Path(__file__).with_name("stage18-review.js").read_text("utf8")
+MARKED_DRIVER = Path(__file__).with_name("stage19-review.js").read_text("utf8")
 REVIEW_SECRETS = set()
 REVIEW_PRIVATE = re.compile(r"te-[0-9a-f]{32}|example[.]invalid|trace-example|fixture-private|testHint|"
                             r"queryHint|reviewOptions|traceReview|Test address matched|No exact query match|Review nearby requests|"
+                            r"markId|throughId|beforeMs|afterMs|Before the mark|After the mark|"
                             r"hashTest|SHA-256 matched|Destinations in this watch|probe=|/review-(?:keep|strip|end|hash)", re.I)
 
 
@@ -450,6 +453,45 @@ def check_review_export(ff, popup, directory):
     ff.navigate(ff.js("return location.href"))
 
 
+def check_open_review(ff, popup, trace, directory, command, marked=None):
+    size = ff.call("WebDriver:GetWindowRect")
+    border = ff.js("return outerWidth - innerWidth")
+    # Firefox clamps narrow desktop windows. At 200% zoom, a 640 px
+    # content area gives the same 320 CSS pixel viewport as Chromium.
+    ff.call("WebDriver:SetWindowRect", width=640+border, height=820)
+    destinations(ff, "zoom")
+    destinations(ff, "narrow")
+    if marked:
+        marked("narrow")
+    destinations(ff, "restore")
+    ff.call("WebDriver:SetWindowRect", width=size["width"], height=size["height"])
+    assert ff.js("""
+        const root = document.querySelector('#traceReview')
+        return [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]).some(rule =>
+          rule.conditionText === 'print' && [...rule.cssRules].some(r =>
+            root.closest(r.selectorText) && r.style.display === 'none' && r.style.getPropertyPriority('display') === 'important'))
+    """), "Review visible in print"
+    ff.switch(popup)
+    assert not review_leak(json.dumps(command("receipt"))), "Private destination data in signed snapshot"
+    if marked:
+        open_panel(ff, "#inspect", "inspector.html", "#saveHistory")
+        ff.click("#saveHistory")
+        wait_for(lambda: ff.js("return !!document.querySelector('#historyList .openHistory')"), "history")
+        saved = ff.js("""
+            return SnapshotHistory.list().then(async ([{id}]) => {
+                const record = await SnapshotHistory.read(id)
+                await SnapshotHistory.remove([id])
+                return record
+            })
+        """)
+        assert saved.get("snapshot") and not review_leak(json.dumps(saved)), "Private data in local history"
+        destinations(ff, "audit")
+        ff.call("WebDriver:CloseWindow")
+        ff.switch(popup)
+    check_review_export(ff, popup, directory)
+    ff.switch(trace)
+
+
 def check_destinations(ff, page, popup, trace, server, directory, command):
     def fixture(marker, button, expected, output="#redirectResult"):
         ff.switch(page)
@@ -488,29 +530,64 @@ def check_destinations(ff, page, popup, trace, server, directory, command):
             if task != "keep":
                 destinations(ff, "stop")
             continue
-        size = ff.call("WebDriver:GetWindowRect")
-        border = ff.js("return outerWidth - innerWidth")
-        # Firefox clamps narrow desktop windows. At 200% zoom, a 640 px
-        # content area gives the same 320 CSS pixel viewport as Chromium.
-        ff.call("WebDriver:SetWindowRect", width=640+border, height=820)
-        destinations(ff, "zoom")
-        destinations(ff, "narrow")
-        destinations(ff, "restore")
-        ff.call("WebDriver:SetWindowRect", width=size["width"], height=size["height"])
-        assert ff.js("""
-            const root = document.querySelector('#traceReview')
-            return [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]).some(rule =>
-              rule.conditionText === 'print' && [...rule.cssRules].some(r =>
-                root.closest(r.selectorText) && r.style.display === 'none' && r.style.getPropertyPriority('display') === 'important'))
-        """), "Review visible in print"
-        ff.switch(popup)
-        assert not review_leak(json.dumps(command("receipt"))), "Private destination data in signed snapshot"
-        check_review_export(ff, popup, directory)
-        ff.switch(trace)
+        check_open_review(ff, popup, trace, directory, command)
         destinations(ff, "audit")
         destinations(ff, "stop")
     destinations(ff, "synthetic")
     assert server.review_hashed == 3
+
+
+def check_marked_requests(ff, page, popup, trace, server, directory, command):
+    def read(path):
+        with closing(HTTPConnection("localhost", server.server_port, timeout=5)) as client:
+            client.request("GET", path)
+            response = client.getresponse()
+            assert response.status == 200
+            return json.load(response)
+
+    def counts():
+        addresses = read("/review-counts")
+        return addresses["marked"], addresses["unmarked"], read("/review-hash-counts")["hashed"]
+
+    def delta(before):
+        return tuple(new - old for new, old in zip(counts(), before))
+
+    def send(marker, button, action):
+        ff.switch(page)
+        ff.js("document.querySelector('#marker').value = arguments[0]", marker)
+        before = counts()
+        ff.click(button)
+        wait_for(lambda: ff.js("return document.querySelector('#redirectResult').textContent.startsWith(arguments[0])",
+                               f"Image loaded for {action}."), "marked request image")
+        arrivals = delta(before)
+        ff.switch(trace)
+        return arrivals
+
+    start = counts()
+    for exercise in ("replace", "multi", "off"):
+        def run(task):
+            return ff.js(MARKED_DRIVER + "\nreturn markedRequests(arguments[0])",
+                         dict(task=task, exercise=exercise, secrets=list(REVIEW_SECRETS),
+                              legacyFirefox=int(ff.version.split(".")[0]) < 153))
+
+        marker = remember_address(destinations(ff, "literal" if exercise == "off" else "start"))
+        if exercise == "multi":
+            run("mark")
+        assert send(marker, "#keepMarker", "Keep") == (1, 0, 0)
+        if exercise == "multi":
+            assert send(marker, "#stripMarker", "Remove") == (0, 1, 0)
+        else:
+            run("mark")
+            assert send(marker, "#hashMarker", "Replace") == (0, 0, 1)
+        run("compare")
+        run("inspect")
+        if exercise == "replace":
+            check_open_review(ff, popup, trace, directory, command, run)
+        destinations(ff, "audit")
+        run("erased")
+        destinations(ff, "audit")
+    run("synthetic")
+    assert delta(start) == (3, 1, 2)
 
 
 def check_live_review(ff, page, popup, trace, server, directory, command):
@@ -589,6 +666,7 @@ def check_live_review(ff, page, popup, trace, server, directory, command):
     synthetic = Path(__file__).with_name("stage17-synthetic.js").read_text("utf8")
     assert ff.js("return (" + synthetic + ")(false)")
     check_destinations(ff, page, popup, trace, server, directory, command)
+    check_marked_requests(ff, page, popup, trace, server, directory, command)
 
 
 def check_trace(ff, page, tab_id, command, screenshots, server, directory):
@@ -627,6 +705,7 @@ def check_trace(ff, page, tab_id, command, screenshots, server, directory):
     ff.screenshot(screenshots, "trace")
 
     # Compare all browser requests even when the timeline only shows page reads.
+    row_id = ff.js("return document.querySelector('#events button.request').dataset.id")
     ff.js("""
         const filter = document.querySelector('#filter')
         filter.value = 'read'
@@ -634,19 +713,31 @@ def check_trace(ff, page, tab_id, command, screenshots, server, directory):
     """)
     assert not ff.js("return !!document.querySelector('#events button.request')")
     ff.click("#finish")
-    rows = ff.js("""
-        return [...document.querySelectorAll('#comparison tbody tr')].map(row =>
-            [...row.cells].map(cell => cell.innerText.trim()))
+    assert ff.js("""
+        const rows = document.querySelectorAll('#comparison tbody tr')
+        const [heading, before, after] = rows[0].cells
+        return rows.length === 1 && heading.innerText.includes('GET') && heading.innerText.includes('localhost') &&
+          before.innerText.trim() === '0' && !before.querySelector('button') &&
+          after.querySelector('button[data-first][data-period=after]')?.innerText.trim() === '1'
     """)
-    assert len(rows) == 1 and "GET" in rows[0][0] and "localhost" in rows[0][0], rows
-    assert rows[0][1:] == ["0", "1"], rows
-    assert all(value not in str(rows) for value in (MARKER, email, "/hits", "http://"))
-    ff.click("#comparison tbody td button")
-    assert ff.js("return document.querySelector('#filter').value") == "all"
-    details = ff.js("return document.querySelector('#details').innerText")
+    comparison = ff.js("return document.querySelector('#comparison').innerText")
+    assert all(value not in comparison for value in (MARKER, email, "/hits", "http://"))
+    after = ff.element("#comparison [data-period=after]")
+    ff.call("WebDriver:ElementSendKeys", id=after, text="\ue007")
+    assert ff.js("return [...document.querySelectorAll('#traceReview [data-row]')].map(b => b.dataset.row)") == [row_id]
+    ff.call("WebDriver:ElementSendKeys", id=ff.element("#traceReview [data-row]"), text="\ue007")
+    details = ff.js("return document.querySelector('#traceReview .reviewDetail').innerText")
     assert "GET" in details and "localhost" in details and "Request contents unknown" in details
-    ff.screenshot(screenshots, "comparison")
     assert "No single query value" in details
+    ff.call("WebDriver:ElementSendKeys", id=ff.element("#traceReview [data-review=close]"), text="\ue007")
+    assert ff.js("return document.activeElement === document.querySelector('#comparison [data-period=after]')")
+    assert ff.js("return document.querySelector('#filter').value") == "read"
+    ff.screenshot(screenshots, "comparison")
+    ff.js("""
+        const filter = document.querySelector('#filter')
+        filter.value = 'all'
+        filter.dispatchEvent(new Event('change'))
+    """)
     ff.switch(page)
     ff.click("#readAudio")
     ff.click("#sendExample")
@@ -1614,7 +1705,7 @@ def exercise(ff, server, directory, rounds, screenshots, repeat=False, baseline=
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--addon", type=Path, default=EXTENSION, help="Unpacked extension directory or ZIP")
-    parser.add_argument("--review", action="store_true", help="Only the Stage 17 and 18 live reviews")
+    parser.add_argument("--review", action="store_true", help="Only the Stage 17–19 live reviews")
     parser.add_argument("--repeat", action="store_true", help="Only the three-pass test cases")
     parser.add_argument("--baseline", action="store_true", help="Only the five-pass baseline cases")
     parser.add_argument("--rounds", type=int, default=1)
@@ -1647,6 +1738,7 @@ def main():
         elif not args.repeat and not args.baseline:
             print("Verified Stage 17 firefox live trace review", flush=True)
             print("Verified Stage 18 firefox watch destinations", flush=True)
+            print("Verified Stage 19 firefox marked requests", flush=True)
 
 
 if __name__ == "__main__":

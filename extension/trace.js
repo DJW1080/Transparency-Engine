@@ -44,9 +44,7 @@
     "Repeat with B to check that the change happens again.",
     "Switch back to the original A. Check whether the request switches back too."
   ];
-  function duration(ms) {
-    return ms < 100 ? "under 0.1 s" : (ms / 1000).toFixed(1) + " s";
-  }
+  const {duration, periodLabel, comparisonScope, periodNotes, groupName} = TraceReviewView;
   function skippedNotice(count) {
     return count + (count === 1 ? " URL exceeded" : " URLs exceeded") +
       " 8,192 characters. Trace skipped those query checks. Other matches cover only the checked URLs.";
@@ -603,33 +601,64 @@
     }
   }
 
-  function comparisonRow(group) {
-    const {host, method, type, before, after} = group;
+  function comparisonRow(group, comparison) {
+    const {firstId, method, type, before, after} = group;
+    const host = groupName(group);
     const row = document.createElement("tr");
     const heading = make("th", host);
     heading.scope = "row";
     heading.append(make("small", method + " · " + resource(type)));
-    if (!before.length || !after.length) {
-      heading.append(make("span", before.length ? "Only before" : "Only after"));
+    if (!before.ids.length || !after.ids.length) {
+      heading.append(make("span", before.ids.length ? "Only before" : "Only after"));
     }
     row.append(heading);
-    for (const [period, ids] of [["before", before], ["after", after]]) {
+    for (const period of ["before", "after"]) {
+      const side = group[period];
+      const total = side.ids.length;
       const cell = document.createElement("td");
-      if (ids.length) {
-        const link = make("button", String(ids.length));
-        link.setAttribute("aria-label", ids.length + " " + period + " the mark. Inspect latest " +
-          method + " · " + host + " · " + resource(type));
+      if (total) {
+        const notes = periodNotes(side, watch.reviewOptions);
+        const link = make("button", String(total));
+        link.dataset.first = firstId;
+        link.dataset.period = period;
+        link.disabled = !$("traceReview").hidden;
+        link.setAttribute("aria-controls", "traceReview");
+        link.setAttribute("aria-label", [periodLabel(period), host, method, resource(type),
+          total + (total === 1 ? " request" : " requests"), ...notes].join(" · "));
         link.onclick = () => {
-          select(ids.at(-1));
-          $("details").focus();
+          if (link.disabled || !$("comparisonRows").contains(link) || watch?.log?.comparison !== comparison ||
+              !current(watch, watch.generation) || !validComparison(watch.log)) return;
+          review.openComparison(comparison, firstId, period);
+          updateDestinations();
+          showDetails();
         };
         cell.append(link);
+        if (side.test.exact || side.test.sha256 || side.test.both) cell.className = "periodMatch";
+        for (const note of notes) cell.append(make("span", note));
       } else cell.textContent = "0";
       row.append(cell);
     }
     return row;
   }
-  function showComparison(log) {
+  function validComparison(log) {
+    const projection = TraceReview.compared(log.events, log.comparison);
+    if (projection.state === "ok") return true;
+    showComparison(log, projection);
+    return false;
+  }
+
+  function updateCoverage() {
+    const result = watch?.log?.comparison;
+    const warning = result ? TraceReviewView.coverage(watch, result.throughId, true) : "";
+    if ($("comparisonCoverage").textContent !== warning) $("comparisonCoverage").textContent = warning;
+  }
+
+  function showComparison(log, projection = log.comparison && TraceReview.compared(log.events, log.comparison)) {
+    const lostFocus = log.dropped && (review.closeComparison() || $("compareBox").contains(document.activeElement));
+    if (projection?.state === "missing") {
+      review.closeComparison();
+      log.resetComparison();
+    }
     const result = log.comparison;
     $("mark").hidden = log.marked || Boolean(log.dropped);
     $("finish").hidden = !log.marked || Boolean(result);
@@ -639,10 +668,16 @@
       log.marked ? "Watching after the mark" : "Compare requests";
     $("comparison").hidden = !result;
     $("comparisonRows").replaceChildren();
+    $("comparisonScope").textContent = result ? comparisonScope(watch.reviewOptions) : "";
+    updateCoverage();
     $("beforeTime").textContent = $("afterTime").textContent = "";
     const hint = $("compareHint");
     if (log.dropped) {
       hint.textContent = "Earlier rows were lost. Clear rows to start a fresh comparison.";
+      if (lostFocus) hint.focus();
+    } else if (projection?.state === "missing") {
+      hint.textContent = "Comparison unavailable. Clear rows to start a fresh comparison.";
+      hint.focus();
     } else if (!result) {
       hint.textContent = log.marked ?
         "Do one thing on the page, then return here to compare." :
@@ -650,12 +685,10 @@
     } else {
       $("beforeTime").textContent = duration(result.beforeMs);
       $("afterTime").textContent = duration(result.afterMs);
-      hint.textContent = result.rows.length ?
-        "Counts stay fixed as the trace continues. Select a count to inspect its latest request." :
+      hint.textContent = projection.groups.length ?
+        "Select a count to inspect every request in that period. Counts stay fixed, including requests hidden by the filter." :
         "No browser requests were observed in either period. Some activity can be missed.";
-      const change = row => row.after.length - row.before.length;
-      const rows = [...result.rows].sort((a,b) => change(b) - change(a));
-      $("comparisonRows").replaceChildren(...rows.map(comparisonRow));
+      $("comparisonRows").replaceChildren(...projection.groups.map(group => comparisonRow(group, result)));
     }
   }
   // Both views resolve the original observation from the active watch.
@@ -664,6 +697,7 @@
     const request = event.kind === "request";
     const info = TraceLog.explain(event, log.events, Boolean(watch.action), watch.reviewOptions?.hashTest);
     const label = make("div",(request ? "Browser observation" : "Page report") + " · " + receiptTime(event.time));
+    if (log.markId) label.textContent += " · " + periodLabel(event.id < log.markId ? "before" : "after");
     label.textContent += " · Row " + event.id;
     if (watch.action) label.textContent += " · " + (periods[watch.action.periodOf(event.id)] || "No period assigned");
     label.className = "label";
@@ -678,12 +712,18 @@
       const stages = make("p", steps.length ? steps.join("  →  ") : "No send or response stage recorded");
       stages.className = "stages";
       outcome.append(stages, make("p", info.delivery));
-      panel.append(outcome, make("p",RequestInspector.context(event)),
-        make("p",info.frequency + " retained " + (info.frequency === 1 ? "request" : "requests") + " with this host, method and type."));
+      const separate = log.markId && Policy.canonicalHost(event.host) !== event.host;
+      const frequency = info.frequency + " retained " + (info.frequency === 1 ? "request" : "requests") +
+        " with this host, method and type" + (log.markId ? " across both periods." : ".");
+      const live = make("div","");
+      live.className = "liveEvidence";
+      panel.append(live);
+      live.append(outcome, make("p",RequestInspector.context(event)),
+        make("p", separate ? "Unrecognised host. This row is counted separately." : frequency));
       if (watch.action || watch.repeat || TraceReview.steps(log.events, event.id, log.events.at(-1).id).state === "ok") {
         const path = RequestInspector.chain(event, log.events);
-        if (path) panel.append(make("p","Redirect chain · " + path));
-      } else panel.append(make("p","Redirect details unavailable."));
+        if (path) live.append(make("p","Redirect chain · " + path));
+      } else live.append(make("p","Redirect details unavailable."));
       const matched = TraceReview.isMatch(event.testHint);
       const flagged = event.queryHint === "possibleEmail";
       const heading = make("h4", matched || flagged || event.testHint === "unchecked" || event.testHint === "skipped" ?
@@ -692,7 +732,7 @@
       const observation = watch.repeat && log.observation(event.id);
       if (watch.repeat) heading.textContent = observation ?
         "Pass " + observation.pass + " · " + matches[observation.category] : "No pass assigned";
-      panel.append(heading, make("p",watch.repeat ?
+      live.append(heading, make("p",watch.repeat ?
         (observation?.category === "skipped" ? "This URL exceeded 8,192 characters. Its query was skipped." :
           observation ? "Only complete query values were checked. A match could come from another copy. Its source and delivery are unknown." :
           "This request was outside a pass or its start time was uncertain. Its query was not checked.") : info.data), make("p",info.limit),
@@ -724,23 +764,32 @@
 
   const review = TraceReviewView.create($("traceReview"), {
     read: () => watch,
+    expire: () => stop("Five minutes elapsed. The live trace was erased."),
     name, script, resource,
     status: $("reviewStatus"),
-    showRow(id, panel, throughId) {
-      const events = watch.log.events.filter(e => e.id <= throughId);
+    showRow(id, panel, throughId, markId) {
+      const range = watch.log.events.filter(e => e.id <= throughId);
+      const events = markId ? range.map(TraceReviewView.comparisonRow) : range;
       const event = events.find(e => e.id === id);
-      if (event) evidence(panel, event, {events});
+      if (event) evidence(panel, event, {events, markId});
+    },
+    restoreComparison(firstId, side) {
+      updateDestinations();
+      showDetails();
+      const buttons = $("comparisonRows").querySelectorAll("[data-period=" + side + "]");
+      const entry = [...buttons].find(button => Number(button.dataset.first) === firstId);
+      entry?.focus();
     },
     restore(id, mode) {
       if (selected !== id) return;
       updateDestinations();
-      showDetails(watch.log);
+      showDetails();
       const panel = $("details");
       (panel.querySelector('[data-review="' + mode + '"]') ?? panel).focus();
     },
     restoreDestinations() {
       updateDestinations();
-      showDetails(watch.log);
+      showDetails();
       $("reviewDestinations").focus();
     }
   });
@@ -756,6 +805,11 @@
     hint.textContent = !ordinary ? "" : available ? "See all retained requests, including those hidden by the filter." :
       "No requests observed yet. Coverage can be incomplete.";
     open.disabled = !available || !$("traceReview").hidden;
+    if (log?.comparison) {
+      for (const button of $("comparisonRows").querySelectorAll("[data-period]")) {
+        button.disabled = !$("traceReview").hidden;
+      }
+    }
     if (!ordinary) {
       open.onclick = null;
       return;
@@ -765,11 +819,14 @@
       if (open.disabled || watch !== session || log.markerReady !== generation || dropped !== log.dropped) return;
       review.openDestinations();
       updateDestinations();
-      showDetails(log);
+      showDetails();
     };
   }
 
-  function showDetails(log) {
+  function showDetails() {
+    // Opening or updating a review can synchronously expire the watch.
+    const log = watch?.log;
+    if (!log) return;
     const panel = $("details");
     const focused = panel.contains(document.activeElement) ? document.activeElement : null;
     const event = log.events.find(e => e.id === selected);
@@ -822,7 +879,7 @@
             log !== watch?.log || log.dropped !== dropped) return;
         review.open(id, mode);
         updateDestinations();
-        showDetails(log);
+        showDetails();
       };
       panel.append(button);
     }
@@ -881,6 +938,7 @@
     if (limited) alerts.push("The 1,000 page report limit was reached. Further page reports are omitted.");
     if (log.dropped) alerts.push(log.dropped + " older entries were discarded.");
     if (!action && !repeat && log.dropped && (!$("mark").hidden || !$("resetComparison").hidden)) showComparison(log);
+    if (log.comparison && validComparison(log)) updateCoverage();
     $("gaps").hidden = !alerts.length;
     $("gaps").textContent = alerts.join(" ");
     $("counts").textContent = (repeat || action ? ["request"] : ["read","call","request"]).map(kind => {
@@ -924,9 +982,14 @@
     while (list.children.length > visible.length) list.lastElementChild.remove();
     review.update();
     updateDestinations();
-    showDetails(log);
+    showDetails();
   }
   function schedule() {
+    // Retire the fixed controls immediately, even if a click runs before
+    // the next batched timeline render.
+    if (watch?.reviewOptions && watch.log.dropped && !$("resetComparison").hidden) {
+      showComparison(watch.log);
+    }
     timer ??= setTimeout(() => { timer = null; render(); }, 120);
   }
   function stop(message) {
@@ -1146,7 +1209,7 @@
   };
   $("stop").onclick = () => stop("Stopped and erased this trace.");
   $("clear").onclick = () => {
-    if (!watch?.log) return;
+    if (!watch?.log || !current(watch, watch.generation)) return;
     review.close();
     watch.log.clear();
     selected = null;
@@ -1160,20 +1223,23 @@
   const returnToPage = () => api.tabs.update(tabId,{active:true}).catch(ended);
   $("return").onclick = returnToPage;
   $("mark").onclick = () => {
-    if (!watch?.log?.mark()) return;
+    if (!watch?.log || !current(watch, watch.generation) || !watch.log.mark()) return;
     showComparison(watch.log);
     $("finish").focus();
     returnToPage();
   };
   $("finish").onclick = () => {
-    if (!watch?.log?.finishComparison()) return;
+    if (!watch?.log || !current(watch, watch.generation) || !watch.log.finishComparison()) return;
     showComparison(watch.log);
     $("resetComparison").focus();
   };
   $("resetComparison").onclick = () => {
-    if (!watch?.log) return;
+    if (!watch?.log || !current(watch, watch.generation)) return;
+    review.closeComparison();
     watch.log.resetComparison();
     showComparison(watch.log);
+    updateDestinations();
+    showDetails();
     $("mark").focus();
   };
   window.addEventListener("pagehide", ended);

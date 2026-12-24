@@ -36,10 +36,11 @@ ARCHIVES = {
         "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/9f23c1fb-a743-4cb6-b882-100a949c53ab/MicrosoftEdgeEnterpriseX64.msi",
         "9c8bfc0a2b32eb8843732d334fae4de72fb6801b5e0f8d45461d4a6244a2ab9c")
 }
-CANDIDATE = "0.18.0"
+CANDIDATE = "0.19.0"
 MINIMUM = {"firefox": 140, "chrome": 145, "edge": 145}
 TRACE_REVIEW = {browser: f"Verified Stage 17 {browser} live trace review" for browser in MINIMUM}
 WATCH_DESTINATIONS = {browser: f"Verified Stage 18 {browser} watch destinations" for browser in MINIMUM}
+MARKED_REQUESTS = {browser: f"Verified Stage 19 {browser} marked requests" for browser in MINIMUM}
 
 
 def fetch(url, dest, digest):
@@ -118,6 +119,7 @@ MILESTONES = {
     *EDGE_TIMING,
     *TRACE_REVIEW.values(),
     *WATCH_DESTINATIONS.values(),
+    *MARKED_REQUESTS.values(),
     "Repeat a test passed 24 live observations, 21 receiver checks, signed evidence separation and erasure.",
     "Baseline passed 25 live passes, 24 receiver checks, signed evidence separation and erasure.",
     "Strict persisted after a browser restart.",
@@ -141,6 +143,7 @@ def report(line):
             re.fullmatch(r"Stage 12 future lead (?:(?:shop|empty|declined|controls) period [123]|injected) "
                          r"(?:1ms|2-5ms|6-20ms|over20ms)", line) or
             re.fullmatch(r"Stage 12 control (?:shop|empty|declined|controls) period [123]", line) or
+            re.fullmatch(r"Stage 12 eviction (?:fetch|status|body|timeout|driver|discard|withdrawal)", line) or
             re.fullmatch(r"Verified Stage 13 (?:chrome|edge|firefox) saved destination search", line) or
             re.fullmatch(r"Verified Stage 12 (?:chrome|edge|firefox) (?:limited|full) comparison", line) or
             re.fullmatch(r"Testing Stage 12 real timing warning (?:future|invalid|late|boundary|clock|timer)", line) or
@@ -205,7 +208,22 @@ def verify_candidate(browser, track, log):
 
 def verify_live(browser, track, search, live):
     verify_stage16(browser, track, search, live)
-    verify_stage18(browser, track, live)
+    if re.search(r"Verified Stage 1[7-9]|Focused live review", search):
+        raise ValueError("Live review results appeared in the saved comparison run")
+    verify_stage19(browser, track, live)
+
+
+def verify_stage19(browser, track, live):
+    verify_candidate(browser, track, live)
+    milestones = []
+    for line in live.splitlines():
+        if milestones and BANNER.fullmatch(line):
+            raise ValueError("Browser banner after live checks began")
+        if re.search(r"Verified Stage 1[6-9]|Focused live review", line):
+            milestones.append(line)
+    if milestones != [f"Verified Stage 16 {browser} tab protections", TRACE_REVIEW[browser],
+                      WATCH_DESTINATIONS[browser], MARKED_REQUESTS[browser]]:
+        raise ValueError("Expected one complete Stage 16 through 19 live run in order")
 
 
 def verify_stage18(browser, track, live):
@@ -297,8 +315,8 @@ def main():
     args = parser.parse_args()
     if not (sys.platform == "win32" and os.getenv("GITHUB_ACTIONS") == "true" and
             os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and
-            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-18"):
-        parser.error("Only run on the disposable GitHub-hosted Stage 18 Windows jobs")
+            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-19"):
+        parser.error("Only run on the disposable GitHub-hosted Stage 19 Windows jobs")
     os.chdir(ROOT)
     print(platform.platform(), platform.version(), args.browser, args.track)
     os.environ["PYTHON"] = sys.executable

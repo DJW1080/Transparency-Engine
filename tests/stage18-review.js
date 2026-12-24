@@ -38,7 +38,8 @@ async function watchDestinations({task, secrets, legacyFirefox = false}) {
   async function audit() {
     checkDOM();
     const stored = JSON.stringify(await Promise.all([api.storage.local.get(null), api.storage.session.get(null)]));
-    check(!privateData(stored) && !/hashTest|testHint|queryHint|reviewOptions|testAddress|SHA-256 matched|Destinations in this watch/i.test(stored),
+    check(!privateData(stored) && !/hashTest|testHint|queryHint|reviewOptions|testAddress|SHA-256 matched|Destinations in this watch/i.test(stored) &&
+      !/markId|throughId|beforeMs|afterMs/i.test(stored),
       "private data in storage");
     check(!performance.getEntriesByType("resource").some(r => /^https?:/.test(r.name)), "website request from extension");
     return true;

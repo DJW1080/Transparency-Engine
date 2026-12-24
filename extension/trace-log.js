@@ -216,13 +216,14 @@
       // detail view always resolves to the original browser observation.
       for (const {kind, host, method, type, id} of events) {
         if (kind !== "request") continue;
-        const key = JSON.stringify([host, method, type]);
-        if (!groups.has(key)) groups.set(key, {host, method, type, before:[], after:[]});
+        const recognised = host && Policy.canonicalHost(host) === host;
+        const key = recognised ? JSON.stringify([host, method, type]) : id;
+        if (!groups.has(key)) groups.set(key, {host:recognised ? host : null, method, type, before:[], after:[]});
         const group = groups.get(key);
         (id < boundary.id ? group.before : group.after).push(id);
       }
-      comparison = {beforeMs:boundary.time - since, afterMs:end - boundary.time,
-        rows:[...groups.values()]};
+      comparison = {markId:boundary.id, throughId:events.at(-1)?.id ?? 0,
+        beforeMs:boundary.time - since, afterMs:end - boundary.time, rows:[...groups.values()]};
       return true;
     }
     function add(row) {

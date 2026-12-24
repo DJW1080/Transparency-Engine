@@ -10,13 +10,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import package
 
-CANDIDATE = "0.18.0"
-REFERENCE = "0.17.0"
-# Published 0.17.0 archives from docs/stage-17-validation.md.
+CANDIDATE = "0.19.0"
+REFERENCE = "0.18.0"
+# Published 0.18.0 archives from docs/stage-18-validation.md.
 REFERENCE_SHA256 = {
-    "firefox": "ace8726463dee8eeba2a8af407ef267009ffa3bd137a9a19100b726c32da772b",
-    "chrome": "76d7fc7249f919d51fbf2cdd1a788ccc320c84df8cdf8b3d4e7c45dff6f12984",
-    "edge": "95e0289a1e548524f799508ac5110a42cd44985ebea9c6782248cb4a7a8451b7",
+    "firefox": "9acbbd52c324387839f51a7245f086147a95cd1bd4f419d5acd737240220edda",
+    "chrome": "b9e407a804daa5e17d7870ca5ae0d239b8aa7f57e11a5e01be10cde8e5c33ced",
+    "edge": "f5b8bdfdd80ad8ce319ec8fc6d459c4792dd72a5e9c60379c74d895025c83f0b",
 }
 
 

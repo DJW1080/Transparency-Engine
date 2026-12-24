@@ -1,5 +1,7 @@
 # Trace my data
 
+In **0.19.0**, [compare what matched before and after a mark](stage-19.md). Choose **Mark & go to tab**, try one action, then choose **Compare requests**. Each count opens the complete list for that period. **Close review** returns to the count, keeping the timeline filter and selection. For another comparison from scratch, choose **Clear rows**.
+
 In **0.18.0**, choose [**Review destinations**](stage-18.md) during an ordinary watch to group every retained request by hostname. This includes requests hidden by filters and requests outside the nearby window. The counts stop at the displayed row until you refresh. Each step of a redirect counts separately.
 
 To look for a fictional address on a page you control, enable **Follow a generated test address**. You can also select **Also check its SHA-256 hash** before starting. Both choices start off. Only the generated address is hashed. The check never hashes form contents or captured query values. Use the [local redirect exercise](stage-18.md#try-the-redirect) to see why the same request can arrive with or without a visible match.

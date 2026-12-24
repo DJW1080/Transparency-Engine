@@ -409,3 +409,25 @@ test("the 201st row removes every count link until a fresh check", t => {
   assert.equal(result().gap, null);
   assert.deepEqual(result().groups[0].ids, [[],[],[202]]);
 });
+
+test("first warning survives eviction but all findings disappear", async t => {
+  for (const expected of ["future", "rows"]) {
+    await t.test(expected, t => {
+      const {check, log, send, result} = watch(t);
+      period(check, 1000);
+      period(check, 12000);
+      period(check, 23000, () => assert(send(23100)));
+      assert(send(23200, {statusCode:200}, "complete"));
+      assert.equal(result().groups[0].kind, "actionOnly");
+      assert(send(34000, expected === "future" ? {timeStamp:34001} : {}));
+      for (let i = 1; i < 199; i++) assert(send(34000 + i));
+      assert.deepEqual([log.events.length, log.dropped], [200, 0]);
+      assert.equal(result().gap, expected === "future" ? "future" : null);
+      assert.deepEqual(result().groups[0].ids, [[],[],[1]]);
+      assert(send(34199));
+      assert.deepEqual([log.events.length, log.dropped], [200, 1]);
+      assert.deepEqual(result(), {gap:expected, hostCount:0, groups:[]});
+      assert.equal(check.periodOf(1), undefined);
+    });
+  }
+});
