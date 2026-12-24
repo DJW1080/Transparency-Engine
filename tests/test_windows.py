@@ -8,8 +8,11 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from tools.windows import (ARCHIVES, EDGE_159, check_observer, prepare, report, verify_stage12,
+from tools.windows import (ARCHIVES, EDGE_159, check_observer, prepare, report, run, verify_stage12,
                            verify_stage13, verify_stage14, verify_version)
+
+CANDIDATE = "0.18.0"
+PREVIOUS = "0.17.0"
 
 
 class ObserverReplayTests(unittest.TestCase):
@@ -83,20 +86,80 @@ class ObserverReplayTests(unittest.TestCase):
 
 
 class BrowserVersionTests(unittest.TestCase):
+    tracks = (
+        ("firefox", "minimum", "Firefox 140.0"),
+        ("firefox", "document-id", "Firefox 153.0"),
+        ("firefox", "current", "Firefox 162.0"),
+        ("chrome", "minimum", "Chromium 145.0.7632.117"),
+        ("chrome", "current", "Chromium 159.0.8154.112"),
+        ("edge", "minimum", "Microsoft Edge 145.0.3800.97"),
+        ("edge", "current", "Microsoft Edge 159.0.4402.55"),
+        ("edge", "edge-159", "Microsoft Edge 159.0.4402.55"),
+    )
+
+    def test_stage18_requires_one_exact_result_on_the_installed_candidate(self):
+        from tools import windows
+        self.assertTrue(hasattr(windows, "verify_stage18"))
+        for browser, track, name in self.tracks:
+            launcher = name + "\n" if browser == "firefox" else ""
+            installed = f"{name} extension {CANDIDATE}\n"
+            header = launcher + installed
+            controls = f"Verified Stage 16 {browser} tab protections\n"
+            review = f"Verified Stage 17 {browser} live trace review\n"
+            live = header + controls + review
+            result = f"Verified Stage 18 {browser} watch destinations\n"
+            wrong = result.replace(browser, "chrome" if browser == "edge" else "edge")
+            windows.verify_stage18(browser, track, live + result)
+            for log in (live, result, launcher + result, header + result, header + controls + result,
+                        header + review + result, header + controls + result + review,
+                        header + review + controls + result, live + controls + result, live + review + result,
+                        live + result * 2, live + wrong,
+                        live + result + wrong, live + result + "Verified Stage 18\n",
+                        live + result.replace("watch ", ""), live + result.strip() + " private",
+                        live + "private " + result, live + installed + result,
+                        live.replace(CANDIDATE, PREVIOUS) + result,
+                        live.replace(CANDIDATE, CANDIDATE + "-dev") + result,
+                        live.replace(name, "Chromium 159.0" if browser != "chrome" else "Firefox 162.0") + result):
+                with self.subTest(browser=browser, track=track, log=log), self.assertRaises(ValueError):
+                    windows.verify_stage18(browser, track, log)
+            if track == "edge-159":
+                with self.assertRaises(ValueError):
+                    windows.verify_stage18(browser, track, live.replace("4402.55", "4402.56") + result)
+
+    def test_stage18_only_forwards_exact_public_watch_lines(self):
+        safe = [f"Verified Stage 18 {browser} watch destinations" for browser in ("firefox", "chrome", "edge")]
+        with redirect_stdout(StringIO()) as output:
+            for line in safe:
+                report(line)
+                report(line + " private.test")
+                report(line + "\nprivate")
+                report("private " + line)
+            report("Verified Stage 18 private watch destinations")
+        self.assertEqual(output.getvalue().splitlines(), safe)
+
+    def test_full_run_requires_live_controls_and_both_reviews_in_order(self):
+        from tools import windows
+        header = f"Chromium 159.0.8154.112 extension {CANDIDATE}\n"
+        search = header + "Verified Stage 16 chrome saved comparison and explanations\n"
+        controls = "Verified Stage 16 chrome tab protections\n"
+        nearby = "Verified Stage 17 chrome live trace review\n"
+        destinations = "Verified Stage 18 chrome watch destinations\n"
+        live = header + controls + nearby + destinations
+        windows.verify_live("chrome", "current", search, live)
+        for saved, run in ((search, header + nearby + destinations),
+                           (search + nearby, header + controls + destinations),
+                           (search + destinations, header + controls + nearby),
+                           (search, header + controls + destinations + nearby),
+                           (search, live + nearby), (search, live + destinations)):
+            with self.subTest(saved=saved, run=run), self.assertRaises(ValueError):
+                windows.verify_live("chrome", "current", saved, run)
+
     def test_stage17_requires_one_exact_live_review_on_the_installed_candidate(self):
         from tools import windows
         self.assertTrue(hasattr(windows, "verify_stage17"))
-        for browser, track, name in (
-                ("firefox", "minimum", "Firefox 140.0"),
-                ("firefox", "document-id", "Firefox 153.0"),
-                ("firefox", "current", "Firefox 162.0"),
-                ("chrome", "minimum", "Chromium 145.0.7632.117"),
-                ("chrome", "current", "Chromium 159.0.8154.112"),
-                ("edge", "minimum", "Microsoft Edge 145.0.3800.97"),
-                ("edge", "current", "Microsoft Edge 159.0.4402.55"),
-                ("edge", "edge-159", "Microsoft Edge 159.0.4402.55")):
+        for browser, track, name in self.tracks:
             launcher = name + "\n" if browser == "firefox" else ""
-            installed = name + " extension 0.17.0\n"
+            installed = f"{name} extension {CANDIDATE}\n"
             header = launcher + installed
             live = header + f"Verified Stage 16 {browser} tab protections\n"
             result = f"Verified Stage 17 {browser} live trace review\n"
@@ -105,8 +168,8 @@ class BrowserVersionTests(unittest.TestCase):
             for log in (live, result, launcher + result, live + result * 2, live + wrong,
                         live + result + wrong, live + result + "Verified Stage 17\n",
                         live + result.replace("trace ", ""), live + result.strip() + " private",
-                        live + installed + result, live.replace("0.17.0", "0.16.0") + result,
-                        live.replace("0.17.0", "0.17.0-dev") + result):
+                        live + installed + result, live.replace(CANDIDATE, PREVIOUS) + result,
+                        live.replace(CANDIDATE, CANDIDATE + "-dev") + result):
                 with self.subTest(browser=browser, track=track, log=log), self.assertRaises(ValueError):
                     windows.verify_stage17(browser, track, log)
             if track == "edge-159":
@@ -130,7 +193,7 @@ class BrowserVersionTests(unittest.TestCase):
         for browser, track, name in (("firefox", "minimum", "Firefox 140.0"),
                                      ("chrome", "current", "Chromium 159.0.8154.112"),
                                      ("edge", "edge-159", "Microsoft Edge 159.0.4402.55")):
-            header = name + " extension 0.17.0\n"
+            header = f"{name} extension {CANDIDATE}\n"
             saved = f"Verified Stage 16 {browser} saved comparison and explanations\n"
             live = f"Verified Stage 16 {browser} tab protections\n"
             saved_log = header + saved
@@ -139,8 +202,8 @@ class BrowserVersionTests(unittest.TestCase):
             for a, b in ((header, live_log), (saved_log, header), (live_log, saved_log),
                          (saved_log + saved, live_log), (saved_log, live_log + live),
                          (saved_log + live, live_log), (saved_log, live_log + saved),
-                         (saved, live_log), (saved_log, live), (saved_log.replace("0.17.0","0.16.0"), live_log),
-                         (saved_log, live_log.replace("0.17.0","0.16.0")),
+                         (saved, live_log), (saved_log, live), (saved_log.replace(CANDIDATE, PREVIOUS), live_log),
+                         (saved_log, live_log.replace(CANDIDATE, PREVIOUS)),
                          (saved_log.replace(browser,"wrong"), live_log), (saved_log, live_log.replace(browser,"wrong")),
                          (saved_log, live_log.replace(name, name+"1")),
                          (saved_log, live_log.replace("protections", "protections private"))):
@@ -162,13 +225,13 @@ class BrowserVersionTests(unittest.TestCase):
         for browser, track, name in (("firefox", "minimum", "Firefox 140.0"),
                                      ("chrome", "current", "Chromium 159.0.8154.112"),
                                      ("edge", "edge-159", "Microsoft Edge 159.0.4402.55")):
-            header = name + " extension 0.17.0\n"
+            header = f"{name} extension {CANDIDATE}\n"
             result = f"Verified Stage 15 {browser} destination evidence\n"
             previous = f"Verified Stage 13 {browser} saved destination search\n"
             windows.verify_stage15(browser, track, header + previous + result)
             for log in (result, header, header + previous, header + result*2,
                         header + result.replace(browser, "chrome" if browser == "edge" else "edge"),
-                        header.replace("0.17.0", "0.16.0") + result,
+                        header.replace(CANDIDATE, PREVIOUS) + result,
                         header + result + "Verified Stage 15 unknown\n"):
                 with self.subTest(log=log), self.assertRaises(ValueError):
                     windows.verify_stage15(browser, track, log)
@@ -202,18 +265,18 @@ class BrowserVersionTests(unittest.TestCase):
                 self.assertEqual(run.call_args.args[0][0], "msiexec.exe")
 
     def test_exact_build_in_extension_and_observer(self):
-        for suffix in (" extension 0.17.0", ""):
+        for suffix in (f" extension {CANDIDATE}", ""):
             verify_version("edge", "edge-159", "Microsoft Edge 159.0.4402.55" + suffix + "\n")
 
     def test_observer_banners_do_not_excuse_a_wrong_extension(self):
-        for suffix in ("0.16.0", "0.17.0-dev", "", "0.17.0 extra"):
+        for suffix in (PREVIOUS, CANDIDATE + "-dev", "", CANDIDATE + " extra"):
             with self.subTest(suffix=suffix), self.assertRaises(ValueError):
                 verify_version("firefox", "minimum", "Firefox 140.0\nFirefox 140.0 extension " + suffix)
 
     def test_stage12_requires_the_candidate_on_every_banner(self):
         browser = "Microsoft Edge " + EDGE_159
-        candidate = browser + " extension 0.17.0"
-        previous = browser + " extension 0.16.0"
+        candidate = f"{browser} extension {CANDIDATE}"
+        previous = f"{browser} extension {PREVIOUS}"
         for banner in (previous, candidate + "\n" + previous, browser, candidate + "\n" + browser):
             with self.subTest(banner=banner), self.assertRaises(ValueError):
                 verify_stage12("edge", "edge-159", banner + "\nVerified Stage 12 edge full comparison\n")
@@ -225,12 +288,12 @@ class BrowserVersionTests(unittest.TestCase):
                 ("firefox", "current", "Firefox 162.0", "full"),
                 ("chrome", "minimum", "Chromium 145.0.7632.117", "full"),
                 ("edge", "edge-159", "Microsoft Edge " + EDGE_159, "full")):
-            header = banner + " extension 0.17.0\n"
+            header = f"{banner} extension {CANDIDATE}\n"
             result = f"Verified Stage 12 {browser} {expected} comparison\n"
             wrong = result.replace(expected, "limited" if expected == "full" else "full")
             verify_stage12(browser, track, header + result)
             for log in (header, header + wrong, header + result + wrong, header + result.replace(browser, "other"),
-                        banner + "\n" + result, header.replace("0.17.0", "0.16.0") + result):
+                        banner + "\n" + result, header.replace(CANDIDATE, PREVIOUS) + result):
                 with self.subTest(log=log), self.assertRaises(ValueError):
                     verify_stage12(browser, track, log)
 
@@ -241,9 +304,9 @@ class BrowserVersionTests(unittest.TestCase):
                                        ("edge", "minimum", "Microsoft Edge 145.0.3800.97"),
                                        ("edge", "edge-159", "Microsoft Edge " + EDGE_159)):
             launcher = banner + "\n" if browser == "firefox" else ""
-            installed = banner + " extension 0.17.0\n"
+            installed = f"{banner} extension {CANDIDATE}\n"
             header = launcher + installed
-            previous = installed.replace("0.17.0", "0.16.0")
+            previous = installed.replace(CANDIDATE, PREVIOUS)
             result = f"Verified Stage 13 {browser} saved destination search\n"
             wrong = result.replace(browser, "other")
             verify_stage13(browser, track, header + result)
@@ -255,11 +318,11 @@ class BrowserVersionTests(unittest.TestCase):
                     verify_stage13(browser, track, log)
 
     def test_guided_check_requires_its_own_browser_and_installed_candidate(self):
-        header = "Chromium 151.0 extension 0.17.0\n"
+        header = f"Chromium 151.0 extension {CANDIDATE}\n"
         result = "Verified Stage 14 chrome destination investigation and guided undo\n"
         verify_stage14("chrome", "current", header + result)
         for log in (header, result, header + result*2, header + result.replace("chrome", "edge"),
-                    header.replace("0.17.0", "0.16.0") + result, header + result.replace("14", "13")):
+                    header.replace(CANDIDATE, PREVIOUS) + result, header + result.replace("14", "13")):
             with self.subTest(log=log), self.assertRaises(ValueError):
                 verify_stage14("chrome", "current", log)
 
@@ -290,6 +353,27 @@ class BrowserVersionTests(unittest.TestCase):
         output.assert_not_called()
 
     @patch("builtins.print")
+    def test_history_and_repeat_diagnostics_are_bounded(self, output):
+        labels = [f"History comparison {phase} failed" for phase in
+                  ("open", "focus", "options", "selectA", "selectB", "row", "back")]
+        labels.extend(f"Repeat gap {sequence} {number} {reason}"
+                      for sequence in ("ABA", "AABBA") for number in range(1, len(sequence) + 1)
+                      for reason in ("invalid", "future", "boundary", "late", "clock"))
+        for line in labels:
+            report(line)
+            output.assert_called_once_with(line, flush=True)
+            output.reset_mock()
+            for suffix in (" 1ms", " 9", " me@example.test", " https://example.test", "\nprivate"):
+                report(line + suffix)
+        for line in ("History comparison select failed", "History comparison selectA 9 failed",
+                     "History comparison shop.test failed", "History comparison row 4 failed",
+                     "Repeat gap ABA 0 late", "Repeat gap ABA 4 boundary", "Repeat gap AABBA 6 future",
+                     "Repeat gap ABA 01 clock", "Repeat gap ABB 1 late", "Repeat gap ABA 1 timer",
+                     "Repeat gap ABA 1 1501", "Repeat gap AABBA 2 https://example.test"):
+            report(line)
+        output.assert_not_called()
+
+    @patch("builtins.print")
     def test_public_report_only_forwards_known_milestones(self, output):
         for line in ("Observer failure page timeout private", "History save private",
                      "Verified Stage 15 edge destination evidence private",
@@ -311,6 +395,17 @@ class BrowserVersionTests(unittest.TestCase):
             report(line)
             output.assert_called_once_with(line, flush=True)
 
+    @patch("tools.windows.subprocess.Popen")
+    def test_diagnostics_do_not_hide_driver_failures_or_expose_details(self, launch):
+        for script, label in (("tests/stage13.mjs", "History comparison selectA failed"),
+                              ("tests/chrome.mjs", "Repeat gap ABA 2 future")):
+            launch.return_value = nullcontext(SimpleNamespace(
+                stdout=[label + "\n", "private details\n", label + " 1501\n"], returncode=7))
+            output = StringIO()
+            with redirect_stdout(output), self.assertRaisesRegex(RuntimeError, "exit 7"):
+                run("node", script)
+            self.assertEqual(output.getvalue().splitlines(), ["Running node " + script, label])
+
     def test_pinned_job_rejects_substitutes_and_mixed_runs(self):
         for banner in ("Microsoft Edge 158.0.4370.61", "Microsoft Edge 159.0.4402.56",
                        "Chromium 159.0.4402.55", "Microsoft Edge 145.0.3800.97",
@@ -320,7 +415,7 @@ class BrowserVersionTests(unittest.TestCase):
 
     def test_existing_tracks_keep_their_version_boundaries(self):
         verify_version("edge", "current", "Microsoft Edge 158.0.4370.61")
-        verify_version("chrome", "minimum", "Chromium 145.0.7632.117 extension 0.17.0")
+        verify_version("chrome", "minimum", f"Chromium 145.0.7632.117 extension {CANDIDATE}")
         verify_version("firefox", "document-id", "Firefox 153.0")
         for browser, track, banner in (("edge", "current", "Microsoft Edge 144.0"),
                                        ("edge", "current", "Chromium 159.0.8154.107"),

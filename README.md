@@ -2,6 +2,18 @@
 
 Open the shield to see a page's network activity and canvas signals, change protection and save a signed receipt. The Firefox, Chrome and Microsoft Edge desktop pilots run locally without an account. Each browser profile has its own settings and signing key.
 
+## Stage 18 · Where did my test address appear?
+
+**0.18.0 unsigned desktop test builds** · [Firefox](output/transparency-engine-0.18.0-firefox.zip) · [Chrome](output/transparency-engine-0.18.0-chrome.zip) · [Edge](output/transparency-engine-0.18.0-edge.zip)
+
+Start a five-minute **Trace** and choose **Review destinations** to see every retained request grouped by hostname, even when the timeline is filtered. Select a destination to open its original rows and follow redirects.
+
+On a test page you control, turn on **Follow a generated test address** and **Also check its SHA-256 hash** before starting. In this fictional example, one request contained the address and the next contained its hash. Only the separate local receiver can confirm what arrived in the exercise.
+
+[Try the local example](docs/stage-18.md) · [Test results and checksums](docs/stage-18-validation.md) · [Pilot guide](docs/stage-18-pilot.md) · [Privacy](docs/privacy.md)
+
+![Fictional Trace watch with an address match at media.test and a SHA-256 match at cdn.test](docs/screenshots/stage-18-destinations.png)
+
 ## Stage 17 · What happened around this read?
 
 **0.17.0 unsigned desktop test builds** · [Firefox](output/transparency-engine-0.17.0-firefox.zip) · [Chrome](output/transparency-engine-0.17.0-chrome.zip) · [Edge](output/transparency-engine-0.17.0-edge.zip)

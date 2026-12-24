@@ -36,9 +36,10 @@ ARCHIVES = {
         "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/9f23c1fb-a743-4cb6-b882-100a949c53ab/MicrosoftEdgeEnterpriseX64.msi",
         "9c8bfc0a2b32eb8843732d334fae4de72fb6801b5e0f8d45461d4a6244a2ab9c")
 }
-CANDIDATE = "0.17.0"
+CANDIDATE = "0.18.0"
 MINIMUM = {"firefox": 140, "chrome": 145, "edge": 145}
 TRACE_REVIEW = {browser: f"Verified Stage 17 {browser} live trace review" for browser in MINIMUM}
+WATCH_DESTINATIONS = {browser: f"Verified Stage 18 {browser} watch destinations" for browser in MINIMUM}
 
 
 def fetch(url, dest, digest):
@@ -116,6 +117,7 @@ MILESTONES = {
     "Verified real timing gap was inconclusive.", "Verified digest timing gap and five fresh SHA-256 passes.",
     *EDGE_TIMING,
     *TRACE_REVIEW.values(),
+    *WATCH_DESTINATIONS.values(),
     "Repeat a test passed 24 live observations, 21 receiver checks, signed evidence separation and erasure.",
     "Baseline passed 25 live passes, 24 receiver checks, signed evidence separation and erasure.",
     "Strict persisted after a browser restart.",
@@ -131,6 +133,8 @@ def report(line):
             re.fullmatch(r"Verified Stage 15 (?:chrome|edge|firefox) destination evidence", line) or
             re.fullmatch(r"Verified Stage 14 (?:chrome|edge|firefox) destination investigation and guided undo", line) or
             re.fullmatch(r"History save (?:stored|busy|empty|error|ready|unknown)", line) or
+            re.fullmatch(r"History comparison (?:open|focus|options|selectA|selectB|row|back) failed", line) or
+            re.fullmatch(r"Repeat gap (?:ABA [123]|AABBA [1-5]) (?:invalid|future|boundary|late|clock)", line) or
             re.fullmatch(r"Observer failure (?:launch|worker|ready|page|report|process) (?:timeout|driver|parse|exit)", line) or
             re.fullmatch(r"Observer fixture (?:(?:inline|incomplete|report|invalid) pass 0 setup|"
                          r"(?:fetch|status|operation) pass [123] (?:readOnly|unrelated|query|digest|post|noRead|independent|otherEncoding))", line) or
@@ -197,6 +201,20 @@ def verify_candidate(browser, track, log):
         extensions = extensions[1:]
     if extensions != [CANDIDATE]:
         raise ValueError("Expected one installed candidate extension banner")
+
+
+def verify_live(browser, track, search, live):
+    verify_stage16(browser, track, search, live)
+    verify_stage18(browser, track, live)
+
+
+def verify_stage18(browser, track, live):
+    verify_stage17(browser, track, live)
+    milestones = [line for line in live.splitlines() if any(
+        f"Verified Stage {stage}" in line for stage in (16, 17, 18))]
+    if milestones != [f"Verified Stage 16 {browser} tab protections",
+                      TRACE_REVIEW[browser], WATCH_DESTINATIONS[browser]]:
+        raise ValueError("Expected one complete Stage 16, 17 and 18 live run in order")
 
 
 def verify_stage17(browser, track, live):
@@ -279,8 +297,8 @@ def main():
     args = parser.parse_args()
     if not (sys.platform == "win32" and os.getenv("GITHUB_ACTIONS") == "true" and
             os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and
-            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-17"):
-        parser.error("Only run on the disposable GitHub-hosted Stage 17 Windows jobs")
+            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-18"):
+        parser.error("Only run on the disposable GitHub-hosted Stage 18 Windows jobs")
     os.chdir(ROOT)
     print(platform.platform(), platform.version(), args.browser, args.track)
     os.environ["PYTHON"] = sys.executable
@@ -324,8 +342,7 @@ def main():
             raise ValueError("Missing Stage 11 block and undo results")
         print("Verified Stage 11 block and undo. Optional image 1/0/1, stock 1/1/1.")
         log = run(*driver, "--rounds", rounds)
-        verify_stage16(browser, args.track, search, log)
-        verify_stage17(browser, args.track, log)
+        verify_live(browser, args.track, search, log)
         cycles = (f"Checked 0, 1, 0 image requests at the local server over {rounds} round(s)" if browser == "firefox"
                   else f"Verified 0 / 2 / 0 at the server across {rounds} cycle(s).")
         if cycles not in log.splitlines():

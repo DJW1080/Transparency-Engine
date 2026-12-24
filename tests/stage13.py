@@ -53,28 +53,61 @@ def check_evidence_keyboard(ff):
     press("#reviewEvidence")
     wait_for(lambda: ff.js("return document.querySelector('#evidenceReview').hidden"), "close review")
 
-    # The second page has two matching saves. Follow the second image in A
-    # using real keyboard activation, then close the chooser before lifecycle tests.
-    compare = ".destinationGroup:last-of-type .compareSaves"
-    press(compare)
-    wait_for(lambda: ff.js("return !!document.querySelector('#saveB')"), "pair selectors")
-    ff.js("""
-        for (const [id, number] of [["saveA",9],["saveB",12]]) {
-          const input = document.getElementById(id);
-          input.value = number;
-          input.dispatchEvent(new Event("change", {bubbles:true}));
-        }
-    """)
-    press("#compareSelected")
-    press("[data-side='a'] [data-bucket='total']")
-    press(".pairRef:last-child")
-    wait_for(lambda: ff.js("return document.activeElement.matches('#destinationDetail tr[data-row=\"4\"]')"),
-             "original comparison row focus")
-    press("#destinationDetail button")
-    wait_for(lambda: ff.js("return document.activeElement.matches('.pairRef:last-child')"),
-             "return to second comparison link")
-    press(compare)
-    wait_for(lambda: ff.js("return !document.querySelector('#saveA')"), "close comparison")
+    phase = "open"
+    try:
+        size = ff.call("WebDriver:GetWindowRect")
+        width = ff.js("return outerWidth - innerWidth")
+        # Firefox clamps small windows. A 640 px content area at 200% zoom
+        # gives us the same 320 CSS pixels as the Chromium restart check.
+        zoom = ff.js("return browser.tabs.getZoom()")
+        ff.call("WebDriver:SetWindowRect", width=640 + width, height=820)
+        ff.js("return browser.tabs.setZoom(2)")
+        wait_for(lambda: ff.js("return innerWidth === 320"), "narrow comparison viewport")
+        compare = 'button[aria-label="Compare two saves on shop.test"]'
+        assert ff.js("""return document.querySelectorAll(arguments[0]).length === 1 &&
+            document.querySelector(arguments[0]).getAttribute("aria-expanded") === "false" """, compare)
+        press(compare)
+        assert ff.js("""const button = document.querySelector(arguments[0]);
+            return button.getAttribute("aria-expanded") === "true" &&
+              button.getAttribute("aria-controls") === "saveComparison" """, compare)
+        phase = "options"
+        wait_for(lambda: ff.js("return !!document.querySelector('#saveComparison #saveB')"), "pair selectors")
+        assert ff.js("""
+            return ["A","B"].every(side => {
+              const input = document.querySelector("#saveComparison #save" + side);
+              return input?.matches("select:enabled") && input.getClientRects().length &&
+                input.labels.length === 1 && input.labels[0].firstChild.textContent === "Save " + side &&
+                JSON.stringify([...input.options].map(o => o.value)) === '["","13","12","9"]';
+            })
+        """)
+        phase = "focus"
+        wait_for(lambda: ff.js("return document.activeElement.matches('#saveA')"), "first selector focus")
+        for side, value in (("A", "9"), ("B", "12")):
+            phase = "select" + side
+            field = "#save" + side
+            ff.call("WebDriver:ElementClick", id=ff.element(f'{field} option[value="{value}"]'))
+            assert ff.js("return document.querySelector(arguments[0]).value === arguments[1]", field, value)
+        phase = "row"
+        press("#compareSelected:enabled")
+        press("[data-side='a'] [data-bucket='total']")
+        second = "#pairLinks .pairRef:nth-child(2)"
+        wait_for(lambda: ff.js("return document.querySelector(arguments[0])?.textContent === 'Receipt 9 · Row 4'",
+                               second), "second comparison link")
+        assert ff.js("return document.documentElement.scrollWidth <= 320")
+        press(second)
+        wait_for(lambda: ff.js("return document.activeElement.matches('#destinationDetail tr[data-row=\"4\"]')"),
+                 "original comparison row focus")
+        phase = "back"
+        press("#destinationDetail button")
+        wait_for(lambda: ff.js("return document.activeElement === document.querySelector(arguments[0])",
+                               second), "return to second comparison link")
+        press(compare)
+        wait_for(lambda: ff.js("return !document.querySelector('#saveA')"), "close comparison")
+        ff.js("return browser.tabs.setZoom(arguments[0])", zoom)
+        ff.call("WebDriver:SetWindowRect", width=size["width"], height=size["height"])
+    except Exception:
+        print("History comparison", phase, "failed", flush=True)
+        raise
 
 
 def check_history(ff, directory, bundle):

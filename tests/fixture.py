@@ -69,10 +69,16 @@ The second sends it to this local receiver and checks the receiver’s digest.</
 <button id="sendMarker">Send test address locally</button>
 <button id="reviewPair">Run both checks</button>
 <output id="markerResult" aria-live="polite"></output>
-<p>These buttons send the address to localhost. The final image receiver at
-127.0.0.1 checks what arrived after the redirect. Both are on this computer.</p>
+<p>These buttons send the address to localhost. The image receiver at 127.0.0.1
+checks what arrived after the redirect. Both are on this computer.</p>
+<p>The browser can reuse a cached image. Before each test, open the
+<a href="/review-counts" target="_blank" rel="noopener noreferrer">Keep and Remove counters</a>
+or the <a href="/review-hash-counts" target="_blank" rel="noopener noreferrer">Replace counter</a>
+in another tab. Reload it afterwards. Confirm a new arrival only if the relevant
+count rises by one (Keep = marked, Remove = unmarked, Replace = hashed).</p>
 <button id="keepMarker">Keep address on redirect</button>
 <button id="stripMarker">Remove address on redirect</button>
+<button id="hashMarker">Replace address with hash on redirect</button>
 <output id="redirectResult" aria-live="polite"></output>
 </fieldset>
 <script>
@@ -104,7 +110,7 @@ async function checkMarker(send) {
     output.textContent = "Could not check the local receiver.";
   }
 }
-async function redirectMarker(keep) {
+async function redirectMarker(path, choice) {
   const output = document.getElementById("redirectResult");
   const field = document.getElementById("marker");
   const value = field.value;
@@ -114,15 +120,15 @@ async function redirectMarker(keep) {
     return;
   }
   output.textContent = "Checking…";
-  const received = await new Promise(resolve => {
+  const loaded = await new Promise(resolve => {
     const image = new Image();
     image.referrerPolicy = "no-referrer";
     image.onload = () => resolve(true);
     image.onerror = () => resolve(false);
-    image.src = (keep ? "/review-keep" : "/review-strip") + "?probe=" + encodeURIComponent(value);
+    image.src = path + "?probe=" + encodeURIComponent(value);
   });
-  output.textContent = !received ? "Receiver check failed." : keep ?
-    "Receiver confirmed the same test address." : "Receiver confirmed no query.";
+  output.textContent = loaded ? "Image loaded for " + choice + ". Check the counter in another tab." :
+    "Image failed to load.";
 }
 function markerCheck(id, run) {
   const controls = document.getElementById("markerChecks");
@@ -142,8 +148,9 @@ markerCheck("reviewPair", async () => {
   await checkMarker(false);
   await checkMarker(true);
 });
-markerCheck("keepMarker", () => redirectMarker(true));
-markerCheck("stripMarker", () => redirectMarker(false));
+markerCheck("keepMarker", () => redirectMarker("/review-keep", "Keep"));
+markerCheck("stripMarker", () => redirectMarker("/review-strip", "Remove"));
+markerCheck("hashMarker", () => redirectMarker("/review-hash", "Replace"));
 document.getElementById("readAudio").onclick = () => {
   const samples = new AudioBuffer({numberOfChannels:1, length:16, sampleRate:44100}).getChannelData(0);
   document.getElementById("audioResult").textContent = "Read " + samples.length + " silent samples locally.";
@@ -209,26 +216,32 @@ redirect.onclick = () => request(1, 'jump')
 
 
 class FixtureServer(ThreadingHTTPServer):
-    # One exercise at a time. Empty bytes expect no query, None means no pending redirect.
+    # One pending (receiver path, digest) pair. The path distinguishes an
+    # address from its hash. A missing digest requires no query.
     _expected = None
     _deadline = 0
 
     @staticmethod
     def _review_digest(address):
-        return hashlib.sha256(address.encode("ascii")).digest() if address else b""
+        return hashlib.sha256(address.encode("ascii")).hexdigest() if address else None
 
-    def expect_review(self, address):
+    def expect_review(self, receiver, address):
+        digest = self._review_digest(address)
         with self.lock:
-            self._expected = self._review_digest(address)
+            self._expected = (receiver, digest)
             self._deadline = monotonic() + 30
+        return digest
 
-    def receive_review(self, address):
-        actual = self._review_digest(address)
+    def receive_review(self, receiver, probe):
+        hashed = receiver == "/review-hash-end"
+        digest = probe if hashed else self._review_digest(probe)
         with self.lock:
             expected, self._expected = self._expected, None
-            if expected != actual or monotonic() >= self._deadline:
+            if expected != (receiver, digest) or monotonic() >= self._deadline:
                 return False
-            if address:
+            if hashed:
+                self.review_hashed += 1
+            elif probe:
                 self.review_marked += 1
             else:
                 self.review_unmarked += 1
@@ -253,38 +266,45 @@ class Handler(BaseHTTPRequestHandler):
 
     def review(self, path):
         port = self.server.server_port
-        host = "127.0.0.1" if path == "/review-end" else "localhost"
+        final = path in ("/review-end", "/review-hash-end")
+        host = "127.0.0.1" if final else "localhost"
         requested, separator, query = self.path.partition("?")
         if self.headers.get_all("Host") != [f"{host}:{port}"] or requested != path:
             return self.send_error(400)
 
         location = None
-        if path == "/review-counts":
+        if path in ("/review-counts", "/review-hash-counts"):
             if separator:
                 return self.send_error(400)
             with self.server.lock:
-                counts = {"marked": self.server.review_marked, "unmarked": self.server.review_unmarked}
+                if path == "/review-hash-counts":
+                    counts = {"hashed": self.server.review_hashed}
+                else:
+                    counts = {"marked": self.server.review_marked, "unmarked": self.server.review_unmarked}
             mime, data = "application/json", json.dumps(counts).encode()
         else:
-            address = None
+            probe = None
             if self.path != "/review-end":
                 try:
                     fields = parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=1)
                 except ValueError:
                     return self.send_error(400)
-                if "probe" not in fields or not re.fullmatch(GENERATED_ADDRESS, fields["probe"][0]):
+                pattern = r"[0-9a-f]{64}" if path == "/review-hash-end" else GENERATED_ADDRESS
+                if "probe" not in fields or not re.fullmatch(pattern, fields["probe"][0]):
                     return self.send_error(400)
-                address = fields["probe"][0]
-            if path == "/review-end":
-                if not self.server.receive_review(address):
+                probe = fields["probe"][0]
+            if final:
+                if not self.server.receive_review(path, probe):
                     return self.send_error(400)
                 mime, data = "image/png", PIXEL
             else:
-                keep = path == "/review-keep"
-                self.server.expect_review(address if keep else None)
-                location = f"http://127.0.0.1:{port}/review-end"
-                if keep:
-                    location += "?" + urlencode({"probe": address})
+                receiver = "/review-hash-end" if path == "/review-hash" else "/review-end"
+                if path == "/review-strip":
+                    probe = None
+                digest = self.server.expect_review(receiver, probe)
+                location = f"http://127.0.0.1:{port}{receiver}"
+                if probe:
+                    location += "?" + urlencode({"probe": digest if path == "/review-hash" else probe})
                 mime, data = "image/png", b""
 
         self.send_response(307 if location else 200)
@@ -301,7 +321,8 @@ class Handler(BaseHTTPRequestHandler):
         host = self.headers.get("Host", "")
         port = self.server.server_port
         path = urlsplit(self.path).path
-        if path in ("/review-keep", "/review-strip", "/review-end", "/review-counts"):
+        if path in ("/review-keep", "/review-strip", "/review-end", "/review-counts",
+                    "/review-hash", "/review-hash-end", "/review-hash-counts"):
             return self.review(path)
         cache_control = "no-store"
         # The Chrome runner maps only these reserved .test names to loopback.
@@ -403,7 +424,7 @@ def serve(port=0, verbose=False):
     with FixtureServer(("127.0.0.1", port), Handler) as server:
         server.nothing, server.begin, server.finish = Event(), Event(), Event()
         server.hits = server.lost_replies = 0
-        server.review_marked = server.review_unmarked = 0
+        server.review_marked = server.review_unmarked = server.review_hashed = 0
         server.lock = Lock()
         server.verbose = verbose
         server.url = f"http://localhost:{server.server_port}/"

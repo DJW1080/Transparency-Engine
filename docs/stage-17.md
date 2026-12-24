@@ -35,7 +35,7 @@ Stop the first watch and start a new one with the same options. Paste its fresh 
 | Remove address on redirect | HTTP 307, exact match | HTTP 200, no exact match |
 | Keep address on redirect, in a fresh watch | HTTP 307, exact match | HTTP 200, exact match |
 
-The **receiver message on the test page** independently checks what reached the final local endpoint. In another setting a URL match cannot confirm delivery. A cached response may require no new server visit. A failed request could already have sent data. The extension skips request bodies, header values and real field contents.
+Open the [receiver counters](http://localhost:8765/review-counts) in another tab before each redirect and reload afterwards. Confirm a fresh arrival only if `unmarked` for Remove or `marked` for Keep increases by one. The page reports an image load, which can come from cache. A URL match cannot confirm delivery. A failed request could already have sent data. The extension skips request bodies, header values and real field contents.
 
 The illustration uses fictional destinations and controlled arrival times. Only the browser's redirect relationship links the two requests. A match at one step says nothing about the query at the next.
 

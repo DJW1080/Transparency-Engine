@@ -13,6 +13,8 @@ import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { stopWorker, until } from "./chromium-worker.mjs";
+import watchDestinations from "./stage18-review.js";
+import { installRepeatProbe } from "./stage12-probe.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const { values } = parseArgs({ options: {
@@ -72,7 +74,7 @@ async function launch() {
   ctx.setDefaultTimeout(10000);
   ctx.on("weberror", e => {
     const message = e.error().message;
-    failures.push(reviewPrivate.test(message) ? "Private review data in browser error" : message);
+    failures.push(privateDiagnostic(message) ? "Private review data in browser error" : message);
   });
   return ctx;
 }
@@ -400,7 +402,21 @@ async function checkTraceTools(trace) {
 
 const reviewDriver = await readFile(new URL("./stage17-review.js", import.meta.url), "utf8");
 const review = (trace, task) => trace.evaluate("(" + reviewDriver + ")(" + JSON.stringify(task) + ")");
-const reviewPrivate = /te-[0-9a-f]{32}|example[.]invalid|trace-example|fixture-private|testHint|queryHint|reviewOptions|traceReview|Test address matched|No exact query match|Review nearby requests|probe=|\/review-(?:keep|strip|end)/i;
+const reviewPrivate = /te-[0-9a-f]{32}|example[.]invalid|trace-example|fixture-private|testHint|queryHint|reviewOptions|traceReview|Test address matched|No exact query match|Review nearby requests|hashTest|SHA-256 matched|Destinations in this watch|probe=|\/review-(?:keep|strip|end|hash)/i;
+const reviewSecrets = new Set();
+const hasSecret = text => [...reviewSecrets].some(token => text.includes(token));
+const reviewLeak = text => reviewPrivate.test(text) || hasSecret(text);
+// An exception or console entry can occur before the driver learns the pair.
+// Receipts contain legitimate digests, so this broader rule is for diagnostics only.
+const privateDiagnostic = text => reviewLeak(text) || /[0-9a-f]{64}/i.test(text);
+const destinations = (tab, task) => tab.evaluate(watchDestinations, {task, secrets:[...reviewSecrets]});
+
+function rememberAddress(marker) {
+  assert(/^te-[0-9a-f]{32}@example[.]invalid$/.test(marker) && !reviewSecrets.has(marker), "Expected a fresh generated address");
+  reviewSecrets.add(marker);
+  reviewSecrets.add(createHash("sha256").update(marker).digest("hex"));
+  return marker;
+}
 
 // Do not pass generated addresses to fill(), whose timeout logs quote the input.
 async function setMarker(page, marker) {
@@ -408,12 +424,100 @@ async function setMarker(page, marker) {
   await page.evaluate(value => { document.getElementById("marker").value = value; }, marker);
 }
 
+async function checkReviewExport(popup) {
+  // Test the saved bytes and both renderers with the review still open.
+  await popup.reload();
+  await popup.click("#export");
+  await destinations(popup, "audit");
+  const [download] = await Promise.all([popup.waitForEvent("download"), popup.click("#save")]);
+  const file = await download.path();
+  assert(!reviewLeak(await readFile(file, "utf8")), "Private review data in download");
+  const print = await openTool(popup, "#print", "receipt.html");
+  await print.locator("main:not([hidden])").waitFor();
+  assert(!reviewLeak(await print.innerText("main")), "Private review data in standalone view");
+  await destinations(print, "audit");
+  await print.close();
+  await popup.click("#back");
+  await popup.click("#settings");
+  await popup.setInputFiles("#verify", file);
+  const imported = await openTool(popup, "#inspectSaved", "inspector.html");
+  await imported.locator("#report #groups .card").first().waitFor();
+  assert(!reviewLeak(await imported.textContent("#report")), "Private review data in imported view");
+  await destinations(imported, "audit");
+  await imported.close();
+  await popup.reload();
+}
+
+async function checkDestinations(page, popup, trace, change) {
+  const run = task => destinations(trace, task);
+  const start = async task => rememberAddress(await run(task));
+  const counts = async path => (await fetch(new URL(path, page.url()))).json();
+  const hashCount = async expected => {
+    const data = await counts("/review-hash-counts");
+    assert(data.hashed === expected && Object.keys(data).length === 1, "Unexpected hash receiver count");
+  };
+  await hashCount(0);
+  await setMarker(page, await start("reads"));
+  await page.click("#readMarker");
+  await page.locator("#markerResult").filter({hasText:"Requested the counter without the address."}).waitFor();
+  await trace.bringToFront();
+  await run("counter");
+  await run("stop");
+
+  const cases = [
+    ["keep", "#keepMarker", "Image loaded for Keep. Check the counter in another tab.", 0],
+    ["stale", "#hashMarker", "Image loaded for Replace. Check the counter in another tab.", 1],
+    ["strip", "#stripMarker", "Image loaded for Remove. Check the counter in another tab.", 1],
+    ["off", "#hashMarker", "Image loaded for Replace. Check the counter in another tab.", 2],
+    ["replace", "#hashMarker", "Image loaded for Replace. Check the counter in another tab.", 3]
+  ];
+  let marker;
+  for (const [task, button, confirmation, total] of cases) {
+    // Clear after Keep so the stale address goes through Replace for
+    // the first time. A repeated image URL can reuse a decoded image.
+    if (task === "stale") await start("clear");
+    else marker = await start(task === "off" ? "literal" : "start");
+    await run("audit");
+    await setMarker(page, marker);
+    await page.click(button);
+    await page.locator("#redirectResult").filter({hasText:confirmation}).waitFor();
+    await hashCount(total);
+    const counts17 = await counts("/review-counts");
+    assert(counts17.marked === 2 && counts17.unmarked === (["keep", "stale"].includes(task) ? 1 : 2), "Unexpected address receiver count");
+    await trace.bringToFront();
+    await run(task);
+    if (task !== "replace") {
+      if (task !== "keep") await run("stop");
+      continue;
+    }
+    const size = trace.viewportSize();
+    await trace.setViewportSize({width:320, height:640});
+    await trace.emulateMedia({forcedColors:"active"});
+    await run("narrow");
+    await trace.emulateMedia({media:"print", forcedColors:"none"});
+    assert(await trace.isHidden("#live") && await trace.isHidden("#traceReview") && await trace.isVisible("#tracePrintNotice"));
+    await trace.emulateMedia({media:"screen"});
+    await trace.setViewportSize(size);
+    await run("zoom");
+    await run("restore");
+    await stopWorker(page.context(), popup);
+    assert(!reviewLeak(JSON.stringify(await change("receipt"))), "Private destination data in signed snapshot");
+    await checkReviewExport(popup);
+    await trace.bringToFront();
+    assert(await trace.locator("#traceReview [data-host]").count() === 2, "Review lost after worker restart");
+    await run("audit");
+    await run("stop");
+  }
+  await run("synthetic");
+  await hashCount(3);
+}
+
 async function checkLiveReview(page, popup, trace, change) {
   const ctx = page.context();
   let leaked = false;
-  const inspect = message => { leaked ||= reviewPrivate.test(message.text()); };
+  const inspect = message => { leaked ||= privateDiagnostic(message.text()); };
   ctx.on("console", inspect);
-  await setMarker(page, await review(trace, "start"));
+  await setMarker(page, rememberAddress(await review(trace, "start")));
   await page.click("#reviewPair");
   await page.locator("#markerResult").filter({hasText:"Receiver confirmed this test address."}).waitFor();
   await trace.bringToFront();
@@ -445,35 +549,18 @@ async function checkLiveReview(page, popup, trace, change) {
   const counts = async () => (await fetch(new URL("/review-counts", page.url()))).json();
   assert.deepEqual(await counts(), {marked:0, unmarked:0});
   for (const keep of [true, false]) {
-    await setMarker(page, await review(trace, "start"));
+    await setMarker(page, rememberAddress(await review(trace, "start")));
     await page.click(keep ? "#keepMarker" : "#stripMarker");
     await page.locator("#redirectResult").filter({hasText:keep ?
-      "Receiver confirmed the same test address." : "Receiver confirmed no query."}).waitFor();
+      "Image loaded for Keep. Check the counter in another tab." : "Image loaded for Remove. Check the counter in another tab."}).waitFor();
     assert.deepEqual(await counts(), {marked:1, unmarked:Number(!keep)});
     await review(trace, keep ? "keep" : "strip");
     if (keep) {
       await stopWorker(ctx, popup);
-      assert(!reviewPrivate.test(JSON.stringify(await change("receipt"))), "Private review data in signed snapshot");
+      assert(!reviewLeak(JSON.stringify(await change("receipt"))), "Private review data in signed snapshot");
       assert.equal(await trace.locator("#traceReview [data-row]").count(), 2);
     } else {
-      // Test the saved bytes and both renderers with the review still open.
-      await popup.reload();
-      await popup.click("#export");
-      const [download] = await Promise.all([popup.waitForEvent("download"), popup.click("#save")]);
-      const file = await download.path();
-      assert(!reviewPrivate.test(await readFile(file, "utf8")), "Private review data in download");
-      const print = await openTool(popup, "#print", "receipt.html");
-      await print.locator("main:not([hidden])").waitFor();
-      assert(!reviewPrivate.test(await print.innerText("main")), "Private review data in standalone view");
-      await print.close();
-      await popup.click("#back");
-      await popup.click("#settings");
-      await popup.setInputFiles("#verify", file);
-      const imported = await openTool(popup, "#inspectSaved", "inspector.html");
-      await imported.locator("#report #groups .card").first().waitFor();
-      assert(!reviewPrivate.test(await imported.textContent("#report")), "Private review data in imported view");
-      await imported.close();
-      await popup.reload();
+      await checkReviewExport(popup);
     }
     await trace.click("#stop");
     await review(trace, "erased");
@@ -485,6 +572,7 @@ async function checkLiveReview(page, popup, trace, change) {
   await trace.locator("#start").waitFor();
   const synthetic = await readFile(new URL("./stage17-synthetic.js", import.meta.url), "utf8");
   assert(await trace.evaluate("(" + synthetic + ")(false)"));
+  await checkDestinations(page, popup, trace, change);
   ctx.off("console", inspect);
   assert(!leaked, "Private review data in console");
 }
@@ -789,7 +877,7 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
   function checkClean(value, stored = false) {
     const data = JSON.stringify(value);
     if (stored) assert(!/classification|"pass":|"category":|followed the changes|Same value each time|Baseline varied|"AABBA"/.test(data));
-    assert(!/te-[0-9a-f]{32}|example\.invalid|repeatAddress|testHint|queryHint|trialMatch|passNumber|\/probe\?/.test(data),
+    assert(!/te-[0-9a-f]{32}|example\.invalid|repeatAddress|testHint|queryHint|trialMatch|passNumber|timingReason|\/probe\?/.test(data),
       "Live test data escaped its scope");
     for (const token of secrets) assert(!data.includes(token), "Generated marker or digest leaked");
   }
@@ -798,6 +886,7 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
   await trace.locator("#options").waitFor();
   assert(await trace.isVisible(start), sequence + " test unavailable in Trace");
   if (baseline) await storeShot(trace, "baseline-options");
+  const timing = await trace.evaluateHandle(installRepeatProbe);
   await trace.click(start);
   await address.waitFor();
   await trace.emulateMedia({media:"print"});
@@ -807,6 +896,7 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
   async function clearTrial() {
     await trace.click("#clear");
     await trace.locator("#startPass:enabled").waitFor();
+    assert.equal(await timing.evaluate(p => p.gap()), null);
     assert.equal(await trace.locator("#repeatResults h3,#events .request").count(),0);
   }
   const pending = digestRecovery ? ["digest"] :
@@ -818,6 +908,15 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
     const inject = digestRecovery && !uncertain.has(scenario);
     const expected = scenario === "variable" ? "Baseline varied" : cases[scenario];
     console.log("Testing", sequence, scenario);
+    let reported = false;
+    async function reportGap() {
+      const gap = await timing.evaluate(p => p.gap());
+      if (gap && !reported) {
+        console.log("Repeat gap", sequence, gap.pass, gap.reason);
+        reported = true;
+      }
+      return gap;
+    }
     await page.click("#resetExample");
     await page.selectOption("#example", scenario === "variable" ? "query" : scenario);
     assert.equal(await page.isVisible("#fixed"), scenario === "noRead");
@@ -837,6 +936,7 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
       if (pass === 1 && scenario === "noRead") await page.fill("#fixed",current);
       secrets.add(current);
       secrets.add(sha(current));
+      await timing.evaluate(p => p.begin());
       await trace.press("#startPass","Enter");
       await trace.locator("#passStatus").filter({hasText:"Recording"}).waitFor();
       // Never schedule the synthetic click on the same clock tick as Start.
@@ -847,6 +947,7 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
       // the pattern, even though every other pass matches its address.
       if (scenario === "variable" && pass === 2) {
         await trace.click("#endPass");
+        await reportGap();
         continue;
       }
       actions++;
@@ -858,7 +959,7 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
       // Only the separate regression profile simulates a clock discrepancy.
       // The normal comparison runs and the fresh trial use real timestamps.
       const simulate = inject && pass === 3;
-      if (simulate && await trace.locator("#gaps").textContent() === timingWarning) {
+      if (simulate && (await reportGap() || await trace.locator("#gaps").textContent() === timingWarning)) {
         console.log("Testing real timing warning before digest injection.");
         throw new Error("The first two passes must be clean before injecting a timing gap");
       }
@@ -885,6 +986,7 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
       if (simulate) {
         await restoreClock.evaluate(restore => restore());
         await restoreClock.dispose();
+        assert.deepEqual(await reportGap(), {pass:3, reason:"future"});
         assert.equal(await trace.locator("#gaps").textContent(), timingWarning);
       }
       // End must be on a later clock tick than the recorded response, just
@@ -892,13 +994,16 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
       const observed = await trace.evaluate(() => Date.now());
       await trace.waitForFunction(t => Date.now() > t, observed);
       await trace.click("#endPass");
+      await reportGap();
     }
     const verdicts = trace.locator("#repeatResults h3");
     await verdicts.first().waitFor();
+    const gap = await reportGap();
+    assert.equal(await trace.locator("#gaps").textContent() === timingWarning, Boolean(gap));
     // Exercise the recovery offered to a user when the browser's start
     // timestamp is ambiguous. This observation must not count as any of
     // the clean passes. Never retry a wrong verdict or a missing link.
-    if (await trace.locator("#gaps").textContent() === timingWarning) {
+    if (gap) {
       console.log(inject ? "Testing injected timing warning." : "Testing real timing warning.");
       assert.notEqual(scenario,"readOnly");
       assert.deepEqual(await verdicts.allTextContents(),["Inconclusive"]);
@@ -1018,6 +1123,9 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
     await clearTrial();
   }
   await trace.click("#stop");
+  assert.equal(await timing.evaluate(p => p.gap()), null);
+  await timing.evaluate(p => p.restore());
+  await timing.dispose();
   assert.equal(await address.inputValue(),"");
   await trace.click(start);
   await address.waitFor();
@@ -1778,12 +1886,16 @@ try {
     }
   }
   assert.deepEqual(failures, []);
-  if (!values.review && !values.repeat && !values.baseline && !digestRecovery && !values.restore) {
-    console.log("Verified Stage 17", target, "live trace review");
-  }
+} catch (error) {
+  if (privateDiagnostic(String(error.stack || error))) throw Error("Private watch data in driver diagnostics");
+  throw error;
 } finally {
   console.log("Testing profile cleanup");
   fixture.kill();
   await browser?.close();
   await rm(temporary, { recursive: true, force: true });
+}
+if (!values.review && !values.repeat && !values.baseline && !digestRecovery && !values.restore) {
+  console.log("Verified Stage 17", target, "live trace review");
+  console.log("Verified Stage 18", target, "watch destinations");
 }

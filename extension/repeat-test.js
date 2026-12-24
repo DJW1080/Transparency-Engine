@@ -8,6 +8,17 @@
     return Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
   }
 
+  // An ordinary watch only needs one value, with no passes or route keys.
+  async function prepareMarker() {
+    let address = generate();
+    let digest = await hash(address);
+    return {
+      address: () => address,
+      matchesHash: value => digest !== "" && value === digest,
+      erase() { address = digest = ""; }
+    };
+  }
+
   // Use a fresh, non-extractable key for each experiment. The only purpose
   // of this code is equality inside one trial. Never include query values,
   // other argument names, credentials or fragments in the route comparison.
@@ -105,5 +116,5 @@
     return classify([first, changed, last], false);
   }
 
-  globalThis.RepeatTest = Object.freeze({prepare, classify, classifyBaseline});
+  globalThis.RepeatTest = Object.freeze({prepare, prepareMarker, classify, classifyBaseline});
 })();

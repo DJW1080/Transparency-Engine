@@ -388,8 +388,33 @@ def check_trace_tools(ff, screenshots, check_separation):
 
 
 REVIEW_DRIVER = Path(__file__).with_name("stage17-review.js").read_text("utf8")
+DESTINATIONS_DRIVER = Path(__file__).with_name("stage18-review.js").read_text("utf8")
+REVIEW_SECRETS = set()
 REVIEW_PRIVATE = re.compile(r"te-[0-9a-f]{32}|example[.]invalid|trace-example|fixture-private|testHint|"
-                            r"queryHint|reviewOptions|traceReview|Test address matched|No exact query match|Review nearby requests|probe=|/review-(?:keep|strip|end)", re.I)
+                            r"queryHint|reviewOptions|traceReview|Test address matched|No exact query match|Review nearby requests|"
+                            r"hashTest|SHA-256 matched|Destinations in this watch|probe=|/review-(?:keep|strip|end|hash)", re.I)
+
+
+def remember_address(marker):
+    assert re.fullmatch(r"te-[0-9a-f]{32}@example[.]invalid", marker) and marker not in REVIEW_SECRETS, "Expected a fresh generated address"
+    REVIEW_SECRETS.add(marker)
+    REVIEW_SECRETS.add(hashlib.sha256(marker.encode()).hexdigest())
+    return marker
+
+
+def review_leak(text):
+    return REVIEW_PRIVATE.search(text) or any(token in text for token in REVIEW_SECRETS)
+
+
+def private_diagnostic(text):
+    # A diagnostic may predate registration of a generated or synthetic pair.
+    # Keep the receipt checks specific to avoid matching unrelated signatures.
+    return review_leak(text) or re.search(r"[0-9a-f]{64}", text, re.I)
+
+
+def destinations(ff, task):
+    return ff.js(DESTINATIONS_DRIVER + "\nreturn watchDestinations(arguments[0])",
+                 dict(task=task, secrets=list(REVIEW_SECRETS), legacyFirefox=int(ff.version.split(".")[0]) < 153))
 
 
 def review(ff, task):
@@ -397,9 +422,100 @@ def review(ff, task):
     return ff.js("return (" + REVIEW_DRIVER + ")(arguments[0], arguments[1])", task, legacy)
 
 
-def check_live_review(ff, page, popup, trace, server, directory):
+def check_review_export(ff, popup, directory):
+    # Export while both steps are visible. Verify the actual file and both
+    # renderers. Fail without including the reviewed text or test addresses.
+    ff.switch(popup)
+    ff.navigate(ff.js("return location.href"))
+    previous = set(directory.glob("*.json"))
+    ff.click("#export")
+    destinations(ff, "audit")
+    ff.click("#save")
+    saved = wait_for(lambda: next((f for f in set(directory.glob("*.json")) - previous
+                                   if f.stat().st_size), None), "review-time receipt")
+    assert not review_leak(saved.read_text("utf8"))
+    open_panel(ff, "#print", "receipt.html", "main:not([hidden])")
+    assert not review_leak(ff.js("return document.querySelector('main').innerText"))
+    destinations(ff, "audit")
+    ff.call("WebDriver:CloseWindow")
+    ff.switch(popup)
+    ff.click("#back")
+    ff.click("#settings")
+    ff.call("WebDriver:ElementSendKeys", id=ff.element("#verify"), text=str(saved))
+    open_panel(ff, "#inspectSaved", "inspector.html", "#report #groups .card")
+    assert not review_leak(ff.js("return document.querySelector('#report').textContent"))
+    destinations(ff, "audit")
+    ff.call("WebDriver:CloseWindow")
+    ff.switch(popup)
+    ff.navigate(ff.js("return location.href"))
+
+
+def check_destinations(ff, page, popup, trace, server, directory, command):
+    def fixture(marker, button, expected, output="#redirectResult"):
+        ff.switch(page)
+        ff.js("document.querySelector('#marker').value = arguments[0]", marker)
+        ff.click(button)
+        wait_for(lambda: ff.js("return document.querySelector(arguments[0]).textContent === arguments[1]",
+                               output, expected), "destination receiver")
+        ff.switch(trace)
+
+    assert server.review_hashed == 0
+    fixture(remember_address(destinations(ff, "reads")), "#readMarker",
+            "Requested the counter without the address.", "#markerResult")
+    destinations(ff, "counter")
+    destinations(ff, "stop")
+
+    cases = [
+        ("keep", "#keepMarker", "Image loaded for Keep. Check the counter in another tab.", 0),
+        ("stale", "#hashMarker", "Image loaded for Replace. Check the counter in another tab.", 1),
+        ("strip", "#stripMarker", "Image loaded for Remove. Check the counter in another tab.", 1),
+        ("off", "#hashMarker", "Image loaded for Replace. Check the counter in another tab.", 2),
+        ("replace", "#hashMarker", "Image loaded for Replace. Check the counter in another tab.", 3),
+    ]
+    for task, button, confirmation, total in cases:
+        # Clear after Keep so the stale address goes through Replace for
+        # the first time. A repeated image URL can reuse a decoded image.
+        if task == "stale":
+            remember_address(destinations(ff, "clear"))
+        else:
+            marker = remember_address(destinations(ff, "literal" if task == "off" else "start"))
+        destinations(ff, "audit")
+        fixture(marker, button, confirmation)
+        assert server.review_hashed == total, "Unexpected hash receiver count"
+        assert (server.review_marked, server.review_unmarked) == (2, 1 if task in ("keep", "stale") else 2)
+        destinations(ff, task)
+        if task != "replace":
+            if task != "keep":
+                destinations(ff, "stop")
+            continue
+        size = ff.call("WebDriver:GetWindowRect")
+        border = ff.js("return outerWidth - innerWidth")
+        # Firefox clamps narrow desktop windows. At 200% zoom, a 640 px
+        # content area gives the same 320 CSS pixel viewport as Chromium.
+        ff.call("WebDriver:SetWindowRect", width=640+border, height=820)
+        destinations(ff, "zoom")
+        destinations(ff, "narrow")
+        destinations(ff, "restore")
+        ff.call("WebDriver:SetWindowRect", width=size["width"], height=size["height"])
+        assert ff.js("""
+            const root = document.querySelector('#traceReview')
+            return [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]).some(rule =>
+              rule.conditionText === 'print' && [...rule.cssRules].some(r =>
+                root.closest(r.selectorText) && r.style.display === 'none' && r.style.getPropertyPriority('display') === 'important'))
+        """), "Review visible in print"
+        ff.switch(popup)
+        assert not review_leak(json.dumps(command("receipt"))), "Private destination data in signed snapshot"
+        check_review_export(ff, popup, directory)
+        ff.switch(trace)
+        destinations(ff, "audit")
+        destinations(ff, "stop")
+    destinations(ff, "synthetic")
+    assert server.review_hashed == 3
+
+
+def check_live_review(ff, page, popup, trace, server, directory, command):
     def fixture(button, output, expected):
-        marker = review(ff, "start")
+        marker = remember_address(review(ff, "start"))
         ff.switch(page)
         ff.js("document.querySelector('#marker').value = arguments[0]", marker)
         ff.click(button)
@@ -441,37 +557,16 @@ def check_live_review(ff, page, popup, trace, server, directory):
     review(ff, "erased")
 
     assert (server.review_marked, server.review_unmarked) == (0, 0)
-    fixture("#keepMarker", "#redirectResult", "Receiver confirmed the same test address.")
+    fixture("#keepMarker", "#redirectResult", "Image loaded for Keep. Check the counter in another tab.")
     assert (server.review_marked, server.review_unmarked) == (1, 0)
     review(ff, "keep")
     ff.click("#stop")
     review(ff, "erased")
-    fixture("#stripMarker", "#redirectResult", "Receiver confirmed no query.")
+    fixture("#stripMarker", "#redirectResult", "Image loaded for Remove. Check the counter in another tab.")
     assert (server.review_marked, server.review_unmarked) == (1, 1)
     review(ff, "strip")
 
-    # Export while both steps are visible. Verify the actual file and both
-    # renderers. Fail without including the reviewed text or test addresses.
-    ff.switch(popup)
-    ff.navigate(ff.js("return location.href"))
-    previous = set(directory.glob("*.json"))
-    ff.click("#export")
-    ff.click("#save")
-    saved = wait_for(lambda: next((f for f in set(directory.glob("*.json")) - previous
-                                   if f.stat().st_size), None), "review-time receipt")
-    assert not REVIEW_PRIVATE.search(saved.read_text("utf8"))
-    open_panel(ff, "#print", "receipt.html", "main:not([hidden])")
-    assert not REVIEW_PRIVATE.search(ff.js("return document.querySelector('main').innerText"))
-    ff.call("WebDriver:CloseWindow")
-    ff.switch(popup)
-    ff.click("#back")
-    ff.click("#settings")
-    ff.call("WebDriver:ElementSendKeys", id=ff.element("#verify"), text=str(saved))
-    open_panel(ff, "#inspectSaved", "inspector.html", "#report #groups .card")
-    assert not REVIEW_PRIVATE.search(ff.js("return document.querySelector('#report').textContent"))
-    ff.call("WebDriver:CloseWindow")
-    ff.switch(popup)
-    ff.navigate(ff.js("return location.href"))
+    check_review_export(ff, popup, directory)
     ff.click("#trace.watching")
     ff.switch(trace)
     review(ff, "erased")
@@ -493,6 +588,7 @@ def check_live_review(ff, page, popup, trace, server, directory):
     assert "elapsed" in ff.js("return document.querySelector('#message').textContent")
     synthetic = Path(__file__).with_name("stage17-synthetic.js").read_text("utf8")
     assert ff.js("return (" + synthetic + ")(false)")
+    check_destinations(ff, page, popup, trace, server, directory, command)
 
 
 def check_trace(ff, page, tab_id, command, screenshots, server, directory):
@@ -632,7 +728,7 @@ def check_trace(ff, page, tab_id, command, screenshots, server, directory):
     ff.click("#stop")
     assert ff.js("return !document.querySelector('#testAddress').value")
     print("Verified signed browser stages, inspector filters and isolated test-address tracing.")
-    check_live_review(ff, page, popup, trace, server, directory)
+    check_live_review(ff, page, popup, trace, server, directory, command)
     ff.call("WebDriver:CloseWindow")
     ff.switch(popup)
 
@@ -1311,7 +1407,7 @@ def exercise(ff, server, directory, rounds, screenshots, repeat=False, baseline=
     if review_only:
         open_panel(ff, "#trace", "trace.html", "#start")
         trace = ff.call("WebDriver:GetWindowHandle")["value"]
-        check_live_review(ff, page, popup, trace, server, directory)
+        check_live_review(ff, page, popup, trace, server, directory, command)
         return
     if repeat or baseline:
         if repeat:
@@ -1518,7 +1614,7 @@ def exercise(ff, server, directory, rounds, screenshots, repeat=False, baseline=
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--addon", type=Path, default=EXTENSION, help="Unpacked extension directory or ZIP")
-    parser.add_argument("--review", action="store_true", help="Only the Stage 17 live review")
+    parser.add_argument("--review", action="store_true", help="Only the Stage 17 and 18 live reviews")
     parser.add_argument("--repeat", action="store_true", help="Only the three-pass test cases")
     parser.add_argument("--baseline", action="store_true", help="Only the five-pass baseline cases")
     parser.add_argument("--rounds", type=int, default=1)
@@ -1533,14 +1629,16 @@ def main():
         with browser(directory, args.addon) as driver:
             try:
                 exercise(driver, server, directory, args.rounds, args.screenshots, args.repeat, args.baseline, args.review)
-            except Exception:
+            except Exception as error:
+                if private_diagnostic(str(error)):
+                    raise AssertionError("Private watch data in driver diagnostics") from None
                 if not os.environ.get("CI"):
                     body = driver.js("return document.querySelector('#live') ? '' : document.body?.innerText")
-                    if body and not REVIEW_PRIVATE.search(body):
+                    if body and not private_diagnostic(body):
                         print(body)
                 raise
         log = (directory / "firefox.log").read_text(errors="replace")
-        assert not REVIEW_PRIVATE.search(log), "Private review data in Firefox log"
+        assert not private_diagnostic(log), "Private review data in Firefox log"
         errors = [line for line in log.splitlines()
                   if "JavaScript error:" in line and "moz-extension:" in line]
         assert not errors, errors
@@ -1548,6 +1646,7 @@ def main():
             print("Focused live review passed.", flush=True)
         elif not args.repeat and not args.baseline:
             print("Verified Stage 17 firefox live trace review", flush=True)
+            print("Verified Stage 18 firefox watch destinations", flush=True)
 
 
 if __name__ == "__main__":

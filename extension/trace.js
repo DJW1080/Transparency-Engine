@@ -662,7 +662,7 @@
   // Keep counts and redirect text within the review’s opening range.
   function evidence(panel, event, log) {
     const request = event.kind === "request";
-    const info = TraceLog.explain(event, log.events, Boolean(watch.action));
+    const info = TraceLog.explain(event, log.events, Boolean(watch.action), watch.reviewOptions?.hashTest);
     const label = make("div",(request ? "Browser observation" : "Page report") + " · " + receiptTime(event.time));
     label.textContent += " · Row " + event.id;
     if (watch.action) label.textContent += " · " + (periods[watch.action.periodOf(event.id)] || "No period assigned");
@@ -684,10 +684,11 @@
         const path = RequestInspector.chain(event, log.events);
         if (path) panel.append(make("p","Redirect chain · " + path));
       } else panel.append(make("p","Redirect details unavailable."));
-      const exact = event.testHint === "exact";
+      const matched = TraceReview.isMatch(event.testHint);
       const flagged = event.queryHint === "possibleEmail";
-      const heading = make("h4", exact ? "Test address matched" : flagged ? "Possible email in URL" : "Request contents unknown");
-      if (flagged || exact) heading.className = "attention";
+      const heading = make("h4", matched || flagged || event.testHint === "unchecked" || event.testHint === "skipped" ?
+        TraceReviewView.checkLabels(event.testHint, event.queryHint, watch.reviewOptions) : "Request contents unknown");
+      if (flagged || matched) heading.className = "attention";
       const observation = watch.repeat && log.observation(event.id);
       if (watch.repeat) heading.textContent = observation ?
         "Pass " + observation.pass + " · " + matches[observation.category] : "No pass assigned";
@@ -732,11 +733,41 @@
     },
     restore(id, mode) {
       if (selected !== id) return;
+      updateDestinations();
       showDetails(watch.log);
       const panel = $("details");
       (panel.querySelector('[data-review="' + mode + '"]') ?? panel).focus();
+    },
+    restoreDestinations() {
+      updateDestinations();
+      showDetails(watch.log);
+      $("reviewDestinations").focus();
     }
   });
+
+  function updateDestinations() {
+    const session = watch;
+    const log = session?.log;
+    const ordinary = Boolean(session?.reviewOptions && log);
+    const open = $("reviewDestinations");
+    const hint = $("destinationsHint");
+    $("destinationBar").hidden = !ordinary;
+    const available = ordinary && log.events.some(e => e.kind === "request");
+    hint.textContent = !ordinary ? "" : available ? "See all retained requests, including those hidden by the filter." :
+      "No requests observed yet. Coverage can be incomplete.";
+    open.disabled = !available || !$("traceReview").hidden;
+    if (!ordinary) {
+      open.onclick = null;
+      return;
+    }
+    const dropped = log.dropped, generation = log.markerReady;
+    open.onclick = () => {
+      if (open.disabled || watch !== session || log.markerReady !== generation || dropped !== log.dropped) return;
+      review.openDestinations();
+      updateDestinations();
+      showDetails(log);
+    };
+  }
 
   function showDetails(log) {
     const panel = $("details");
@@ -790,6 +821,7 @@
         if (button.disabled || !panel.contains(button) || selected !== id ||
             log !== watch?.log || log.dropped !== dropped) return;
         review.open(id, mode);
+        updateDestinations();
         showDetails(log);
       };
       panel.append(button);
@@ -809,18 +841,32 @@
   }
   function showTest(log) {
     const address = log?.testAddress || "";
-    $("experiment").hidden = $("exactOption").hidden = !address;
+    const hash = watch?.reviewOptions?.hashTest;
+    $("experiment").hidden = !watch?.reviewOptions?.test;
+    $("exactOption").hidden = !address || hash;
+    $("matchedOption").hidden = !address || !hash;
+    $("selectAddress").disabled = !address;
     if ($("testAddress").value !== address) $("testAddress").value = address;
-    const matches = log?.events.filter(e => e.testHint === "exact") || [];
+    const matches = log?.events.filter(e => TraceReview.isMatch(e.testHint)) || [];
     $("showExact").disabled = !matches.length;
     const skipped = log?.events.filter(e => e.testHint === "skipped").length;
-    const count = address ? matches.length + (matches.length === 1 ? " matching request" : " matching requests") +
-      " in this view. " + (skipped ? skipped + " long URLs skipped. " : "") +
+    const unchecked = log?.events.filter(e => e.testHint === "unchecked").length;
+    const count = log?.markerState === "preparing" ? "Preparing the test address and its hash…" :
+      log?.markerState === "failed" ? "Hash check unavailable. Clear rows to try again." :
+      address ? matches.length + (matches.length === 1 ? " matching request" : " matching requests") +
+      " in this view. " + (hash ? "Checking the address and its SHA-256 hash. " : "") +
+      (skipped ? skipped + " long URLs skipped. " : "") + (unchecked ? unchecked + " unchecked. " : "") +
       "Only complete query values are checked. Delivery needs separate evidence." : "";
     if ($("testCount").textContent !== count) $("testCount").textContent = count;
+    if (log?.markerState === "preparing" && watch.preparing !== log.markerReady) {
+      const session = watch, {generation} = session, ready = session.preparing = log.markerReady;
+      ready.then(() => {
+        if (ready === log.markerReady && current(session, generation)) showTest(log);
+      });
+    }
   }
   function render() {
-    if (!watch) return;
+    if (!watch || !current(watch, watch.generation)) return;
     const { log, partial, limited, repeat, action } = watch;
     if (watch.step === "results") showActionResults(watch);
     showTest(log);
@@ -843,7 +889,7 @@
     }).join(" · ");
     const filter = $("filter").value;
     const visible = log.events.filter(e => filter === "all" || e.kind === filter ||
-      e.queryHint === filter || e.testHint === filter);
+      e.queryHint === filter || e.testHint === filter || (filter === "matched" && TraceReview.isMatch(e.testHint)));
     $("none").hidden = visible.length > 0;
     $("none").textContent = log.events.length ? "No matching events yet." :
       action ? "No requests observed yet." : "No events yet. Return to the watched page and interact with it.";
@@ -857,8 +903,9 @@
         row.className = e.kind;
         row.dataset.id = e.id;
         row.append(make("time",receiptTime(e.time)),make("span","Row " + e.id + " · " + name(e)),make("small",""));
-        if (e.testHint === "exact" || e.queryHint === "possibleEmail") {
-          const flag = make("strong", e.testHint === "exact" ? "Test address matched" : "Possible email in URL");
+        if (TraceReview.isMatch(e.testHint) || e.queryHint === "possibleEmail" ||
+            e.testHint === "skipped" || e.testHint === "unchecked") {
+          const flag = make("strong", TraceReviewView.checkLabels(e.testHint, e.queryHint, watch.reviewOptions));
           flag.className = "attention";
           row.children[1].append(flag);
         }
@@ -876,6 +923,7 @@
     }
     while (list.children.length > visible.length) list.lastElementChild.remove();
     review.update();
+    updateDestinations();
     showDetails(log);
   }
   function schedule() {
@@ -889,6 +937,7 @@
     for (const off of prior.cleanup) off();
     prior.port?.disconnect();
     prior.log?.erase();
+    updateDestinations();
     showTest(null);
     showPass(null);
     if (prior.log) showComparison(prior.log);
@@ -898,7 +947,7 @@
     $("events").replaceChildren();
     $("details").replaceChildren();
     $("filter").value = "all";
-    $("email").checked = $("audio").checked = $("query").checked = $("test").checked = false;
+    $("email").checked = $("audio").checked = $("query").checked = $("test").checked = $("hashTest").checked = false;
     $("canvas").checked = true;
     $("counts").textContent = $("gaps").textContent = "";
     $("clock").textContent = "";
@@ -914,6 +963,8 @@
   const ended = () => stop("The page disconnected or changed. This trace was erased.");
   const options = ["canvas","audio","email","query","test"];
   function update() {
+    if (!$("test").checked) $("hashTest").checked = false;
+    $("hashTest").disabled = Boolean(watch) || !$("test").checked;
     $("start").disabled = Boolean(watch) || !options.some(id => $(id).checked);
     $("actionCheck").disabled = $("actionDuration").disabled = Boolean(watch);
     $("baseline").disabled = $("repeat").disabled = Boolean(watch);
@@ -942,10 +993,11 @@
     if (watch || (!durationMs && !repeat && $("start").disabled)) return;
     const action = durationMs ? ActionCheck.create(durationMs) : null;
     const [canvas, audio, email, query, test] = options.map(id => !action && !repeat && $(id).checked);
+    const hashTest = test && $("hashTest").checked;
     const reads = canvas && email ? "both" : canvas ? "canvas" : email ? "email" : "";
     const mode = [reads, audio && "audio"].filter(Boolean).join("+") || "network";
     const session = watch = {cleanup: [], until:Date.now()+300000, repeat, baseline, action, durationMs, generation:0};
-    if (!action && !repeat) session.reviewOptions = {email, canvas, audio, query, test};
+    if (!action && !repeat) session.reviewOptions = {email, canvas, audio, query, test, hashTest};
     update();
     const listen = (event, fn, ...args) => {
       event.addListener(fn, ...args);
@@ -973,7 +1025,7 @@
           from.frameId !== 0 || !Policy.host(from.url)) return;
       session.port = port;
       const { documentId } = from;
-      const log = session.log = TraceLog.create({tabId, documentId, email, canvas, audio, query, test, repeat, action, browser:browserName});
+      const log = session.log = TraceLog.create({tabId, documentId, email, canvas, audio, query, test, hashTest, repeat, action, browser:browserName});
       listen(port.onDisconnect, ended);
       listen(port.onMessage, msg => {
         if (watch !== session) return;
@@ -985,7 +1037,7 @@
           $("label").textContent = action ? "Watching · One action · Requests only" :
             baseline ? "Watching · Controlled test · Requests only" :
             repeat ? "Watching · Repeat a test · Requests only" : "Watching · " + [canvas && "Canvas", audio && "Audio",
-            email && "Email fields", query && "URL check", test && "Test address"].filter(Boolean).join(" + ");
+            email && "Email fields", query && "URL check", test && "Test address", hashTest && "SHA-256"].filter(Boolean).join(" + ");
           $("options").hidden = $("more").hidden = true;
           $("live").hidden = $("running").hidden = false;
           $("message").hidden = true;
@@ -1053,17 +1105,18 @@
     } catch { if (watch === session) fail(); }
   }
 
-  for (const id of options) $(id).onchange = update;
+  for (const id of [...options, "hashTest"]) $(id).onchange = update;
   $("selectAddress").onclick = () => {
+    if (!watch || !current(watch, watch.generation)) return;
     $("testAddress").focus();
     $("testAddress").select();
   };
   $("showExact").onclick = () => {
-    const latest = watch?.log?.events.findLast(e => e.testHint === "exact");
+    const latest = watch?.log?.events.findLast(e => TraceReview.isMatch(e.testHint));
     if (!latest) return;
     review.close();
     selected = latest.id;
-    $("filter").value = "exact";
+    $("filter").value = watch.reviewOptions.hashTest ? "matched" : "exact";
     render();
     $("details").focus();
   };

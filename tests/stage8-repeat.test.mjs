@@ -126,6 +126,86 @@ test("only scoped starts in open passes count, even when responses cross a pass 
   assert.doesNotMatch(JSON.stringify([log,group]), /@example|%40|te-[a-f0-9]{32}|[a-f0-9]{64}|key=|queryHint|testHint/);
 });
 
+test("repeat accepts a fractional start in the receipt tick and keeps the first gap until reset", async () => {
+  let now = 1000;
+  Date.now.mock.mockImplementation(() => now);
+  const {log, trial} = await experiment();
+  log.beginPass();
+  now = 1500;
+  log.network(hit(1, trial.address(1), {timeStamp:1500.999}), "start");
+  assert.equal(log.observation(1).pass, 1);
+  assert.equal(log.timingGap, false);
+  log.network(hit(2, trial.address(1), {timeStamp:1501.000}), "start");
+  assert.equal(log.timingReason, "future");
+  assert.equal(log.timingGap, true);
+  assert.equal(log.observation(2), undefined);
+  assert.throws(() => { log.timingReason = null; }, TypeError);
+  log.network(hit(3, "", {timeStamp:NaN}), "start");
+  assert.equal(log.timingReason, "future");
+  now = 2000;
+  log.endPass();
+  for (const n of [2,3]) {
+    now += 100;
+    log.beginPass();
+    now += 100;
+    log.network(hit(n+2, trial.address(n)), "start");
+    now += 100;
+    log.endPass();
+  }
+  await log.routesReady;
+  const [group] = log.results(false);
+  assert.deepEqual(group.ids, [[1],[4],[5]]);
+  assert.equal(group.classification, "inconclusive");
+  assert.doesNotMatch(JSON.stringify([log.events,group]), /timingReason|future/);
+  log.clear();
+  assert.equal(log.timingReason, null);
+  assert.equal(log.timingGap, false);
+});
+
+test("repeat rejects invalid and boundary starts without assigning them to either pass", async () => {
+  let now;
+  Date.now.mock.mockImplementation(() => now);
+  for (const [timeStamp, reason] of [[undefined,"invalid"], [NaN,"invalid"], [Infinity,"invalid"],
+    [1000.999,"boundary"], [2000.999,"boundary"], [2050,"late"]]) {
+    const {log} = await experiment();
+    now = 1000;
+    log.beginPass();
+    now = 2000;
+    log.endPass();
+    now = 2100;
+    log.beginPass();
+    now = 2200;
+    log.network(hit(1, "", {timeStamp}), "start");
+    assert.equal(log.timingReason, reason);
+    assert.equal(log.timingGap, true);
+    assert.equal(log.observation(1), undefined);
+    log.erase();
+    assert.equal(log.timingReason, null);
+    assert.equal(log.timingGap, false);
+  }
+});
+
+test("repeat reports a clock gap at a reversed start or a close no later than the latest request", async () => {
+  let now;
+  Date.now.mock.mockImplementation(() => now);
+  for (const reversed of [true, false]) {
+    const {log} = await experiment();
+    now = 1000;
+    log.beginPass();
+    now = 1500;
+    log.network(hit(1, ""), "start");
+    if (reversed) now = 2000;
+    log.endPass();
+    if (reversed) {
+      assert.equal(log.timingGap, false);
+      now = 1999;
+      log.beginPass();
+    }
+    assert.equal(log.timingReason, "clock");
+    assert.equal(log.timingGap, true);
+  }
+});
+
 test("pre-pass starts cannot earn an A/B/A result by arriving while a pass is open", async () => {
   const {trial,log} = await experiment();
   threePasses(log, trial, (n, address) => {
@@ -408,6 +488,31 @@ test("a duplicate start from pass 3 arriving after the verdict withdraws it and 
   assert.doesNotMatch(text(ui.repeatResults), /Address followed the changes/);
   assert.match(text(ui.repeatResults), /Inconclusive/);
   assert.match(text(ui.repeatResults), /View row 4/);
+  ui.stop.onclick();
+});
+
+test("a one-tick future start withdraws a displayed result without adding a link", async () => {
+  let now = 1000;
+  Date.now.mock.mockImplementation(() => now);
+  const trial = await RepeatTest.prepare();
+  const {ui, webRequest} = await view({prepare:async () => trial});
+  const text = node => [node.textContent, ...node.children.map(text)].join(" ");
+  await ui.repeat.onclick();
+  await flush();
+  for (const pass of [1,2,3]) {
+    ui.startPass.onclick();
+    now += 50;
+    webRequest.onBeforeRequest.fire(hit(pass, trial.address(pass), {timeStamp:now + .999}));
+    now += 50;
+    ui.endPass.onclick();
+  }
+  await trial.finishRoutes();
+  await flush();
+  assert.match(text(ui.repeatResults), /Address followed the changes/);
+  now = 1500;
+  webRequest.onBeforeRequest.fire(hit(4, trial.address(3), {timeStamp:1501.000}));
+  assert.match(text(ui.repeatResults), /Inconclusive/);
+  assert.doesNotMatch(text(ui.repeatResults), /Address followed the changes|View row 4/);
   ui.stop.onclick();
 });
 

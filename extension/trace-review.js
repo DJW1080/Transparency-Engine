@@ -2,6 +2,11 @@
 // only. Page reports never contribute to a browser request's query evidence.
 (() => {
   "use strict";
+  const matchHints = ["exact", "sha256", "both"];
+
+  function isMatch(testHint) {
+    return matchHints.includes(testHint);
+  }
 
   function validId(id) {
     return Number.isSafeInteger(id) && id > 0;
@@ -14,22 +19,19 @@
     const rows = [];
     let anchor, last = 0;
     for (const row of events) {
-      if (!validId(row?.id)) return null;
-      if (row.id > throughId) continue;
-      if (row.id <= last) return null;
+      if (!validId(row?.id) || row.id <= last) return null;
       last = row.id;
+      if (row.id > throughId) continue;
       if (row.id === anchorId) anchor = row;
       rows.push(row);
     }
     return anchor ? {anchor, rows} : null;
   }
 
-  function hint(value, match) {
-    return value === match || value === "none" || value === "skipped" ? value : "off";
-  }
-
-  function hints(row) {
-    return {test:hint(row.testHint, "exact"), query:hint(row.queryHint, "possibleEmail")};
+  function hints({testHint, queryHint}) {
+    const test = isMatch(testHint) || ["none", "skipped", "unchecked"].includes(testHint) ? testHint : "off";
+    const query = ["possibleEmail", "none", "skipped"].includes(queryHint) ? queryHint : "off";
+    return {test, query};
   }
 
   function addRequest(destinations, row, ref) {
@@ -38,13 +40,36 @@
     // from every string key, including a hostname made entirely of digits.
     const key = host ?? row.id;
     if (!destinations.has(key)) {
-      destinations.set(key, {host, refs:[], checks:{exact:0, none:0, skipped:0, off:0, possibleEmail:0}});
+      destinations.set(key, {host, refs:[], checks:{
+        exact:0, sha256:0, both:0, none:0, skipped:0, unchecked:0, off:0, possibleEmail:0
+      }});
     }
     const {refs, checks} = destinations.get(key);
     const {test, query} = hints(row);
     refs.push(ref);
     checks[test]++;
     if (query === "possibleEmail") checks.possibleEmail++;
+  }
+
+  function byFrequency(a, b) {
+    return b.refs.length - a.refs.length || a.refs[0].id - b.refs[0].id;
+  }
+
+  function destinations(events, throughId) {
+    // The cutoff itself must still be present. It can be a page report.
+    const range = retained(events, throughId, throughId);
+    if (!range) return {state:"missing"};
+    const hosts = new Map();
+    let total = 0, matched = 0;
+    for (const row of range.rows) {
+      if (row.kind !== "request") continue;
+      addRequest(hosts, row, {id:row.id});
+      total++;
+      if (isMatch(row.testHint)) matched++;
+    }
+    const hasMatch = group => matchHints.some(hint => group.checks[hint]);
+    const groups = [...hosts.values()].sort((a, b) => hasMatch(b) - hasMatch(a) || byFrequency(a, b));
+    return {state:"ok", groups, total, matched};
   }
 
   function nearby(events, anchorId, throughId) {
@@ -73,8 +98,7 @@
       }
       total++;
     }
-    const groups = [...destinations.values()].sort((a, b) =>
-      b.refs.length - a.refs.length || a.refs[0].id - b.refs[0].id);
+    const groups = [...destinations.values()].sort(byFrequency);
     return {state:"ok", groups, reads, calls, total};
   }
 
@@ -98,5 +122,5 @@
     return {state:"ok", steps:observed, nextUnknown:redirected};
   }
 
-  globalThis.TraceReview = Object.freeze({nearby, steps});
+  globalThis.TraceReview = Object.freeze({destinations, nearby, steps, isMatch});
 })();

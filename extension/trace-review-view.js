@@ -17,14 +17,27 @@
   }
   function checkLabels(test, query, options) {
     const labels = [];
-    if (options.test) labels.push(({exact:"Test address matched", none:"No exact query match",
+    if (options.test) labels.push(({exact:"Test address matched", sha256:"SHA-256 matched",
+      both:"Address and SHA-256 matched", none:options.hashTest ? "No match in checked query values" : "No exact query match",
       skipped:"Test address check skipped"})[test] || "Test address unchecked");
     if (options.query) labels.push(({possibleEmail:"Possible email in URL", none:"No email shape found",
       skipped:"Email check skipped"})[query] || "Email shape unchecked");
     return labels.join(" · ");
   }
 
-  function create(root, {read, showRow, restore, status, name, script, resource}) {
+  function testCounts({exact, sha256, both, none, skipped, off, unchecked}, hashTest) {
+    const notes = [];
+    if (exact) notes.push(hashTest ? count(exact, "address match", "address matches") :
+      count(exact, "exact test-address match", "exact test-address matches"));
+    if (sha256) notes.push(count(sha256, "SHA-256 match", "SHA-256 matches"));
+    if (both) notes.push(count(both, "combined match", "combined matches"));
+    if (none) notes.push(none + " checked without a match");
+    if (skipped) notes.push(skipped + " skipped");
+    if (off + unchecked) notes.push((off + unchecked) + " unchecked");
+    return notes;
+  }
+
+  function create(root, {read, showRow, restore, restoreDestinations, status, name, script, resource}) {
     let state;
     function close(message = "") {
       const inside = root.contains(document.activeElement);
@@ -43,7 +56,7 @@
         return false;
       }
       const {events, dropped} = watch.log;
-      if (dropped !== state.dropped || !events.some(e => e.id === state.anchor) ||
+      if (dropped !== state.dropped || (state.anchor !== null && !events.some(e => e.id === state.anchor)) ||
           !events.some(e => e.id === state.through)) {
         close(dropped > state.dropped ? "Earlier rows were discarded. Select a retained row to review again." :
           "The selected observations are no longer available.");
@@ -65,7 +78,9 @@
       if (!watch?.log || watch.action || watch.repeat || Date.now() >= watch.until) return close();
       const {events, dropped} = watch.log;
       const row = events.find(e => e.id === anchor);
-      if (!row || (mode === "steps" && row.kind !== "request")) return close();
+      if (mode === "destinations") {
+        if (anchor !== null || !events.some(e => e.kind === "request")) return close();
+      } else if (!row || (mode === "steps" && row.kind !== "request")) return close();
       state = {watch, anchor, mode, dropped, through:events.at(-1).id,
         pages:{}, group:null, detail:null, chain:mode === "steps" ? anchor : null};
       draw();
@@ -126,7 +141,7 @@
         outcome.dataset.outcome = row.id;
         body.append(outcome);
         const labels = checkLabels(step?.test ?? row.testHint, step?.query ?? row.queryHint, state.watch.reviewOptions);
-        if (labels) body.append(make("span", labels, row.testHint === "exact" ? "reviewMatch" : ""));
+        if (labels) body.append(make("span", labels, TraceReview.isMatch(row.testHint) ? "reviewMatch" : ""));
       } else body.append(make("span", script(row)));
       if (timing) body.append(make("small", timing));
       const id = row.id;
@@ -151,13 +166,23 @@
           state.group = null;
           draw('[data-group="' + from + '"]');
         }), make("h3", (group.host || "Unrecognised host") + " · " + count(group.refs.length, "request")));
-        page(group.refs, "requests", "Requests", (li, ref) => item(li, rows.get(ref.id), offset(ref.deltaMs)));
+        page(group.refs, "requests", "Requests", (li, ref) =>
+          item(li, rows.get(ref.id), ref.deltaMs === undefined ? "" : offset(ref.deltaMs)));
         return;
       }
       const known = groups.filter(g => g.host).length;
       const unknown = groups.length - known;
       root.append(make("h3", count(total, "request") + " · " + count(known, "destination") +
         (unknown ? " · " + count(unknown, "unrecognised host") : "")));
+      if (state.mode === "destinations" && options.test && groups.length > 1) {
+        const totals = {...groups[0].checks};
+        for (const group of groups.slice(1)) {
+          for (const key of Object.keys(totals)) totals[key] += group.checks[key];
+        }
+        const breakdown = make("div", "", "watchChecks");
+        for (const note of testCounts(totals, options.hashTest)) breakdown.append(make("span", note));
+        root.append(breakdown);
+      }
       page(groups, "hosts", "Destinations", (li, group) => {
         const index = groups.indexOf(group);
         const pick = button("", "host", () => {
@@ -167,14 +192,9 @@
         });
         pick.dataset.group = index;
         if (group.host) pick.dataset.host = group.host;
-        const {exact, none, skipped, off, possibleEmail} = group.checks;
+        const {exact, sha256, both, possibleEmail} = group.checks;
         const notes = [count(group.refs.length, "request")];
-        if (options.test) {
-          if (exact) notes.push(count(exact, "exact test-address match", "exact test-address matches"));
-          if (none) notes.push(none + " checked without a match");
-          if (skipped) notes.push(skipped + " skipped");
-          if (off) notes.push(off + " unchecked");
-        }
+        if (options.test) notes.push(...testCounts(group.checks, options.hashTest));
         if (options.query) {
           if (possibleEmail) notes.push(count(possibleEmail, "possible email"));
           if (!options.test) {
@@ -183,7 +203,7 @@
           }
         }
         pick.append(make("strong", destination(group)),
-          make("span", notes.join(" · "), options.test && exact ? "reviewMatch" : ""));
+          make("span", notes.join(" · "), options.test && (exact || sha256 || both) ? "reviewMatch" : ""));
         li.append(pick);
       });
     }
@@ -220,7 +240,7 @@
         "A match cannot confirm delivery. A cached response may involve no new server visit."));
       page(result.steps, "steps", "Redirect steps", (li, step) => {
         const row = rows.get(step.id);
-        const delta = row.time - rows.get(anchor).time;
+        const delta = clockOK ? row.time - rows.get(anchor).time : 0;
         const timing = clockOK ? (Math.abs(delta) > 5000 ? "Outside nearby window · " : "") + offset(delta) : "";
         item(li, row, timing, step);
       });
@@ -252,7 +272,9 @@
       const {watch, anchor, through} = state;
       const rows = new Map(watch.log.events.filter(e => e.id <= through).map(e => [e.id, e]));
       const origin = rows.get(anchor);
-      const result = TraceReview.nearby(watch.log.events, anchor, through);
+      const whole = state.mode === "destinations";
+      const result = whole ? TraceReview.destinations(watch.log.events, through) :
+        TraceReview.nearby(watch.log.events, anchor, through);
       if (result.state === "missing" || (state.detail && !rows.has(state.detail)) || (state.chain && !rows.has(state.chain))) {
         return close("The selected observations are no longer available.");
       }
@@ -261,19 +283,21 @@
       root.hidden = false;
       const top = make("div", "", "line");
       const title = make("div");
-      const request = origin.kind === "request";
+      const request = origin?.kind === "request";
       const heading = state.detail ? "Original observation" : state.chain ? "Browser redirect steps" :
-        request ? "Nearby page reports" : "Nearby requests";
+        whole ? "Destinations in this watch" : request ? "Nearby page reports" : "Nearby requests";
       const selected = rows.get(state.detail ?? state.chain ?? anchor);
       const group = !state.detail && !state.chain && result.groups?.[state.group];
-      root.setAttribute("aria-label", heading + " · " + (group ? destination(group) :
-        "Row " + selected.id + " · " + name(selected)));
-      title.append(make("div", "Starting point · " + name(origin) + " · Trace row " + anchor, "label"),
-        make("h2", heading));
+      const label = group ? destination(group) : selected ? "Row " + selected.id + " · " + name(selected) :
+        "Through row " + through;
+      root.setAttribute("aria-label", heading + " · " + label);
+      title.append(make("div", whole ? "Retained requests · Through row " + through :
+        "Starting point · " + name(origin) + " · Trace row " + anchor, "label"), make("h2", heading));
       top.append(title, button("Close review", "close", () => {
         const {anchor, mode} = state;
         close();
-        restore(anchor, mode);
+        if (whole) restoreDestinations();
+        else restore(anchor, mode);
       }));
       const more = make("div", "", "controls reviewNew");
       more.append(make("strong", "New activity available"), button("Refresh review", "refresh", () => {
@@ -283,7 +307,14 @@
       root.replaceChildren(top, more, make("div", "", "reviewWarning"));
       if (result.state === "clock") root.append(make("p", "Could not compare times. The recorded clock was inconsistent."));
       if (state.detail) detail();
-      else if (state.chain) chain(rows, result.state === "ok");
+      else if (state.chain) chain(rows, !whole && result.state === "ok");
+      else if (whole) {
+        const summary = watch.reviewOptions.test ? count(result.matched, "matching request") +
+          " across the watch. A match cannot confirm delivery." : "A request cannot confirm delivery.";
+        root.append(make("p", "Includes requests hidden by the filter. Each redirect step counts once. " +
+          summary, "reviewLimit"));
+        destinations(result, rows);
+      }
       else if (result.state === "ok") {
         root.append(make("p", "Within 5 seconds either side · Trace arrival times, including rows hidden by the filter.", "subtle"),
           make("p", "Reports can arrive out of order. Timing cannot tell us which request, if any, used a field. " +
@@ -342,7 +373,7 @@
         row.kind !== "request" || (row.outcome !== "redirected" && !(row.hop > 1));
     }
 
-    return {open, update, close};
+    return {open, openDestinations:() => open(null, "destinations"), update, close};
   }
-  globalThis.TraceReviewView = Object.freeze({create});
+  globalThis.TraceReviewView = Object.freeze({create, checkLabels});
 })();

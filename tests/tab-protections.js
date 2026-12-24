@@ -54,7 +54,10 @@ async ({tabId, firefox, secondUrl}) => {
   const readOther = () => send("state", {tabId:other.id, reviewProtections:true});
   const otherImage = await until(async () => {
     const page = await readOther();
-    const image = page.events.find(e => e.type === "image" && e.host === "127.0.0.1");
+    // Firefox can expose the decision before onErrorOccurred confirms
+    // cancellation. Wait for the same evidence required by Engine.permit.
+    const image = page.events.find(e => e.type === "image" && e.host === "127.0.0.1" &&
+      (!firefox || (e.method === "GET" && e.action === "block" && e.outcome === "cancelled")));
     if (image && page.site === site) return {tabId:other.id, site, pageId:page.pageId, eventId:image.id};
   }, "second fixture image");
   await send(firefox ? "once" : "allow", otherImage);

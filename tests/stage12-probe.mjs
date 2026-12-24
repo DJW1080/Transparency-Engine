@@ -33,3 +33,38 @@ export function installActionProbe() {
     }
   };
 }
+
+// Only the disposable test page wraps the factory. Remember the attempted
+// pass independently of the pass (if any) assigned to a request by Trace.
+export function installRepeatProbe() {
+  const factory = globalThis.TraceLog;
+  if (typeof factory?.create !== "function") throw Error("Trace log not loaded");
+  let active, attempted;
+  globalThis.TraceLog = Object.freeze({
+    ...factory,
+    create(options) {
+      const log = factory.create(options);
+      if (options.repeat) active = log;
+      return log;
+    }
+  });
+  return {
+    begin() {
+      if (!active?.pass || active.open) throw Error("Missing repeat pass");
+      if (!active.timingGap) attempted = active.pass;
+    },
+    gap() {
+      const reason = active?.timingReason;
+      if (reason === null) return null;
+      if (!["invalid","future","boundary","late","clock"].includes(reason) ||
+          !Number.isInteger(attempted) || attempted < 1 || attempted > active.sequence.length) {
+        throw Error("Unexpected repeat timing diagnostic");
+      }
+      return {pass:attempted, reason};
+    },
+    restore() {
+      globalThis.TraceLog = factory;
+      active = null;
+    }
+  };
+}

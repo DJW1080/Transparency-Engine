@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
+import {installRepeatProbe} from "./stage12-probe.mjs";
 import "../extension/policy.js";
 import "../extension/identify.js";
 import "../extension/evidence.js";
@@ -110,9 +111,48 @@ test("a late request withdraws a five-pass hash finding and links back to its or
   });
   assert.equal(log.results(false)[0].classification,"sha256");
   log.network(delayed,"start");
+  assert.equal(log.timingReason,"late");
   assert(log.timingGap);
   assert.deepEqual(log.results(false)[0].ids,[[1],[2],[3],[4,6],[5]]);
   assert.equal(log.results(false)[0].classification,"inconclusive");
+});
+
+test("the test probe reports the attempted pass without reassigning queued or rejected starts", async t => {
+  const original = TraceLog;
+  const probe = installRepeatProbe();
+  t.after(() => probe.restore());
+  let now = 1000;
+  t.mock.method(Date, "now", () => now);
+  const log = TraceLog.create({tabId:5,documentId:"current",browser:"Chrome",repeat:true});
+  const send = timeStamp => log.network({tabId:5,frameId:0,documentId:"current",requestId:"request",
+    method:"GET",type:"image",timeStamp,url:"https://shop.test/"}, "start");
+  for (const reason of ["late", "future"]) {
+    log.attachTrial(await RepeatTest.prepare(true));
+    assert.equal(probe.gap(), null);
+    probe.begin();
+    assert(log.beginPass());
+    const earlier = now + 50;
+    now += 100;
+    assert(log.endPass());
+    now += 100;
+    probe.begin();
+    assert(log.beginPass());
+    now += 50;
+    send(reason === "late" ? earlier : now + 1);
+    const id = log.events.at(-1).id;
+    assert.equal(log.observation(id)?.pass, reason === "late" ? 1 : undefined);
+    now += 50;
+    assert(log.endPass());
+    now += 100;
+    probe.begin();
+    assert(log.beginPass());
+    send(NaN);
+    assert.deepEqual(probe.gap(), {pass:2, reason});
+    log.clear();
+    assert.equal(probe.gap(), null);
+  }
+  probe.restore();
+  assert.equal(TraceLog, original);
 });
 
 test("a missing document cannot masquerade as baseline variation",async t => {

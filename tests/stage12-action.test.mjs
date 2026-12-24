@@ -298,6 +298,25 @@ function watch(t, documentId = "private-document") {
   return {check, log, send, result:() => check.result(log.events)};
 }
 
+test("the action probe reports a one-tick lead using the original observation clock", t => {
+  const probe = installActionProbe();
+  t.after(() => probe.restore());
+  const {check, send, result} = watch(t);
+  probe.begin();
+  period(check, 1000, () => {
+    assert(send(1500, {timeStamp:1500.999}));
+    assert.equal(check.periodOf(1), 0);
+    assert.equal(check.gap, null);
+    assert(send(1500, {timeStamp:1501.000, requestId:"future"}));
+    assert.equal(check.periodOf(2), undefined);
+    assert.equal(check.gap, "future");
+  });
+  assert.equal(probe.finish(), "1ms");
+  period(check, 12000);
+  period(check, 23000);
+  assert.equal(result().groups[0].kind, "inconclusive");
+});
+
 test("starts stay in their original period across a late response and an intermission", t => {
   const {check, log, send, result} = watch(t);
   period(check, 1000, () => assert(send(1100)));

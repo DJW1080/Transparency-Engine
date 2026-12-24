@@ -5,6 +5,8 @@ import vm from "node:vm";
 import "../extension/policy.js";
 import "../extension/identify.js";
 import "../extension/evidence.js";
+import "../extension/repeat-test.js";
+import "../extension/action-check.js";
 import "../extension/trace-log.js";
 import "../extension/trace-review.js";
 
@@ -86,7 +88,9 @@ test("only browser hints contribute to checks, independent of which report is se
   for (const id of [1, 9]) {
     const r = TraceReview.nearby(events, id, 9);
     assert.equal(r.total, 4);
-    assert.deepEqual(r.groups[0].checks, {exact:1, none:1, skipped:1, off:1, possibleEmail:2});
+    assert.deepEqual(r.groups[0].checks, {
+      exact:1, sha256:0, both:0, none:1, skipped:1, unchecked:0, off:1, possibleEmail:2
+    });
   }
 });
 
@@ -112,7 +116,7 @@ test("all 199 destinations are reachable with fresh references from a frozen log
   assert.equal(r.total, 199);
   assert.equal(r.groups.length, 199);
   assert.deepEqual(r.groups.at(-1), {host:"host198.test", refs:[{id:200, deltaMs:0}],
-    checks:{exact:0, none:1, skipped:0, off:0, possibleEmail:0}});
+    checks:{exact:0, sha256:0, both:0, none:1, skipped:0, unchecked:0, off:0, possibleEmail:0}});
   r.groups[0].refs[0].id = 1000;
   r.groups[0].checks.none = 0;
   const again = TraceReview.nearby(events, 1, 200);
@@ -233,7 +237,7 @@ test("pending browser details and private values are excluded from serialised st
 
 // Drive the ordinary controller with a real log, a document port and a
 // manually flushed render timer. A queued onclick can run before the timer.
-async function trace(seed, filter = "all", access = async () => true) {
+async function trace(seed, filter = "all", access = async () => true, choices = {}, mode = "start") {
   const source = file => readFileSync(new URL("../extension/" + file, import.meta.url), "utf8");
   class Element {
     children = [];
@@ -243,8 +247,12 @@ async function trace(seed, filter = "all", access = async () => true) {
     get textContent() { return this.text + this.children.map(node => node.textContent ?? node).join(" "); }
     get firstElementChild() { return this.children[0]; }
     get lastChild() { return this.children.at(-1); }
+    get lastElementChild() { return this.lastChild; }
+    remove() { this.list.splice(this.list.indexOf(this),1); }
     get nextElementSibling() { return this.list[this.list.indexOf(this)+1]; }
     insertBefore(row, next) {
+      if (row === next) return;
+      if (row.list?.includes(row)) row.remove();
       row.list = this.children;
       this.children.splice(next ? this.children.indexOf(next) : this.children.length, 0, row);
     }
@@ -273,25 +281,50 @@ async function trace(seed, filter = "all", access = async () => true) {
   const webRequest = Object.fromEntries(["onBeforeRequest","onSendHeaders","onResponseStarted",
     "onCompleted","onBeforeRedirect","onErrorOccurred"].map(name => [name,event()]));
   const key = "a".repeat(32);
-  const tabs = {onRemoved:event(), onUpdated:event(), async sendMessage(id, message) {
+  const ports = [];
+  const tabs = {onRemoved:event(), onUpdated:event(), onDetached:event(), onActivated:event(), async sendMessage(id, message) {
     if (message.type === "traceInfo") return {key, site:"shop.test"};
-    const onMessage = event();
+    const onMessage = event(), onDisconnect = event();
+    ports.push({onMessage, onDisconnect});
     const sender = {id:runtime.id, tab:{id}, url:"https://shop.test", frameId:0, documentId:"first"};
-    runtime.onConnect.fire({name:"watch:" + message.ticket, sender, onMessage, onDisconnect:event(),
+    runtime.onConnect.fire({name:"watch:" + message.ticket, sender, onMessage, onDisconnect,
       disconnect(){}, postMessage() { onMessage.fire({type:"started"}); }});
     return true;
   }};
   const timers = [];
   vm.runInNewContext(["trace-review-view.js","trace.js"].map(source).join("\n"), {
-    crypto, document, window:{addEventListener(){}}, location:{hash:"#4." + key},
-    chrome:{runtime, tabs, webRequest, permissions}, Policy, TraceReview, RequestInspector, RequestEvidence,
+    crypto, Date, document, window:{addEventListener(){}}, location:{hash:"#4." + key},
+    chrome:{runtime, tabs, webRequest, permissions, windows:{onFocusChanged:event()}},
+    Policy, TraceReview, RequestInspector, RequestEvidence, ActionCheck, RepeatTest,
     TraceLog:{...TraceLog, create(options) { const log = TraceLog.create(options); seed(log); return log; }},
     setTimeout(fn, delay) { if (delay === 120) timers.push(fn); return fn; },
     setInterval(){}, clearTimeout(){}, clearInterval(){}
   });
   await new Promise(resolve => setImmediate(resolve));
-  await ui.start.onclick();
-  return {ui, document, timers, permissions, start:webRequest.onBeforeRequest.fire, flush:() => timers.shift()()};
+  for (const [key, value] of Object.entries(choices)) {
+    ui[key].checked = value;
+    ui[key].onchange();
+  }
+  ui.actionDuration.value = "10000";
+  await ui[mode].onclick();
+  return {ui, document, timers, permissions, tabs, ports, start:webRequest.onBeforeRequest.fire, flush:() => timers.shift()()};
+}
+
+for (const mode of ["actionCheck", "repeat", "baseline"]) {
+  test(mode + " excludes ordinary destination review and both query checks", async () => {
+    let log;
+    const {ui, start, flush} = await trace(value => { log = value; }, "all", undefined,
+      {test:true, hashTest:true, query:true}, mode);
+    start({...request, url:request.url + "?visitor=sample%40example.invalid"});
+    flush();
+    assert(!ui.live.hidden);
+    assert.equal(log.markerState,"off");
+    assert.equal(log.events.length,1);
+    assert(!("testHint" in log.events[0]) && !("queryHint" in log.events[0]));
+    assert(ui.experiment.hidden && ui.destinationBar.hidden && ui.reviewDestinations.disabled);
+    assert.equal(ui.reviewDestinations.onclick,null);
+    ui.stop.onclick();
+  });
 }
 
 test("ordinary watches warn about pending, restricted or unverifiable website access in both views", async () => {
@@ -495,4 +528,243 @@ test("same-host quick links in the same second identify their original rows", as
   assert.match(ui.details.textContent, /Showing 5 of 7/);
   assert.deepEqual(links.map(link => Number(link.dataset.quick)), [2,3,4,5,6]);
   for (const link of links) assert(link.textContent.includes("Row " + link.dataset.quick));
+});
+
+test("whole watch spans a late redirect behind a Reads filter and restores the exact controls", async () => {
+  const {ui, document, start, flush} = await trace(log => {
+    log.events.push({id:1,kind:"read",api:"email",time:1000,script:""},
+      {...image(2),time:1500, outcome:"redirected", status:307, testHint:"exact"},
+      {...image(3),time:6500, host:"cdn.test",chain:2,hop:2,testHint:"sha256"});
+  }, "read", undefined, {test:true,hashTest:true});
+  const view = ui.traceReview;
+  const control = key => view.querySelector("[data-review="+key+"]");
+  ui.events.firstElementChild.onclick();
+  assert(ui.reviewDestinations?.onclick);
+  ui.reviewDestinations.onclick();
+  assert.match(view.textContent,/Destinations in this watch/);
+  assert.match(view.textContent,/2 requests · 2 destinations/);
+  assert.match(view.textContent,/1 SHA-256 match/);
+  assert.match(view.textContent,/Through row 3/);
+  assert(!view.textContent.includes("5 seconds"));
+  assert(ui.details.querySelector("[data-review=nearby]").disabled);
+  assert.equal(control("host").dataset.host, "media.test");
+  control("host").onclick();
+  assert.equal(control("row").dataset.row, 2);
+  control("row").onclick();
+  control("steps").onclick();
+  assert.match(view.textContent,/Step 1.*Test address matched.*Step 2.*SHA-256 matched/);
+  assert.doesNotMatch(view.textContent,/nearby window|Received later|NaN/);
+  view.querySelector("[data-row=3]").onclick();
+  assert.match(view.textContent,/SHA-256.*confirm delivery/);
+  control("back").onclick();
+  assert.equal(document.activeElement,view.querySelector("[data-row=3]"));
+  control("back").onclick();
+  assert.equal(document.activeElement,control("steps"));
+  control("back").onclick();
+  assert.equal(document.activeElement,control("row"));
+  control("back").onclick();
+  assert.equal(document.activeElement,control("host"));
+  control("close").onclick();
+  assert.equal(document.activeElement,ui.reviewDestinations);
+  assert.equal(ui.filter.value,"read");
+  assert.match(ui.details.textContent,/Email field read/);
+  assert(!ui.details.querySelector("[data-review=nearby]").disabled);
+  ui.stop.onclick();
+});
+
+for (const hashTest of [true, false]) {
+  test("Show matches preserves order and keeps email evidence independent with hash checking " +
+    (hashTest ? "on" : "off"), async () => {
+    const hints = hashTest ? ["none", "exact", "sha256", "both", "skipped"] :
+      ["none", "exact", "none", "exact", "skipped"];
+    const {ui} = await trace(log => {
+      log.events.push(...hints.map((testHint, i) => ({...image(i + 1), testHint,
+        queryHint:i === 0 || i === 3 ? "possibleEmail" : i === 4 ? "skipped" : "none"})));
+    }, "all", undefined, {test:true,hashTest,query:true});
+    ui.showExact.onclick();
+    const visible = () => ui.events.children.map(row => Number(row.dataset.id));
+    assert.equal(ui.filter.value, hashTest ? "matched" : "exact");
+    assert.deepEqual(visible(), hashTest ? [4,3,2] : [4,2]);
+    assert.equal(ui.events.firstElementChild["aria-pressed"], "true");
+    assert.match(ui.events.firstElementChild.textContent, /Possible email in URL/);
+    assert.equal(ui.events.textContent.includes("SHA-256"), hashTest);
+    ui.filter.value = "possibleEmail";
+    ui.filter.onchange();
+    assert.deepEqual(visible(), [4,1]);
+    ui.stop.onclick();
+  });
+}
+
+test("whole watch holds a cutoff, closes on eviction or permissions loss and rejects stale entries", async () => {
+  const {ui, permissions, start, flush} = await trace(log => log.signal({api:"email",script:""}), "read");
+  assert(ui.reviewDestinations.disabled);
+  assert.match(ui.destinationsHint.textContent,/No requests observed/);
+  start(request);
+  flush();
+  const entry = ui.reviewDestinations.onclick;
+  entry();
+  const view = ui.traceReview;
+  const control = key => view.querySelector("[data-review="+key+"]");
+  const old = control("host").onclick;
+  start(request);
+  flush();
+  ui.reviewDestinations.onclick();
+  assert.match(view.textContent,/1 request · 1 destination/);
+  assert(!view.querySelector(".reviewNew").hidden);
+  control("refresh").onclick();
+  assert.match(view.textContent,/2 requests · 1 destination/);
+  old();
+  assert(control("host"));
+  for(let n=4;n<=201;n++) start(request);
+  flush();
+  assert(view.hidden && !view.textContent);
+  entry();
+  assert(view.hidden);
+  ui.reviewDestinations.onclick();
+  assert.match(view.textContent,/Earlier rows were discarded/);
+  const stale = ui.reviewDestinations.onclick;
+  ui.clear.onclick();
+  start(request);
+  flush();
+  stale();
+  assert(view.hidden);
+  ui.reviewDestinations.onclick();
+  assert(!view.hidden);
+  permissions.onRemoved.fire();
+  assert(view.hidden && !view.textContent && !ui.destinationsHint.textContent);
+});
+
+for (const cause of ["disconnect", "tab closed", "URL changed", "navigation", "permission removed"]) {
+  test("whole-watch controls cannot survive a replacement after " + cause, async t => {
+    const pending = Promise.withResolvers();
+    t.mock.method(crypto.subtle, "digest", () => pending.promise, {times:1});
+    const {ui, tabs, ports, start, permissions, flush} = await trace(log => log.network(request,"start"),
+      "all", undefined, {test:true, hashTest:true});
+    const open = ui.reviewDestinations.onclick;
+    open();
+    const host = ui.traceReview.querySelector("[data-host]");
+    ports[0].onMessage.fire({type:"limit"});
+    flush();
+    assert.match(ui.traceReview.textContent, /1,000 page report limit/);
+    assert(ui.selectAddress.disabled && !ui.testAddress.value);
+    if (cause === "disconnect") ports[0].onDisconnect.fire();
+    if (cause === "tab closed") tabs.onRemoved.fire(4);
+    if (cause === "URL changed") tabs.onUpdated.fire(4,{url:"https://shop.test/next"});
+    if (cause === "navigation") start({...request, type:"main_frame"});
+    if (cause === "permission removed") permissions.onRemoved.fire();
+    assert(ui.live.hidden && ui.traceReview.hidden && !ui.traceReview.textContent);
+    assert(!ui.testAddress.value && !ui.hashTest.checked);
+    await new Promise(resolve => setImmediate(resolve));
+    ui.test.checked = true;
+    ui.test.onchange();
+    await ui.start.onclick();
+    const next = ui.testAddress.value;
+    assert(next && !ui.live.hidden && !ui.reviewDestinations.disabled);
+    pending.resolve(new Uint8Array(32));
+    await new Promise(resolve => setImmediate(resolve));
+    open();
+    assert(ui.traceReview.hidden && ui.testAddress.value === next);
+    ui.reviewDestinations.onclick();
+    host.onclick();
+    assert(ui.traceReview.querySelector("[data-host]") && !ui.traceReview.querySelector("[data-row]"));
+    assert.doesNotMatch(ui.traceReview.textContent, /1,000 page report limit|SHA-256/);
+    ui.stop.onclick();
+  });
+}
+
+test("hash controls show preparation failure and cannot repopulate after Stop", async t => {
+  const queue = [];
+  t.mock.method(crypto.subtle, "digest", () => {
+    const p = Promise.withResolvers();
+    queue.push(p);
+    return p.promise;
+  });
+  const {ui, start, flush} = await trace(()=>{}, "all", undefined, {test:true,hashTest:true});
+  assert(ui.selectAddress.disabled && !ui.testAddress.value);
+  assert.match(ui.testCount.textContent,/Preparing/);
+  start(request); flush();
+  queue[0].reject(Error("fixture-private"));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(ui.testCount.textContent,/Hash check unavailable/);
+  assert(!ui.testCount.textContent.includes("fixture-private"));
+  ui.reviewDestinations.onclick();
+  assert.match(ui.traceReview.textContent,/1 unchecked/);
+  ui.clear.onclick();
+  ui.stop.onclick();
+  queue[1].resolve(new Uint8Array(32));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert(!ui.testAddress.value && ui.experiment.hidden && !ui.testCount.textContent);
+  assert(!ui.hashTest.checked && ui.hashTest.disabled);
+  ui.test.checked = true;
+  ui.test.onchange();
+  assert(!ui.hashTest.disabled && !ui.hashTest.checked);
+  ui.hashTest.checked = true;
+  ui.test.checked = false;
+  ui.test.onchange();
+  assert(!ui.hashTest.checked && ui.hashTest.disabled);
+});
+
+for (const first of ["digest", "render"]) {
+  test("an expired watch is erased when the pending " + first + " finishes first", async t => {
+    let time = 10000;
+    t.mock.method(Date, "now", () => time);
+    const pending = Promise.withResolvers();
+    t.mock.method(crypto.subtle, "digest", () => pending.promise);
+    const {ui, start, flush} = await trace(()=>{}, "all", undefined, {test:true,hashTest:true});
+    time += 299950;
+    start(request);
+    assert(!ui.live.hidden && ui.selectAddress.disabled && !ui.testAddress.value);
+    time += 51;
+    const finishDigest = async () => {
+      pending.resolve(new Uint8Array(32));
+      await new Promise(resolve => setImmediate(resolve));
+    };
+    if (first === "digest") await finishDigest();
+    else flush();
+    assert(ui.live.hidden && ui.selectAddress.disabled && !ui.testAddress.value);
+    if (first === "digest") flush();
+    else await finishDigest();
+    assert(ui.live.hidden && ui.selectAddress.disabled && !ui.testAddress.value && !ui.events.textContent);
+  });
+}
+
+test("combined matches count once in whole-watch totals even on separate pages", async () => {
+  const {ui,document} = await trace(log => {
+    log.events.push(...Array.from({length:21},(_,i)=>({...image(i+1),host:"d"+i+".test",
+      testHint:i%2 ? "sha256":"both", time:i===3 ? NaN : i})));
+  }, "all", undefined, {test:true,hashTest:true});
+  const view = ui.traceReview;
+  ui.reviewDestinations.onclick();
+  assert.match(view.textContent,/21 matching requests/);
+  assert.match(view.textContent,/10 SHA-256 matches/);
+  assert.match(view.textContent,/11 combined matches/);
+  const next = view.querySelector("[data-review=hosts1]");
+  next.onclick();
+  const last = view.querySelector("[data-host]");
+  assert.equal(last.dataset.host,"d20.test");
+  last.onclick();
+  assert.doesNotMatch(view.textContent,/NaN|Received|earlier|later/);
+  view.querySelector("[data-review=back]").onclick();
+  assert.equal(document.activeElement,view.querySelector("[data-host]"));
+  assert.equal(document.activeElement.dataset.host,"d20.test");
+  ui.stop.onclick();
+});
+
+test("whole watch reaches the 21st request and redirect without a nearby anchor", async () => {
+  const {ui} = await trace(log => {
+    log.events.push(...Array.from({length:21},(_,i)=>({...image(i+1),
+      testHint:undefined, chain:1, hop:i+1, outcome:i===20?"completed":"redirected", status:i===20?200:307})));
+  });
+  ui.reviewDestinations.onclick();
+  const view = ui.traceReview;
+  const hit = key => view.querySelector("[data-review="+key+"]").onclick();
+  assert.doesNotMatch(view.textContent,/matching request|unchecked|SHA-256/);
+  hit("host");
+  hit("requests1");
+  hit("row");
+  hit("steps");
+  hit("steps1");
+  assert.match(view.textContent,/Step 21.*Row 21/);
+  assert.doesNotMatch(view.textContent,/nearby window|NaN/);
+  ui.stop.onclick();
 });

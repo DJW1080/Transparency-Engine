@@ -77,6 +77,56 @@ async function checkHistory(live, expected) {
   await live.evaluate(browser => stage13.mixed(browser), browserName);
 }
 
+async function compareByKeyboard(p) {
+  let phase = "open";
+  try {
+    const toggle = p.getByRole("button", {name:"Compare two saves on shop.test", exact:true});
+    assert(await p.evaluate(() => innerWidth === 320));
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    await toggle.press("Enter");
+    assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+    phase = "options";
+    const box = p.locator("#saveComparison");
+    assert.equal(await toggle.getAttribute("aria-controls"), "saveComparison");
+    for (const side of ["A","B"]) {
+      const field = box.getByRole("combobox", {name:"Save " + side, exact:true});
+      await field.waitFor();
+      assert.equal(await field.getAttribute("id"), "save" + side);
+      assert(await field.isEnabled());
+      assert(await field.evaluate(el => JSON.stringify([...el.options].map(o => o.value)) === '["","13","12","9"]'));
+    }
+    phase = "focus";
+    await box.locator("#saveA:focus").waitFor();
+    for (const [side, value] of [["A","9"],["B","12"]]) {
+      phase = "select" + side;
+      const field = box.locator("#save" + side);
+      await field.selectOption(value);
+      assert(await field.inputValue() === value);
+    }
+    phase = "row";
+    await box.locator("#compareSelected:enabled").press("Enter");
+    await box.locator("[data-side='a'] [data-bucket='total']").press("Space");
+    const second = box.locator(".pairRef").nth(1);
+    await second.waitFor();
+    assert(await second.textContent() === "Receipt 9 · Row 4");
+    assert(await p.evaluate(() => document.documentElement.scrollWidth <= 320));
+    await p.emulateMedia({media:"print"});
+    assert(await p.locator("#pairResults").isHidden());
+    await p.emulateMedia({media:"screen"});
+    const original = p.url();
+    await second.press("Enter");
+    await p.locator("#destinationDetail tr[data-row='4']:focus").waitFor();
+    assert(p.url() === original);
+    phase = "back";
+    await p.locator("#destinationDetail").getByRole("button", {name:"Back to results", exact:true}).press("Enter");
+    await p.locator(".pairRef:focus").waitFor();
+    assert(await second.evaluate(el => el === document.activeElement));
+  } catch (error) {
+    console.log("History comparison", phase, "failed");
+    throw error;
+  }
+}
+
 // A saved receipt persists across restarts. Opening the inspector must
 // never restore a cross-page analysis from the previous browser session.
 async function checkRestart(seed) {
@@ -112,24 +162,7 @@ async function checkRestart(seed) {
     await p.locator("#destinationDetail button").first().press("Enter");
     await p.locator(".evidenceRef:focus").waitFor();
     await p.locator("#reviewEvidence").press("Enter");
-    await p.locator(".compareSaves").nth(1).press("Enter");
-    await p.selectOption("#saveA", "9");
-    await p.selectOption("#saveB", "12");
-    await p.locator("#compareSelected").press("Enter");
-    await p.locator("[data-side='a'] [data-bucket='total']").press("Space");
-    const second = p.locator(".pairRef").nth(1);
-    await second.waitFor();
-    assert(await p.evaluate(() => document.documentElement.scrollWidth <= 320));
-    await p.emulateMedia({media:"print"});
-    assert(await p.locator("#pairResults").isHidden());
-    await p.emulateMedia({media:"screen"});
-    const original = p.url();
-    await second.press("Enter");
-    await p.locator("#destinationDetail tr[data-row='4']:focus").waitFor();
-    assert.equal(p.url(), original);
-    await p.locator("#destinationDetail button").first().press("Enter");
-    await p.locator(".pairRef:focus").waitFor();
-    assert(await second.evaluate(el => el === document.activeElement));
+    await compareByKeyboard(p);
   } finally { await profile.close(); }
 }
 

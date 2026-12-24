@@ -20,24 +20,28 @@
       labels.every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
   }
 
-  function checkQuery(url, query, testAddress) {
-    if (!query && !testAddress) return {};
+  function checkQuery(url, query, test, testAddress, marker) {
+    if (!query && !test) return {};
     const skipped = url.length > 8192;
     const result = {};
     if (query) result.queryHint = skipped ? "skipped" : "none";
-    if (testAddress) result.testHint = skipped ? "skipped" : "none";
-    if (!skipped) {
+    if (test) result.testHint = skipped ? "skipped" : testAddress ? "none" : "unchecked";
+    if (!skipped && (query || testAddress)) {
+      let literal = false, hashed = false;
       for (const value of new URL(url).searchParams.values()) {
-        if (testAddress && value === testAddress) result.testHint = "exact";
+        if (testAddress && value === testAddress) literal = true;
+        if (marker?.matchesHash(value)) hashed = true;
         if (query && possibleEmail(value)) result.queryHint = "possibleEmail";
       }
+      if (literal) result.testHint = hashed ? "both" : "exact";
+      else if (hashed) result.testHint = "sha256";
     }
     return result;
   }
 
   // Keep page reports and observations independent, including in the
   // review priority. A nearby read must never implicate a destination.
-  function explain(event, events, action = false) {
+  function explain(event, events, action = false, hashTest = false) {
     const request = event.kind === "request";
     const frequency = events.filter(e => e.kind === event.kind && (request ?
       e.host === event.host && e.method === event.method && e.type === event.type :
@@ -51,16 +55,23 @@
     }
     const service = RequestInspector.describe(event);
     const flagged = event.queryHint === "possibleEmail";
-    const exact = event.testHint === "exact";
-    const data = exact ? "A complete URL query value matched this trace’s generated test address. This does not identify the source field or confirm delivery." :
-      flagged ? "A query value looked like an email address. It could be unrelated to any field you filled in." :
-      event.queryHint === "skipped" ? "This address exceeded the check limit. Its query was skipped." :
-      event.queryHint === "none" ? "No single query value looked like an email address. Other formats can be missed." :
+    const matched = event.testHint === "exact" ? "A complete URL query value matched this trace’s generated test address." :
+      event.testHint === "sha256" ? "A complete query value matched the SHA-256 hash of this trace’s test address. The address itself may never have appeared in this URL." :
+      event.testHint === "both" ? "Separate query values matched this trace’s test address and its SHA-256 hash." : "";
+    const testData = matched ? matched + " This does not identify the source field or confirm delivery." :
+      event.testHint === "unchecked" ? "The test address was unchecked because the hash was unavailable when this request started." :
       event.testHint === "skipped" ? "This URL was too long to check for the test address." :
-      event.testHint === "none" ? "No complete query value matched this trace’s test address. Changes to the address can hide it." :
-      "The optional query checks were off.";
+      event.testHint === "none" ? (hashTest ?
+        "No complete query value matched the test address or its SHA-256 hash. Other formats can be missed." :
+        "No complete query value matched this trace’s test address. Changes to the address can hide it.") : "";
+    const emailData = flagged ? "A query value looked like an email address. It could be unrelated to any field you filled in." :
+      event.queryHint === "skipped" ? "The email check was skipped because the URL was too long." :
+      event.queryHint === "none" ? "No single query value looked like an email address. Other formats can be missed." : "";
+    const data = [testData, emailData].filter(Boolean).join(" ") || "The optional query checks were off.";
     const sensitive = ["Advertising","Analytics","Identity matching","Measurement"].includes(service.area);
-    const advice = exact ? "Check the receiving test server for this address. Compare each redirect separately. The address may disappear on the next step." :
+    const advice = event.testHint === "exact" && !hashTest ?
+      "Check the receiving test server for this address. Compare each redirect separately. The address may disappear on the next step." :
+      matched ? "Compare each redirect separately. Check the receiving test server to see what arrived." :
       flagged ? "Review first. A possible contact detail appeared in a request address. Check whether you expected to share it here." :
       sensitive ? "Check the purpose. This service can measure or link activity. Review the site's privacy choices." :
       action ? "Risk unknown. Check Quiet 1 and Quiet 2 for background activity." :
@@ -69,12 +80,40 @@
       limit:"The trace skips message bodies and headers. What the service received, kept or used later remains unknown."};
   }
 
-  function create({ tabId, documentId, email, canvas, audio, query, test, repeat, action, browser }) {
+  function create({ tabId, documentId, email, canvas, audio, query, test, hashTest = false, repeat, action, browser }) {
     if (action && repeat) throw new TypeError("Choose one Trace experiment");
     if (repeat || action) email = canvas = audio = query = test = false;
     if (!documentId) action?.invalidate("document");
-    const newAddress = () => test ? "te-" + crypto.randomUUID().replaceAll("-", "") + "@example.invalid" : "";
-    let testAddress = newAddress();
+    let testAddress, marker, markerReady, markerState;
+    function rotateMarker() {
+      marker?.erase();
+      marker = null;
+      testAddress = "";
+      if (!test || !hashTest) {
+        if (test) testAddress = "te-" + crypto.randomUUID().replaceAll("-", "") + "@example.invalid";
+        markerState = test ? "ready" : "off";
+        markerReady = Promise.resolve(Boolean(test));
+        return;
+      }
+      markerState = "preparing";
+      // Only the promise for this generation can enable copying. Never
+      // buffer a URL to check it after the request callback has returned.
+      const ready = RepeatTest.prepareMarker().then(pair => {
+        if (markerReady !== ready) {
+          pair.erase();
+          return false;
+        }
+        marker = pair;
+        testAddress = pair.address();
+        markerState = "ready";
+        return true;
+      }, () => {
+        if (markerReady === ready) markerState = "failed";
+        return false;
+      });
+      markerReady = ready;
+    }
+    rotateMarker();
     const events = [];
     let next = 1, dropped = 0;
     // webRequest starts and the pass boundaries use epoch milliseconds.
@@ -82,7 +121,7 @@
     // to its original pass, but a timing disagreement rules out a conclusion.
     const observations = new Map();
     const intervals = [];
-    let trial, routesReady, closed = 0, open = false, missingId = false, timingGap = false;
+    let trial, routesReady, closed = 0, open = false, missingId = false, timingReason = null;
     function attachTrial(prepared) {
       if (!repeat || trial) return false;
       trial = prepared;
@@ -91,7 +130,7 @@
     function beginPass() {
       if (!trial || open || closed === trial.sequence.length) return false;
       const start = Date.now();
-      if (closed && start < intervals[closed - 1].end) timingGap = true;
+      if (closed && start < intervals[closed - 1].end) timingReason ??= "clock";
       intervals.push({start, end:Infinity, latest:start});
       open = true;
       return true;
@@ -100,7 +139,7 @@
       if (!open) return false;
       const interval = intervals[closed];
       interval.end = Date.now();
-      if (interval.end <= interval.latest) timingGap = true;
+      if (interval.end <= interval.latest) timingReason ??= "clock";
       open = false;
       closed++;
       if (closed === trial.sequence.length) routesReady = trial.finishRoutes();
@@ -108,16 +147,23 @@
     }
     function passFor(timeStamp) {
       if (!intervals.length) return 0;
+      if (!Number.isFinite(timeStamp)) {
+        timingReason ??= "invalid";
+        return 0;
+      }
       // Browser timestamps may be fractional. A start in the same
       // millisecond as a boundary cannot reliably be placed on either side.
       const time = Math.floor(timeStamp);
-      if (!Number.isFinite(timeStamp) || time > Date.now() ||
-          intervals.some(({start,end}) => time === start || time === end)) {
-        timingGap = true;
+      if (time > Date.now()) {
+        timingReason ??= "future";
+        return 0;
+      }
+      if (intervals.some(({start,end}) => time === start || time === end)) {
+        timingReason ??= "boundary";
         return 0;
       }
       const pass = intervals.findIndex(({start,end}) => time > start && time < end) + 1;
-      if (pass !== (open ? closed + 1 : 0)) timingGap = true;
+      if (pass !== (open ? closed + 1 : 0)) timingReason ??= "late";
       if (pass) {
         const interval = intervals[pass - 1];
         interval.latest = Math.max(interval.latest, time);
@@ -137,7 +183,7 @@
       }
       for (const group of groups.values()) {
         const [host, method] = group.key;
-        const incomplete = gap || dropped || !documentId || missingId || timingGap ||
+        const incomplete = gap || dropped || !documentId || missingId || timingReason !== null ||
           !Policy.canonicalHost(host) || method === "OTHER";
         const passes = group.ids.map(ids => ids.map(id => observations.get(id).category));
         group.classification = trial.classify(passes, incomplete);
@@ -217,7 +263,7 @@
         if (pass) observations.set(next, {pass, category:trial.check(d.url, next)});
         action?.observe(next, d.timeStamp, Date.now());
         return add({kind: "request", host, type: d.type, ...fields,
-          ...checkQuery(d.url, query, testAddress),
+          ...checkQuery(d.url, query, test, testAddress, marker),
           method: methods.has(d.method) ? d.method : "OTHER",
           _request: d.requestId, outcome: "unconfirmed"});
       }
@@ -232,12 +278,13 @@
       return true;
     }
     function reset() {
-      if (testAddress) testAddress = newAddress();
+      rotateMarker();
       action?.erase();
       trial?.erase();
       trial = routesReady = null;
       closed = intervals.length = 0;
-      open = missingId = timingGap = false;
+      open = missingId = false;
+      timingReason = null;
       observations.clear();
       events.length = dropped = 0;
       since = performance.now();
@@ -249,7 +296,7 @@
       if (!documentId) action?.invalidate("document");
     }
     function erase() {
-      testAddress = "";
+      test = false;
       reset();
     }
     return {events, signal, network, clear, erase, mark, finishComparison, resetComparison,
@@ -267,8 +314,11 @@
       get finished() { return Boolean(trial && closed === trial.sequence.length); },
       get open() { return open; },
       get missingId() { return missingId || !documentId; },
-      get timingGap() { return timingGap; },
+      get timingGap() { return timingReason !== null; },
+      get timingReason() { return timingReason; },
       get testAddress() { return testAddress; },
+      get markerReady() { return markerReady; },
+      get markerState() { return markerState; },
       get marked() { return Boolean(boundary); },
       get comparison() { return comparison; },
       get dropped() { return dropped; }};

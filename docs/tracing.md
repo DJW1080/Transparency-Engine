@@ -1,5 +1,9 @@
 # Trace my data
 
+In **0.18.0**, choose [**Review destinations**](stage-18.md) during an ordinary watch to group every retained request by hostname. This includes requests hidden by filters and requests outside the nearby window. The counts stop at the displayed row until you refresh. Each step of a redirect counts separately.
+
+To look for a fictional address on a page you control, enable **Follow a generated test address**. You can also select **Also check its SHA-256 hash** before starting. Both choices start off. Only the generated address is hashed. The check never hashes form contents or captured query values. Use the [local redirect exercise](stage-18.md#try-the-redirect) to see why the same request can arrive with or without a visible match.
+
 In **0.17.0**, [review an ordinary live trace](stage-17.md) in either direction. Choose a read or a script call and select **Review nearby requests**, or open a request and choose **Review nearby page reports**. Choose **Review redirect steps** to compare query evidence across one browser-linked chain. These views use the same active watch and original Trace row numbers.
 
 To see which destinations change while you do something on one page, [check one action](#check-one-action). To check a rule, [try a reversible tab block](stage-11.md). For an experiment with fictional data, choose **Start controlled test** for five passes on a single test page. The extra A and B passes check whether the observations repeat with identical input. [Run the guided exercise](stage-10.md#run-a-live-test) or use **Flow lab → Controlled test** to try it offline. The three-pass **Repeat a test** remains available.
@@ -81,6 +85,9 @@ See the [validation results](stage-8-validation.md) and [privacy notice](privacy
 | Audio read | A page reported a call to `getChannelData` or `copyFromChannel`. Ordinary audio processing can trigger these calls. No sample values or microphone access are requested. |
 | Possible email in URL | An optional in-memory check found a whole query value resembling an email address. It never compares it with a form, saves the address or confirms receipt. [Read the limits](stage-6.md#2-choose-what-to-monitor-and-allow). |
 | Test address matched | One complete decoded query value exactly matched the temporary address generated for this watch. An independent receiver can check delivery in the [local exercise](stage-7.md#follow-a-test-address). |
+| SHA-256 matched | A complete query value matched the lowercase hexadecimal SHA-256 hash of the fictional address. The match cannot identify who calculated it. |
+| Address and SHA-256 matched | One request contained both forms. It counts as one matching request, even when parameters repeat. |
+| Skipped or unchecked | A URL exceeded 8,192 characters, or the test pair was unavailable when the request started. Neither result rules out a match. |
 | Script call | A page reported a call to `fetch`, `XMLHttpRequest.send` or `sendBeacon`. The hook leaves arguments and return values alone. A call need not result in a network transfer. |
 | Possible script host | The first recognised web hostname on a reported JavaScript stack. Bundles, wrappers and inline code can all point to the same host. Page reports can be forged, missed or suppressed. A hostname identifies neither an individual nor the actual owner of remote code. |
 | Browser request | The existing permissions allow a separate listener to observe request metadata in the selected tab. It checks the main frame and the document ID when available. Redirects use browser request IDs held only in memory. Cached, failed, redirected and completed outcomes have the [same limits as the inspector](receipts.md). |
