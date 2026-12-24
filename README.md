@@ -10,7 +10,7 @@ Start a five-minute **Trace** and choose **Review destinations** to see every re
 
 On a test page you control, turn on **Follow a generated test address** and **Also check its SHA-256 hash** before starting. In this fictional example, one request contained the address and the next contained its hash. Only the separate local receiver can confirm what arrived in the exercise.
 
-[Try the local example](docs/stage-18.md) · [Test results and checksums](docs/stage-18-validation.md) · [Pilot guide](docs/stage-18-pilot.md) · [Privacy](docs/privacy.md)
+[Try the local example](docs/stage-18.md) · [Test results and checksums](docs/stage-18-validation.md) · [Windows results](docs/stage-18-validation.md#windows-verification) · [Pilot guide](docs/stage-18-pilot.md) · [Privacy](docs/privacy.md)
 
 ![Fictional Trace watch with an address match at media.test and a SHA-256 match at cdn.test](docs/screenshots/stage-18-destinations.png)
 

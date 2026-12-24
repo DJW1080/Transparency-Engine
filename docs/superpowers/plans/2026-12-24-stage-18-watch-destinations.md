@@ -135,7 +135,7 @@ Start with the Edge regression checks so the baseline is measurable. Tasks 2 and
   ```
 
 - [x] Scope the workflow branch guard, concurrency group and paths to Stage 18, including both package versions. Keep all eight Windows jobs, previous checks and time limits.
-- [ ] On a requested hosted run require eight full successes, **404 protection cycles, 192 independent observer cases and 168 receiver checks** counted once per successful configuration. Report new fixture arrivals separately. Do not substitute pinned for current or include failed, replayed or focused runs in these totals.
+- [x] [Windows verification](../../stage-18-validation.md#windows-verification) completed with eight full successes, **404 protection cycles, 192 independent observer cases and 168 receiver checks** counted once per successful configuration. The 24 hash arrivals were counted separately. Pinned and current Edge passed separately. The totals exclude failed, replayed and focused runs.
 - [x] Document actual versions, hashes, successes on first attempt, all failures, causes still open and unresolved hands-on work. Commit the candidate builds and evidence separately from later hosted results. Record the two-clean-matrix reliability target independently of eventual passes.
 - [ ] Complete physical and participant checks before recommending wider use.
 
