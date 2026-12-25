@@ -2,6 +2,18 @@
 
 Open the shield to see a page's network activity and canvas signals, change protection and save a signed receipt. The Firefox, Chrome and Microsoft Edge desktop pilots run locally without an account. Each browser profile has its own settings and signing key.
 
+## Stage 20 · What did the page do around my action?
+
+**0.20.0 unsigned desktop test builds** · [Firefox](output/transparency-engine-0.20.0-firefox.zip) · [Chrome](output/transparency-engine-0.20.0-chrome.zip) · [Edge](output/transparency-engine-0.20.0-edge.zip)
+
+In **Trace**, enable a read option and start a watch. Choose **Mark & go to tab**, try one action, then choose **Compare activity**. Page reports and browser requests appear separately. **Inspect first** points to a change worth checking. Open any nonzero count to see its original rows and nearby activity.
+
+This local example shows a field read and a fetch call on both sides of the mark. The browser saw one request each time. Only the second matched the generated test address. Timing cannot identify the source field or prove delivery.
+
+[Try both examples](docs/stage-20.md) · [Checks and hashes](docs/stage-20-validation.md) · [Pilot guide](docs/stage-20-pilot.md) · [Privacy](docs/privacy.md)
+
+![One request on each side of the mark. The generated test address matches only after the mark.](docs/screenshots/stage-20-comparison.png)
+
 ## Stage 19 · What changed after the mark?
 
 **0.19.0 unsigned desktop test builds** · [Firefox](output/transparency-engine-0.19.0-firefox.zip) · [Chrome](output/transparency-engine-0.19.0-chrome.zip) · [Edge](output/transparency-engine-0.19.0-edge.zip)

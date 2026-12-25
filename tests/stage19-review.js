@@ -20,7 +20,7 @@ async function markedRequests({task, secrets, legacyFirefox = false, exercise = 
   const filter = $("#filter");
   const rows = () => all("#traceReview [data-row]");
   const row = id => $('#traceReview [data-row="' + id + '"]');
-  const countButton = (first, side) => $('#comparison [data-first="' + first + '"][data-period="' + side + '"]');
+  const countButton = (first, side) => $('#comparisonRows [data-first="' + first + '"][data-period="' + side + '"]');
   const control = name => $('#traceReview [data-review="' + name + '"]');
   function checkDOM() {
     const inputs = all("input,textarea,select").filter(el => el !== $("#testAddress")).map(el => el.value);
@@ -87,8 +87,8 @@ async function markedRequests({task, secrets, legacyFirefox = false, exercise = 
     filter.value = "read";
     filter.dispatchEvent(new Event("change"));
     click($("#finish"));
-    check(!$("#events button") && all("#comparison tbody tr").length === 2, "filtered comparison");
-    check(all("#comparison button[data-first][data-period]").length === (multi ? 2 : 4),
+    check(!$("#events button") && all("#comparisonRows tr").length === 2, "filtered comparison");
+    check(all("#comparisonRows button[data-first][data-period]").length === (multi ? 2 : 4),
       "missing period controls");
     checkCoverage($("#comparisonCoverage"));
     if (off) check($("#comparisonScope").innerText.includes("Exact address only") &&

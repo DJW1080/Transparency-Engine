@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import { retainedRows, runBurst } from "./eviction.js";
 import { installActionProbe } from "./stage12-probe.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -17,89 +18,62 @@ const ctx = await chromium.launchPersistentContext(join(temporary, "profile"), {
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1", "--no-proxy-server"]
 });
 
-let timing;
+let timing, messages;
 async function startProbe(trace) {
-  if (!edge) return;
   // openPanel can see the new URL before the deferred extension scripts run.
   await trace.waitForLoadState("domcontentloaded");
   timing = await trace.evaluateHandle(installActionProbe);
 }
 
+async function restoreHook(handle) {
+  try { await handle.evaluate(p => p.restore()); }
+  finally { await handle.dispose(); }
+}
+
 async function stopProbe() {
-  if (!timing) return;
-  const probe = timing;
-  timing = null;
-  try { await probe.evaluate(p => p.restore()); }
-  finally { await probe.dispose(); }
+  const probe = timing, recorder = messages;
+  timing = messages = null;
+  try { if (recorder) await restoreHook(recorder); }
+  finally { if (probe) await restoreHook(probe); }
 }
 
 async function checkEviction(page, trace) {
   let reason = "driver";
-  async function burst(count) {
-    // Playwright's default timeout does not bound evaluate() itself.
-    let timer;
-    try {
-      const failure = await Promise.race([page.evaluate(async count => {
-        async function hit() {
-          const signal = AbortSignal.timeout(5000);
-          let response;
-          try { response = await fetch("/hits", {cache:"no-store", signal}); }
-          catch { return signal.aborted ? "timeout" : "fetch"; }
-          if (response.status !== 200) return "status";
-          try {
-            if (!/^\d+$/.test(await response.text())) return "body";
-          } catch { return signal.aborted ? "timeout" : "body"; }
-        }
-        for (let i = 0; i < count; i += 4) {
-          const batch = await Promise.all(Array.from({length:Math.min(4, count - i)}, hit));
-          const failed = batch.find(Boolean);
-          if (failed) return failed;
-        }
-      }, count), new Promise(resolve => {
-        timer = setTimeout(() => resolve("timeout"), 20000);
-      })]);
-      if (failure) {
-        if (["fetch", "status", "body", "timeout"].includes(failure)) reason = failure;
-        throw Error("Eviction requests failed");
-      }
-    } finally { clearTimeout(timer); }
-  }
-  async function checkRows(retained, dropped) {
-    // A prior clock warning can remain the first explanation in #actionStatus.
-    reason = "discard";
-    await trace.waitForFunction(({retained, dropped}) => {
-      const gaps = document.querySelector("#gaps");
-      const lost = gaps.textContent.match(/\b(\d+) older entries were discarded\./);
-      return document.querySelector("#counts").textContent === retained + " requests" &&
-        (dropped ? !gaps.hidden && Number(lost?.[1]) === dropped : !gaps.textContent.includes("discarded"));
-    }, {retained, dropped}, {polling:100});
-    reason = "driver";
-  }
   try {
-    await checkRows(10, 0);
-    await burst(190);
-    await checkRows(200, 0);
-
-    // Keep an actual picker and detail link open across the first loss.
-    await trace.locator("#actionResults article button").first().click();
-    await trace.locator("#actionRows button[data-id]").first().click();
-    await trace.locator("#details button").waitFor();
-    for (const [count, dropped] of [[1, 1], [9, 10]]) {
-      await burst(count);
-      await checkRows(200, dropped);
+    for (const [count, retained, dropped] of [[0,10,0], [190,200,0], [1,200,1], [9,200,10]]) {
+      if (count) {
+        reason = await runBurst(page, count);
+        if (reason) throw Error();
+      }
+      reason = "discard";
+      await trace.waitForFunction(retainedRows, {retained, dropped}, {polling:100});
       reason = "withdrawal";
       const results = trace.locator("#actionResults");
       assert(await results.isVisible());
-      const text = await results.innerText();
-      assert.match(text, /Inconclusive/);
-      assert.doesNotMatch(text, /Only in action period|Already varied|Outcome changed|Same counts and outcomes/);
-      const stale = "#actionBox article, #actionResults button, #actionRows button, #details button, #details a";
+      if (!dropped) {
+        // All ten contributing requests must still have their count controls.
+        assert.equal(await results.locator("article").count(), 4);
+        assert.deepEqual((await results.locator("button").allTextContents()).sort(),
+          ["1","1","1","1","1","1","1","1","2"]);
+        if (retained === 200) {
+          // Keep an actual picker and detail link open across the first loss.
+          await results.locator("article button").first().click();
+          await trace.locator("#actionRows button[data-id]").first().click();
+          await trace.locator("#details button").waitFor();
+        }
+        continue;
+      }
+      assert.deepEqual(await results.locator("h3").allTextContents(), ["Inconclusive"]);
+      assert.doesNotMatch(await results.innerText(),
+        /Only in action period|Already varied|Outcome changed|Same counts and outcomes/);
+      assert(await trace.locator("#actionRows").isHidden());
+      const stale = "#actionBox article, #actionResults button, #actionResults a, #actionRows > *, " +
+        "#details button, #details a, #traceReview button, #traceReview a";
       assert.equal(await trace.locator(stale).count(), 0);
-      reason = "driver";
     }
-  } catch (error) {
+  } catch {
     console.log("Stage 12 eviction", reason);
-    throw error;
+    throw Error("Stage 12 eviction " + reason);
   }
 }
 
@@ -111,7 +85,9 @@ try {
   const worker = ctx.serviceWorkers().find(predicate) ?? await ctx.waitForEvent("serviceworker", { predicate });
   const page = ctx.pages()[0];
   await page.goto(site);
-  if (edge) assert.match(await page.evaluate(() => navigator.userAgent), /Edg\//);
+  const agent = await page.evaluate(() => navigator.userAgent);
+  assert.match(agent, /Chrome\//);
+  assert.equal(/Edg\//.test(agent), edge);
   const tabId = await worker.evaluate(async site => (await chrome.tabs.query({})).find(t => t.url === site)?.id, site);
   assert(Number.isInteger(tabId));
 
@@ -138,14 +114,14 @@ try {
   let trace = await openPanel("#trace","trace.html");
   await trace.uncheck("#canvas");
   assert(await trace.isDisabled("#start"));
-  const messages = await trace.evaluateHandle(() => {
+  messages = await trace.evaluateHandle(() => {
     const sent = [];
-    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    const send = chrome.runtime.sendMessage;
     chrome.runtime.sendMessage = (msg, ...args) => {
       sent.push(msg.type);
-      return send(msg, ...args);
+      return send.call(chrome.runtime, msg, ...args);
     };
-    return sent;
+    return {sent, restore() { chrome.runtime.sendMessage = send; }};
   });
   await startProbe(trace);
   await trace.click("#actionCheck");
@@ -189,7 +165,7 @@ try {
       assert.equal(await trace.innerText("#beginPeriod"), i === 2 ? "Start action period" : "Start quiet check " + (i+1));
       assert.match(await trace.innerText("#actionInstruction"), /10 seconds/);
       console.log("Stage 12 control", scenario, "period", i + 1);
-      if (edge) await timing.evaluate(p => p.begin());
+      await timing.evaluate(p => p.begin());
       const started = Date.now();
       await trace.click("#beginPeriod");
       await trace.waitForFunction(() => document.title.includes("Stay on page"), null, {polling:100});
@@ -212,7 +188,7 @@ try {
         null, {polling:100, timeout:14000});
       // Only emit known reasons, never copy page or assertion text into CI.
       const status = await trace.innerText("#actionStatus");
-      const lead = edge ? await timing.evaluate(p => p.finish()) : null;
+      const lead = await timing.evaluate(p => p.finish());
       if (lead) console.log("Stage 12 future lead", scenario, "period", i + 1, lead);
       for (const [reason, message] of [
         ["future", "A request appeared to start after it was received."],
@@ -244,9 +220,10 @@ try {
   }
   // The first Trace number also exists in ordinary activity, with a
   // different meaning. Opening the evidence must not act on that ID.
-  const sent = await messages.jsonValue();
+  const sent = await messages.evaluate(p => p.sent);
   assert.deepEqual(sent, Array(6).fill("traceMode"));
-  await messages.dispose();
+  await restoreHook(messages);
+  messages = null;
   const privateMarkers = /quiet [12]|action period|check one action|actionOnly|quietOnly|actionCheck|actionYes|actionNo|"(?:periods?|periodIndex|confirmed|confirmation|durationMs|comparison)"\s*:/i;
   const clean = value => assert.doesNotMatch(JSON.stringify(value), privateMarkers);
   clean(await trace.evaluate(async () => [await chrome.storage.local.get(null), await chrome.storage.session.get(null)]));
@@ -276,22 +253,21 @@ try {
   await print.close();
   await popup.click("#back");
   await trace.bringToFront();
-  if (edge) {
+  {
     // Freeze receipt time after the last boundary. Fetch only the shop HTML
     // so its new start is in the future without repeating the shop action.
     await timing.evaluate(p => p.begin());
     const restore = await trace.evaluateHandle(() => {
       const now = Date.now, received = now();
       Date.now = () => received;
-      return () => { Date.now = now; };
+      return {restore() { Date.now = now; }};
     });
     try {
       await new Promise(resolve => setTimeout(resolve, 100));
       await page.evaluate(() => fetch(location.href).then(response => response.text()));
       await trace.locator("#actionStatus").filter({hasText:"A request appeared to start after it was received."}).waitFor();
     } finally {
-      await restore.evaluate(reset => reset());
-      await restore.dispose();
+      await restoreHook(restore);
     }
     const lead = await timing.evaluate(p => p.finish());
     assert(lead, "Missing injected future-start diagnostic");
@@ -354,15 +330,18 @@ try {
   await trace.locator("#beginPeriod:enabled").waitFor();
   // Simulate access disappearing at the first boundary, without changing
   // the browser's actual host permissions for the following navigation.
-  await trace.evaluate(() => {
+  const permission = await trace.evaluateHandle(() => {
     const contains = chrome.permissions.contains;
     chrome.permissions.contains = async () => {
       chrome.permissions.contains = contains;
       return false;
     };
+    return {restore() { chrome.permissions.contains = contains; }};
   });
-  await trace.click("#beginPeriod");
-  await trace.locator("#live").waitFor({state:"hidden"});
+  try {
+    await trace.click("#beginPeriod");
+    await trace.locator("#live").waitFor({state:"hidden"});
+  } finally { await restoreHook(permission); }
   assert.equal(await trace.textContent("#actionResults"), "");
   await trace.bringToFront();
   await trace.click("#actionCheck");
@@ -393,7 +372,7 @@ try {
   await inspectPattern("localhost", "GET", "fetch or XHR", [1,1,1], "Outcome changed");
   await inspectPattern("localhost", "POST", "fetch or XHR", [1,1,1], "Same counts and outcomes");
   await inspectPattern("127.0.0.1", "GET", "fetch or XHR", [0,0,1], "Only in action period");
-  if (edge) console.log("Verified Stage 12 fresh clean comparison after injection.");
+  console.log("Verified Stage 12 fresh clean comparison after injection.");
 
   await checkEviction(page, trace);
   assert.deepEqual(errors, []);

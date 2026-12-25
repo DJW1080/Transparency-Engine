@@ -18,7 +18,7 @@ test("Edge builds separately with the same protection and permissions as Chrome"
   const original = file("chrome/manifest.json");
   assert.deepEqual(file("chrome/LICENSE"), readFileSync(join(dir,"LICENSE")));
   const chrome = JSON.parse(original);
-  assert.equal(chrome.version, "0.19.0");
+  assert.equal(chrome.version, "0.20.0");
   build("--edge");
   assert.equal(readdirSync(join(dir, "output/chrome")).length,55);
   assert.equal(readdirSync(join(dir, "output/edge")).length,55);

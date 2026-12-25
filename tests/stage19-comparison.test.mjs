@@ -102,7 +102,7 @@ test("cutoff survives a tie and late start", t => {
   assert.equal(log.events[0].chain, log.events[1].chain);
   assert(log.network({...second, statusCode:200, fromCache:true}, "complete"));
   start(log, "https://media.test/three", {timeStamp:900});
-  assert.deepEqual(TraceReview.compared(log.events, log.comparison), {state:"ok", groups:[group]});
+  assert.deepEqual(TraceReview.compared(log.events, log.comparison), {state:"ok", groups:[group], reports:[]});
 });
 
 test("empty watch after Clear", () => {
@@ -113,7 +113,7 @@ test("empty watch after Clear", () => {
   assert.deepEqual(compare(log), []);
   assert.deepEqual([log.comparison.markId, log.comparison.throughId], [2, 0]);
   start(log, "https://media.test");
-  assert.deepEqual(TraceReview.compared(log.events, log.comparison), {state:"ok", groups:[]});
+  assert.deepEqual(TraceReview.compared(log.events, log.comparison), {state:"ok", groups:[], reports:[]});
   log.resetComparison();
   assert(log.mark());
   assert.deepEqual(compare(log)[0].before.ids, [2]);

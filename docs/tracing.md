@@ -1,5 +1,7 @@
 # Trace my data
 
+In **0.20.0**, [compare page reports and browser requests](stage-20.md) around one mark. Enable a read option before starting, choose **Mark & go to tab**, try one action, then choose **Compare activity**. **Inspect first** focuses one suggested change per source. Choose a nonzero total, **View row**, then **Nearby requests** or **Nearby page reports**. These views stop at Compare and can span the mark. Timing cannot prove a connection. With all read options off, the control remains **Compare requests**.
+
 In **0.19.0**, [compare what matched before and after a mark](stage-19.md). Choose **Mark & go to tab**, try one action, then choose **Compare requests**. Each count opens the complete list for that period. **Close review** returns to the count, keeping the timeline filter and selection. For another comparison from scratch, choose **Clear rows**.
 
 In **0.18.0**, choose [**Review destinations**](stage-18.md) during an ordinary watch to group every retained request by hostname. This includes requests hidden by filters and requests outside the nearby window. The counts stop at the displayed row until you refresh. Each step of a redirect counts separately.

@@ -601,13 +601,28 @@
     }
   }
 
+  const comparisonTables = () => [$("reportRows"), $("comparisonRows")];
+  function validComparison(log) {
+    const projection = TraceReview.compared(log.events, log.comparison);
+    if (projection.state === "ok" && !log.dropped) return projection;
+    showComparison(log, projection);
+    return null;
+  }
+  function canUseComparison(control, container, comparison) {
+    return !control.disabled && container.contains(control) && watch?.log?.comparison === comparison &&
+      current(watch, watch.generation) && validComparison(watch.log);
+  }
+
   function comparisonRow(group, comparison) {
     const {firstId, method, type, before, after} = group;
-    const host = groupName(group);
+    const report = Boolean(group.api);
+    const title = report ? name(group) : groupName(group);
+    const label = report ? title : [title, method, resource(type)].join(" · ");
     const row = document.createElement("tr");
-    const heading = make("th", host);
+    const heading = make("th", title);
     heading.scope = "row";
-    heading.append(make("small", method + " · " + resource(type)));
+    heading.tabIndex = -1;
+    if (!report) heading.append(make("small", method + " · " + resource(type)));
     if (!before.ids.length || !after.ids.length) {
       heading.append(make("span", before.ids.length ? "Only before" : "Only after"));
     }
@@ -617,40 +632,89 @@
       const total = side.ids.length;
       const cell = document.createElement("td");
       if (total) {
-        const notes = periodNotes(side, watch.reviewOptions);
+        const notes = report ? [] : periodNotes(side, watch.reviewOptions);
         const link = make("button", String(total));
         link.dataset.first = firstId;
         link.dataset.period = period;
         link.disabled = !$("traceReview").hidden;
         link.setAttribute("aria-controls", "traceReview");
-        link.setAttribute("aria-label", [periodLabel(period), host, method, resource(type),
-          total + (total === 1 ? " request" : " requests"), ...notes].join(" · "));
+        const noun = report ? "report" : "request";
+        link.setAttribute("aria-label", [periodLabel(period), label, total + " " + noun + (total === 1 ? "" : "s"),
+          ...notes].join(" · "));
         link.onclick = () => {
-          if (link.disabled || !$("comparisonRows").contains(link) || watch?.log?.comparison !== comparison ||
-              !current(watch, watch.generation) || !validComparison(watch.log)) return;
+          if (!canUseComparison(link, $(report ? "reportRows" : "comparisonRows"), comparison)) return;
           review.openComparison(comparison, firstId, period);
           updateDestinations();
           showDetails();
         };
         cell.append(link);
-        if (side.test.exact || side.test.sha256 || side.test.both) cell.className = "periodMatch";
+        if (!report && (side.test.exact || side.test.sha256 || side.test.both)) cell.className = "periodMatch";
         for (const note of notes) cell.append(make("span", note));
       } else cell.textContent = "0";
       row.append(cell);
     }
     return row;
   }
-  function validComparison(log) {
-    const projection = TraceReview.compared(log.events, log.comparison);
-    if (projection.state === "ok") return true;
-    showComparison(log, projection);
-    return false;
+
+  function guideEntry(source, summary, groups, table, comparison, enabled) {
+    const reports = source === "reports";
+    const title = reports ? "Page reports" : "Browser requests";
+    const entry = document.createElement("div");
+    const {changed, firstId, reason, incomplete} = summary;
+    const noun = reports ? "report" : "request";
+    entry.append(make("h4", title));
+    if (!enabled) entry.append(make("p", "Page reports were off."));
+    else if (!groups.length) entry.append(make("p", reports ?
+      "No page reports observed in either period. The page can hide or imitate reports." :
+      "No browser requests were observed in either period. Some activity can be missed."));
+    else if (!changed) {
+      const message = make("p", "");
+      if (incomplete) message.textContent = "See the query check limits above.";
+      else message.dataset.equality = source;
+      entry.append(message);
+    } else {
+      const index = groups.findIndex(group => group.firstId === firstId);
+      const group = groups[index];
+      const label = reports ? name(group) : [groupName(group), group.method, resource(group.type)].join(" · ");
+      entry.append(make("p", changed + " " + noun + (changed === 1 ? " group changed." : " groups changed.")),
+        make("strong", label + " · " + group.before.ids.length + " before, " + group.after.ids.length + " after"));
+      if (reason === "test" || reason === "query") {
+        const check = {test:reason === "test", hashTest:watch.reviewOptions.hashTest, query:reason === "query"};
+        for (const side of ["before","after"]) {
+          entry.append(make("p", (side === "before" ? "Before" : "After") + " · " +
+            periodNotes(group[side], check).join(" · ")));
+        }
+      }
+      const inspect = make("button", "Inspect first");
+      inspect.dataset.inspect = source;
+      inspect.disabled = !$("traceReview").hidden;
+      inspect.setAttribute("aria-label", "Inspect first · " + title + " · " + label);
+      inspect.onclick = () => {
+        if (!canUseComparison(inspect, $("comparisonGuide"), comparison)) return;
+        const heading = table.children[index].firstElementChild;
+        heading.focus({preventScroll:true});
+        heading.scrollIntoView({block:"center"});
+      };
+      entry.append(inspect);
+    }
+    return entry;
   }
 
-  function updateCoverage() {
+  // A later coverage warning can qualify an equality statement. It cannot
+  // reorder the tables or replace an Inspect first button holding focus.
+  function updateCoverage(guide) {
     const result = watch?.log?.comparison;
-    const warning = result ? TraceReviewView.coverage(watch, result.throughId, true) : "";
+    const warning = result ? TraceReviewView.coverage(watch, result.throughId, guide) : "";
     if ($("comparisonCoverage").textContent !== warning) $("comparisonCoverage").textContent = warning;
+    for (const note of $("comparisonGuide").querySelectorAll("[data-equality]")) {
+      const {test, query} = watch.reviewOptions;
+      const reports = note.dataset.equality === "reports";
+      const limited = watch.partial || watch.log.missingId || (reports ? watch.limited : watch.accessWarning);
+      const text = limited ? "Coverage is limited. Compare the original rows." :
+        reports ? "The recorded report counts were the same." :
+        test || query ? "The recorded counts and checks were the same." : "The recorded request counts were the same.";
+      if (note.textContent !== text) note.textContent = text;
+    }
   }
 
   function showComparison(log, projection = log.comparison && TraceReview.compared(log.events, log.comparison)) {
@@ -660,16 +724,23 @@
       log.resetComparison();
     }
     const result = log.comparison;
+    const options = watch?.reviewOptions || {};
+    const categories = [options.email && "Email fields", options.canvas && "Canvas images",
+      options.audio && "Audio buffers"].filter(Boolean);
+    const reports = categories.length > 0;
+    const action = reports ? "Compare activity" : "Compare requests";
     $("mark").hidden = log.marked || Boolean(log.dropped);
     $("finish").hidden = !log.marked || Boolean(result);
+    $("finish").textContent = action;
     $("resetComparison").hidden = !log.marked;
     $("resetComparison").textContent = result ? "Reset comparison" : "Cancel";
     $("compareTitle").textContent = result ? "Before and after the mark" :
-      log.marked ? "Watching after the mark" : "Compare requests";
+      log.marked ? "Watching after the mark" : action;
     $("comparison").hidden = !result;
-    $("comparisonRows").replaceChildren();
-    $("comparisonScope").textContent = result ? comparisonScope(watch.reviewOptions) : "";
-    updateCoverage();
+    $("comparisonGuide").replaceChildren();
+    for (const table of comparisonTables()) table.replaceChildren();
+    $("reportTable").hidden = $("requestTable").hidden = true;
+    $("comparisonScope").textContent = $("comparisonCoverage").textContent = "";
     $("beforeTime").textContent = $("afterTime").textContent = "";
     const hint = $("compareHint");
     if (log.dropped) {
@@ -681,14 +752,24 @@
     } else if (!result) {
       hint.textContent = log.marked ?
         "Do one thing on the page, then return here to compare." :
-        "Before includes requests since Start or Clear rows. Mark just before one action.";
+        "Before includes " + (reports ? "page reports and " : "") + "requests since Start or Clear rows. Mark just before one action.";
     } else {
       $("beforeTime").textContent = duration(result.beforeMs);
       $("afterTime").textContent = duration(result.afterMs);
-      hint.textContent = projection.groups.length ?
-        "Select a count to inspect every request in that period. Counts stay fixed, including requests hidden by the filter." :
-        "No browser requests were observed in either period. Some activity can be missed.";
-      $("comparisonRows").replaceChildren(...projection.groups.map(group => comparisonRow(group, result)));
+      hint.textContent = "Counts use arrival order through Compare, including rows hidden by the filter. " +
+        "Select a count to inspect its rows.";
+      $("comparisonScope").textContent = (reports ? categories.join(", ") + " and network call reports · " : "") +
+        comparisonScope(options);
+      const guide = TraceReview.guide(projection, options);
+      for (const [source, groups, table, box] of [
+        ["reports", projection.reports, $("reportRows"), $("reportTable")],
+        ["requests", projection.groups, $("comparisonRows"), $("requestTable")]
+      ]) {
+        box.hidden = !groups.length;
+        table.replaceChildren(...groups.map(group => comparisonRow(group, result)));
+        $("comparisonGuide").append(guideEntry(source, guide[source], groups, table, result, source === "requests" || reports));
+      }
+      updateCoverage(guide);
     }
   }
   // Both views resolve the original observation from the active watch.
@@ -714,7 +795,7 @@
       outcome.append(stages, make("p", info.delivery));
       const separate = log.markId && Policy.canonicalHost(event.host) !== event.host;
       const frequency = info.frequency + " retained " + (info.frequency === 1 ? "request" : "requests") +
-        " with this host, method and type" + (log.markId ? " across both periods." : ".");
+        " with this host, method and type" + (log.markId ? " across both periods through Compare." : ".");
       const live = make("div","");
       live.className = "liveEvidence";
       panel.append(live);
@@ -756,8 +837,15 @@
       panel.append(make("h4","What you can do"), make("p",info.advice),
         make("p","To limit future requests, select the request in the shield and review its block options. Blocking may interrupt the site."));
     } else {
-      panel.append(make("b",script(event)), make("p",info.data),
-        make("p",info.frequency + " retained " + (info.frequency === 1 ? "report" : "reports") + " for this API."),
+      const explanation = !log.markId ? info.data : event.kind === "call" ?
+        "The page reported a network API call. Its arguments, destination and outcome are unknown." :
+        TraceLog.isAudio(event.api) ?
+          "The page reported access to audio samples. Trace has no samples and cannot tell why they were accessed." :
+          event.api === "email" ? "The page reported an email field read. This may be a local input check." :
+          "The page reported access to a drawing. Trace has no pixels and cannot tell why they were accessed.";
+      panel.append(make("b",script(event)), make("p",explanation),
+        make("p",info.frequency + " retained " + (info.frequency === 1 ? "report" : "reports") +
+          " for this API" + (log.markId ? " across both periods through Compare." : ".")),
         make("p",info.limit));
     }
   }
@@ -773,12 +861,18 @@
       const event = events.find(e => e.id === id);
       if (event) evidence(panel, event, {events, markId});
     },
+    invalidComparison() {
+      showComparison(watch.log);
+      updateDestinations();
+      showDetails();
+    },
     restoreComparison(firstId, side) {
       updateDestinations();
       showDetails();
-      const buttons = $("comparisonRows").querySelectorAll("[data-period=" + side + "]");
-      const entry = [...buttons].find(button => Number(button.dataset.first) === firstId);
-      entry?.focus();
+      const buttons = comparisonTables().flatMap(table => [...table.querySelectorAll("[data-period=" + side + "]")]);
+      const entry = buttons.find(button => Number(button.dataset.first) === firstId);
+      entry?.focus({preventScroll:true});
+      entry?.scrollIntoView({block:"nearest"});
     },
     restore(id, mode) {
       if (selected !== id) return;
@@ -806,9 +900,10 @@
       "No requests observed yet. Coverage can be incomplete.";
     open.disabled = !available || !$("traceReview").hidden;
     if (log?.comparison) {
-      for (const button of $("comparisonRows").querySelectorAll("[data-period]")) {
-        button.disabled = !$("traceReview").hidden;
+      for (const table of comparisonTables()) {
+        for (const button of table.querySelectorAll("[data-period]")) button.disabled = !$("traceReview").hidden;
       }
+      for (const button of $("comparisonGuide").querySelectorAll("[data-inspect]")) button.disabled = !$("traceReview").hidden;
     }
     if (!ordinary) {
       open.onclick = null;
@@ -938,7 +1033,10 @@
     if (limited) alerts.push("The 1,000 page report limit was reached. Further page reports are omitted.");
     if (log.dropped) alerts.push(log.dropped + " older entries were discarded.");
     if (!action && !repeat && log.dropped && (!$("mark").hidden || !$("resetComparison").hidden)) showComparison(log);
-    if (log.comparison && validComparison(log)) updateCoverage();
+    if (log.comparison) {
+      const projection = validComparison(log);
+      if (projection) updateCoverage(TraceReview.guide(projection, watch.reviewOptions));
+    }
     $("gaps").hidden = !alerts.length;
     $("gaps").textContent = alerts.join(" ");
     $("counts").textContent = (repeat || action ? ["request"] : ["read","call","request"]).map(kind => {
@@ -990,7 +1088,14 @@
     if (watch?.reviewOptions && watch.log.dropped && !$("resetComparison").hidden) {
       showComparison(watch.log);
     }
-    timer ??= setTimeout(() => { timer = null; render(); }, 120);
+    if (timer != null) return;
+    const session = watch;
+    const pending = setTimeout(() => {
+      if (session !== watch || pending !== timer) return;
+      timer = null;
+      render();
+    }, 120);
+    timer = pending;
   }
   function stop(message) {
     const prior = watch;
@@ -1066,9 +1171,12 @@
       event.addListener(fn, ...args);
       session.cleanup.push(() => event.removeListener(fn));
     };
-    const fail = () => stop("Could not attach to this page. Check website access, reload the page and reopen Trace.");
+    const disconnected = () => { if (watch === session) ended(); };
+    const fail = () => {
+      if (watch === session) stop("Could not attach to this page. Check website access, reload the page and reopen Trace.");
+    };
     const ticket = crypto.randomUUID();
-    const timeout = setTimeout(() => { if (watch === session) fail(); }, 4500);
+    const timeout = setTimeout(fail, 4500);
     session.cleanup.push(() => clearTimeout(timeout));
     function tick() {
       if (watch !== session) return;
@@ -1089,7 +1197,7 @@
       session.port = port;
       const { documentId } = from;
       const log = session.log = TraceLog.create({tabId, documentId, email, canvas, audio, query, test, hashTest, repeat, action, browser:browserName});
-      listen(port.onDisconnect, ended);
+      listen(port.onDisconnect, disconnected);
       listen(port.onMessage, msg => {
         if (watch !== session) return;
         if (Date.now() >= session.until) return tick();
@@ -1154,9 +1262,9 @@
             if (added || newGap || (hadIdentity && log.missingId)) schedule();
           }, filter);
         }
-        listen(api.tabs.onRemoved, id => { if (id === tabId) ended(); });
-        listen(api.tabs.onUpdated, (id,change) => { if (id === tabId && change.url) ended(); });
-        listen(api.permissions.onRemoved, ended);
+        listen(api.tabs.onRemoved, id => { if (id === tabId) disconnected(); });
+        listen(api.tabs.onUpdated, (id,change) => { if (id === tabId && change.url) disconnected(); });
+        listen(api.permissions.onRemoved, disconnected);
         const interval = setInterval(tick, 1000);
         session.cleanup.push(() => clearInterval(interval));
         port.postMessage({watch:mode});
@@ -1164,8 +1272,8 @@
     });
     try {
       const accepted = await api.tabs.sendMessage(tabId, {type:"traceStart",ticket,key}, {frameId:0});
-      if (!accepted && watch === session) fail();
-    } catch { if (watch === session) fail(); }
+      if (!accepted) fail();
+    } catch { fail(); }
   }
 
   for (const id of [...options, "hashTest"]) $(id).onchange = update;
@@ -1211,6 +1319,8 @@
   $("clear").onclick = () => {
     if (!watch?.log || !current(watch, watch.generation)) return;
     review.close();
+    clearTimeout(timer);
+    timer = null;
     watch.log.clear();
     selected = null;
     $("filter").value = "all";
@@ -1220,7 +1330,10 @@
     render();
   };
   $("filter").onchange = () => { review.close(); selected = null; render(); };
-  const returnToPage = () => api.tabs.update(tabId,{active:true}).catch(ended);
+  const returnToPage = () => {
+    const session = watch;
+    return api.tabs.update(tabId,{active:true}).catch(() => { if (session === watch) ended(); });
+  };
   $("return").onclick = returnToPage;
   $("mark").onclick = () => {
     if (!watch?.log || !current(watch, watch.generation) || !watch.log.mark()) return;

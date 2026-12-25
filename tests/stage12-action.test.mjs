@@ -317,6 +317,34 @@ test("the action probe reports a one-tick lead using the original observation cl
   assert.equal(result().groups[0].kind, "inconclusive");
 });
 
+test("one tick still withdraws both findings", t => {
+  const probe = installActionProbe();
+  t.after(() => probe.restore());
+  const {check, send, result} = watch(t);
+  period(check, 1000);
+  period(check, 12000);
+  probe.begin();
+  period(check, 23000, () => {
+    assert(send(23100, {requestId:"a", timeStamp:23100.999}));
+    assert(send(23101, {requestId:"a", statusCode:200}, "complete"));
+    assert(send(23102, {requestId:"b", type:"xmlhttprequest"}));
+    assert(send(23103, {requestId:"b", type:"xmlhttprequest", statusCode:200}, "complete"));
+  });
+  assert.equal(probe.finish(), null);
+  const kinds = () => result().groups.map(group => group.kind);
+  assert.deepEqual(kinds(), ["actionOnly", "actionOnly"]);
+  probe.begin();
+  assert(send(34000, {requestId:"future", timeStamp:34001}));
+  assert.equal(probe.finish(), "1ms");
+  assert.equal(check.periodOf(3), undefined);
+  assert.equal(result().gap, "future");
+  assert.deepEqual(kinds(), ["inconclusive", "inconclusive"]);
+  probe.restore();
+  probe.begin();
+  assert(send(34002, {requestId:"later", timeStamp:34003}));
+  assert.equal(probe.finish(), null);
+});
+
 test("starts stay in their original period across a late response and an intermission", t => {
   const {check, log, send, result} = watch(t);
   period(check, 1000, () => assert(send(1100)));

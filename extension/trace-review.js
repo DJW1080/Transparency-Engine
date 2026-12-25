@@ -80,21 +80,23 @@
     return {state:"ok", groups, total, matched};
   }
 
-  function period(requests, group, side, markId) {
+  function period(remaining, group, side, markId, kind) {
     if (!Array.isArray(group[side])) return null;
-    const result = {ids:[],
+    const result = kind === "request" ? {ids:[],
       test:{exact:0, sha256:0, both:0, none:0, skipped:0, unchecked:0, off:0},
-      query:{possibleEmail:0, none:0, skipped:0, off:0}};
+      query:{possibleEmail:0, none:0, skipped:0, off:0}} : {ids:[]};
     let last = 0;
     for (const id of group[side]) {
-      const row = requests.get(id);
-      if (!row || id <= last || (id < markId) !== (side === "before") ||
-          recognisedHost(row.host) !== group.host || row.method !== group.method || row.type !== group.type) return null;
-      const {test, query} = hints(row);
+      const row = remaining.get(id);
+      if (row?.kind !== kind || id <= last || (id < markId) !== (side === "before")) return null;
+      if (kind === "request") {
+        if (recognisedHost(row.host) !== group.host || row.method !== group.method || row.type !== group.type) return null;
+        const {test, query} = hints(row);
+        result.test[test]++;
+        result.query[query]++;
+      } else if (row.api !== group.api) return null;
       result.ids.push(id);
-      result.test[test]++;
-      result.query[query]++;
-      requests.delete(id);
+      remaining.delete(id);
       last = id;
     }
     return result;
@@ -102,9 +104,9 @@
 
   function compared(events, comparison) {
     const missing = {state:"missing"};
-    const {markId, throughId, rows} = comparison ?? {};
+    const {markId, throughId, rows, reports:reportRows} = comparison ?? {};
     const range = rowsThrough(events, throughId);
-    if (!range || !validId(markId) || !Array.isArray(rows) ||
+    if (!range || !validId(markId) || !Array.isArray(rows) || !Array.isArray(reportRows) ||
         (range.at(-1)?.id ?? 0) !== throughId) return missing;
     // Clear keeps numbering rows. An empty watch has no cutoff row and
     // its next arrival, if any, starts at the mark.
@@ -112,16 +114,14 @@
       if (events.length && events[0].id !== markId) return missing;
     } else if (markId !== throughId + 1 && !range.some(row => row.id === markId)) return missing;
 
-    // Consume every request once. An absent ID or any request left over
-    // invalidates the entire comparison, including the other period.
-    const requests = new Map();
-    for (const row of range) if (row.kind === "request") requests.set(row.id, row);
+    // Consume each observation exactly once across both tables and periods.
+    const remaining = new Map(range.map(row => [row.id, row]));
     const groups = [], keys = new Set();
     for (const group of rows) {
       if ((group?.host !== null && typeof group?.host !== "string") || typeof group.method !== "string" ||
           typeof group.type !== "string") return missing;
-      const before = period(requests, group, "before", markId);
-      const after = period(requests, group, "after", markId);
+      const before = period(remaining, group, "before", markId, "request");
+      const after = period(remaining, group, "after", markId, "request");
       if (!before || !after) return missing;
       const firstId = before.ids[0] ?? after.ids[0];
       const host = recognisedHost(group.host);
@@ -132,11 +132,64 @@
       keys.add(key);
       groups.push({firstId, host, method, type, before, after});
     }
-    if (requests.size) return missing;
+    const reports = [];
+    let previous = -1;
+    for (const group of reportRows) {
+      const {kind, api} = group ?? {};
+      const index = TraceLog.reportIndex(kind, api);
+      if (index <= previous) return missing;
+      previous = index;
+      const before = period(remaining, group, "before", markId, kind);
+      const after = period(remaining, group, "after", markId, kind);
+      if (!before || !after) return missing;
+      const firstId = before.ids[0] ?? after.ids[0];
+      if (!firstId) return missing;
+      reports.push({kind, api, firstId, before, after});
+    }
+    if (remaining.size) return missing;
     const hasMatch = group => matchHints.some(hint => group.before.test[hint] || group.after.test[hint]);
     const increase = group => group.after.ids.length - group.before.ids.length;
     groups.sort((a, b) => hasMatch(b) - hasMatch(a) || increase(b) - increase(a) || a.firstId - b.firstId);
-    return {state:"ok", groups};
+    return {state:"ok", groups, reports};
+  }
+
+  function summary(changes, incomplete = false) {
+    return {changed:changes.length, firstId:changes[0]?.firstId ?? null,
+      reason:changes[0]?.reason ?? null, incomplete};
+  }
+
+  function guide({groups, reports}, options) {
+    const requests = [], pages = [];
+    let incomplete = false;
+    for (const {firstId, before, after} of groups) {
+      const sides = [before, after];
+      const testGap = sides.some(({test}) => test.skipped || test.unchecked || test.off);
+      const queryGap = sides.some(({query}) => query.skipped || query.off);
+      if ((options.test && testGap) || (options.query && queryGap)) incomplete = true;
+
+      // A gap invalidates only that check. One-sided activity can support
+      // a change in starts, never a change in matches.
+      const both = before.ids.length && after.ids.length;
+      const difference = Math.abs(after.ids.length - before.ids.length);
+      let reason;
+      if (both && options.test && !testGap && matchHints.some(key => before.test[key] !== after.test[key])) {
+        reason = "test";
+      } else if (both && options.query && !queryGap && before.query.possibleEmail !== after.query.possibleEmail) {
+        reason = "query";
+      } else if (difference) reason = "starts";
+      if (reason) requests.push({firstId, reason, difference});
+    }
+    const priority = ["test", "query", "starts"];
+    requests.sort((a, b) => priority.indexOf(a.reason) - priority.indexOf(b.reason) ||
+      b.difference - a.difference || a.firstId - b.firstId);
+
+    for (const {firstId, before, after} of reports) {
+      const difference = Math.abs(after.ids.length - before.ids.length);
+      if (difference) pages.push({firstId, reason:"reports", difference});
+    }
+    // Stable sort preserves the report table order for ties.
+    pages.sort((a, b) => b.difference - a.difference);
+    return {requests:summary(requests, incomplete), reports:summary(pages)};
   }
 
   function nearby(events, anchorId, throughId) {
@@ -189,5 +242,5 @@
     return {state:"ok", steps:observed, nextUnknown:redirected};
   }
 
-  globalThis.TraceReview = Object.freeze({destinations, compared, nearby, steps, isMatch});
+  globalThis.TraceReview = Object.freeze({destinations, compared, guide, nearby, steps, isMatch});
 })();

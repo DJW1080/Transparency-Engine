@@ -65,11 +65,31 @@ button:disabled {opacity:.55;cursor:default}
 #clock {font-variant-numeric:tabular-nums;color:#087359}
 #live {margin-top:16px}
 #compareBox {padding:16px 20px;border-radius:10px;border:1px solid #ccdef2;background:#f6faff;margin-bottom:26px}
+#compareBox>.line>div:first-child {flex:1 1 380px}
 #compareTitle {font-size:18px;letter-spacing:-.02em}
 #compareHint {margin:4px 0 0}
 #mark,#finish {background:var(--blue);color:white;border-color:transparent}
 #mark:hover,#finish:hover {background:#004388}
-.compareScroll {max-height:32vh;overflow:auto;margin:14px 0 10px;border:1px solid var(--line);border-radius:7px}
+.comparisonTimes {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 22px;margin:14px 0 0;font-variant-numeric:tabular-nums}
+.comparisonTimes strong span {color:#0757a9;margin-left:3px}
+.comparisonTimes>span {font-size:13px;color:var(--muted)}
+#comparison h3 {font-size:16px;margin:17px 0 7px}
+#comparisonGuide {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));
+  gap:16px 26px;
+  padding:14px 0;
+  border-block:1px solid #ccdef2;
+  font-size:14px;
+  overflow-wrap:anywhere;
+}
+#comparisonGuide>div {border-left:3px solid #8461bb;padding-left:13px}
+#comparisonGuide>div:last-child {border-color:var(--blue)}
+#comparisonGuide h4 {font-size:15px;margin:0}
+#comparisonGuide p {margin:2px 0;color:#364d67}
+#comparisonGuide strong {display:block;margin-top:6px;font-weight:600}
+#comparisonGuide button {margin-top:8px;padding:6px 12px;color:#074f9e;border-color:#92b8df}
+.compareScroll {max-height:max(10rem,32vh);overflow:auto;margin:0 0 8px;border:1px solid var(--line);border-radius:7px;scroll-padding-top:3rem}
 #comparison table {min-width:0;table-layout:fixed;white-space:normal;background:white;font-size:14px}
 #comparison thead th {position:sticky;top:0;border-top:0}
 #comparison thead th:first-child {width:38%}
@@ -77,6 +97,7 @@ button:disabled {opacity:.55;cursor:default}
 #comparison :is(th,td) {vertical-align:middle;overflow-wrap:anywhere;padding:7px 14px}
 #comparison small {font-weight:450;color:var(--muted);font-size:13px;margin-left:10px}
 #comparison tbody th {background:white;color:var(--ink)}
+#comparison tbody th:focus {outline:3px solid var(--blue);outline-offset:-3px;background:#edf6ff}
 #comparison th span {display:inline-block;margin-left:12px;font-size:12px;color:#126555}
 #comparison td {color:var(--muted)}
 #comparison td button {min-width:40px;color:var(--blue);border-color:#bfd4ed;padding:5px 10px}
@@ -85,8 +106,8 @@ button:disabled {opacity:.55;cursor:default}
 #comparison td.periodMatch button {color:#06594e;border-color:#73afa7}
 #comparisonScope,.periodSummary {font-size:14px;font-weight:600;color:#254762;margin:10px 0}
 #comparisonCoverage:empty {display:none}
-#comparison button:focus-visible {outline:3px solid var(--blue);outline-offset:2px}
-#comparison .subtle {font-size:13px;margin:0}
+#comparison button:focus-visible,#traceReview:focus-visible,#traceReview :focus-visible {outline:3px solid var(--blue);outline-offset:2px}
+#comparison .subtle {font-size:13px;margin:0;max-width:none}
 .tools {display:grid;grid-template-columns:repeat(2,1fr);gap:18px;margin-top:18px}
 .tools a {display:grid;gap:6px;border:1px solid var(--line);padding:18px 20px;border-radius:10px}
 .tools a:hover {background:#f7fbff;text-decoration:none;border-color:#9cb9d7}
@@ -124,6 +145,7 @@ footer {margin:28px 0;padding-top:16px;border-top:1px solid var(--line)}
   #passPlan li {font-size:13px;padding:6px 1px}
   #passPlan small {font-size:11px}
   #compareBox {padding:13px}
+  .compareScroll {scroll-padding-top:4rem}
   #comparison :is(th,td) {padding:8px 5px}
   #comparison small,#comparison th span {display:block;margin:2px 0 0;font-size:12px}
   .layout,.tools {grid-template-columns:minmax(0,1fr);gap:14px}
@@ -249,10 +271,12 @@ footer {margin:28px 0;padding-top:16px;border-top:1px solid var(--line)}
 .reviewEntry span,.reviewEntry small {margin-top:3px}
 .reviewPages {margin-top:12px}
 #traceReview button[data-review=back] {margin:14px 0 0}
+#traceReview button[data-review=nearby] {background:var(--blue);border-color:transparent;color:white;margin:0 8px 8px 0}
+#traceReview button[data-review=nearby]:hover {background:#004388}
 .reviewDetail {background:var(--soft);border-radius:8px;padding:16px;margin:14px 0;font-size:14px}
 .reviewDetail h4 {font-size:15px;margin:16px 0 0}
 .reviewDetail .stages {font-weight:600;color:#075e54}
 @media (forced-colors:active) {
-  #traceReview button,#details button[data-review],#comparison td button {border:1px solid ButtonText}
-  #traceReview :focus-visible,#comparison button:focus-visible {outline:3px solid Highlight}
+  #traceReview button,#details button[data-review],#comparison button {border:1px solid ButtonText}
+  #traceReview:focus-visible,#traceReview :focus-visible,#comparison button:focus-visible,#comparison tbody th:focus {outline:3px solid Highlight}
 }

@@ -16,6 +16,7 @@ import re
 import socket
 import subprocess
 import tempfile
+import threading
 import time
 import uuid
 from zipfile import ZipFile
@@ -391,11 +392,13 @@ def check_trace_tools(ff, screenshots, check_separation):
 REVIEW_DRIVER = Path(__file__).with_name("stage17-review.js").read_text("utf8")
 DESTINATIONS_DRIVER = Path(__file__).with_name("stage18-review.js").read_text("utf8")
 MARKED_DRIVER = Path(__file__).with_name("stage19-review.js").read_text("utf8")
+EVICTION_DRIVER = Path(__file__).with_name("eviction.js").read_text("utf8")
+ACTIVITY_DRIVER = Path(__file__).with_name("stage20-review.js").read_text("utf8")
 REVIEW_SECRETS = set()
 REVIEW_PRIVATE = re.compile(r"te-[0-9a-f]{32}|example[.]invalid|trace-example|fixture-private|testHint|"
                             r"queryHint|reviewOptions|traceReview|Test address matched|No exact query match|Review nearby requests|"
-                            r"markId|throughId|beforeMs|afterMs|Before the mark|After the mark|"
-                            r"hashTest|SHA-256 matched|Destinations in this watch|probe=|/review-(?:keep|strip|end|hash)", re.I)
+                            r"markId|throughId|beforeMs|afterMs|comparisonGuide|reportRows|What to inspect first|Before the mark|After the mark|"
+                            r"hashTest|SHA-256 matched|Destinations in this watch|probe=|/hits\b|/review-(?:keep|strip|end|hash)", re.I)
 
 
 def remember_address(marker):
@@ -425,6 +428,12 @@ def review(ff, task):
     return ff.js("return (" + REVIEW_DRIVER + ")(arguments[0], arguments[1])", task, legacy)
 
 
+def check_review_record(ff, record):
+    assert not review_leak(json.dumps(record)), "Private review data in saved record"
+    assert ff.js(DESTINATIONS_DRIVER + "\nreturn watchDestinations(arguments[0])",
+                 dict(task="record", record=record, secrets=list(REVIEW_SECRETS)))
+
+
 def check_review_export(ff, popup, directory):
     # Export while both steps are visible. Verify the actual file and both
     # renderers. Fail without including the reviewed text or test addresses.
@@ -436,7 +445,9 @@ def check_review_export(ff, popup, directory):
     ff.click("#save")
     saved = wait_for(lambda: next((f for f in set(directory.glob("*.json")) - previous
                                    if f.stat().st_size), None), "review-time receipt")
-    assert not review_leak(saved.read_text("utf8"))
+    raw = saved.read_text("utf8")
+    assert not review_leak(raw)
+    check_review_record(ff, json.loads(raw))
     open_panel(ff, "#print", "receipt.html", "main:not([hidden])")
     assert not review_leak(ff.js("return document.querySelector('main').innerText"))
     destinations(ff, "audit")
@@ -472,7 +483,7 @@ def check_open_review(ff, popup, trace, directory, command, marked=None):
             root.closest(r.selectorText) && r.style.display === 'none' && r.style.getPropertyPriority('display') === 'important'))
     """), "Review visible in print"
     ff.switch(popup)
-    assert not review_leak(json.dumps(command("receipt"))), "Private destination data in signed snapshot"
+    check_review_record(ff, command("receipt"))
     if marked:
         open_panel(ff, "#inspect", "inspector.html", "#saveHistory")
         ff.click("#saveHistory")
@@ -484,7 +495,8 @@ def check_open_review(ff, popup, trace, directory, command, marked=None):
                 return record
             })
         """)
-        assert saved.get("snapshot") and not review_leak(json.dumps(saved)), "Private data in local history"
+        assert saved.get("snapshot"), "Missing saved record"
+        check_review_record(ff, saved)
         destinations(ff, "audit")
         ff.call("WebDriver:CloseWindow")
         ff.switch(popup)
@@ -588,6 +600,61 @@ def check_marked_requests(ff, page, popup, trace, server, directory, command):
         destinations(ff, "audit")
     run("synthetic")
     assert delta(start) == (3, 1, 2)
+    check_page_activity(ff, page, popup, trace, directory, command, send, counts, delta)
+
+
+def check_page_activity(ff, page, popup, trace, directory, command, send, counts, delta):
+    start = counts()
+    for exercise in ("reads", "address", "redirect", "quiet", "off"):
+        boundary = 0
+
+        def run(task):
+            return ff.js(ACTIVITY_DRIVER + "\nreturn pageActivity(arguments[0])",
+                         dict(task=task, exercise=exercise, boundary=boundary, secrets=list(REVIEW_SECRETS),
+                              legacyFirefox=int(ff.version.split(".")[0]) < 153))
+
+        run("start")
+        if exercise == "reads":
+            ff.switch(page)
+            ff.click("#read")
+            ff.switch(trace)
+            boundary = run("mark")
+            ff.switch(page)
+            ff.click("#readAudio")
+        elif exercise == "address":
+            marker = remember_address(ff.js("return document.querySelector('#testAddress').value"))
+            ff.switch(page)
+            ff.js("document.querySelector('#marker').value = arguments[0]", marker)
+            ff.click("#readMarker")
+            wait_for(lambda: ff.js("return document.querySelector('#markerResult').textContent") ==
+                     "Requested the counter without the address.", "counter response")
+            ff.switch(trace)
+            boundary = run("mark")
+            ff.switch(page)
+            ff.click("#sendMarker")
+            wait_for(lambda: ff.js("return document.querySelector('#markerResult').textContent") ==
+                     "Receiver confirmed this test address.", "marker response")
+        elif exercise == "redirect":
+            marker = remember_address(ff.js("return document.querySelector('#testAddress').value"))
+            assert send(marker, "#keepMarker", "Keep") == (1, 0, 0)
+            boundary = run("mark")
+            assert send(marker, "#stripMarker", "Remove") == (0, 1, 0)
+        else:
+            boundary = run("mark")
+        ff.switch(trace)
+        run("compare")
+        if exercise not in ("quiet", "off"):
+            if exercise == "reads":
+                opener = ff.element("#comparisonGuide [data-inspect=reports]")
+                ff.call("WebDriver:ElementSendKeys", id=opener, text="\ue007")
+                assert ff.js("return document.activeElement === document.querySelector('#reportRows th')")
+            run("inspect")
+            if exercise == "address":
+                check_open_review(ff, popup, trace, directory, command, run)
+        destinations(ff, "audit")
+        run("erased")
+        destinations(ff, "audit")
+    assert delta(start) == (1, 1, 0)
 
 
 def check_live_review(ff, page, popup, trace, server, directory, command):
@@ -714,7 +781,7 @@ def check_trace(ff, page, tab_id, command, screenshots, server, directory):
     assert not ff.js("return !!document.querySelector('#events button.request')")
     ff.click("#finish")
     assert ff.js("""
-        const rows = document.querySelectorAll('#comparison tbody tr')
+        const rows = document.querySelectorAll('#comparisonRows tr')
         const [heading, before, after] = rows[0].cells
         return rows.length === 1 && heading.innerText.includes('GET') && heading.innerText.includes('localhost') &&
           before.innerText.trim() === '0' && !before.querySelector('button') &&
@@ -722,7 +789,7 @@ def check_trace(ff, page, tab_id, command, screenshots, server, directory):
     """)
     comparison = ff.js("return document.querySelector('#comparison').innerText")
     assert all(value not in comparison for value in (MARKER, email, "/hits", "http://"))
-    after = ff.element("#comparison [data-period=after]")
+    after = ff.element("#comparisonRows [data-period=after]")
     ff.call("WebDriver:ElementSendKeys", id=after, text="\ue007")
     assert ff.js("return [...document.querySelectorAll('#traceReview [data-row]')].map(b => b.dataset.row)") == [row_id]
     ff.call("WebDriver:ElementSendKeys", id=ff.element("#traceReview [data-row]"), text="\ue007")
@@ -730,7 +797,7 @@ def check_trace(ff, page, tab_id, command, screenshots, server, directory):
     assert "GET" in details and "localhost" in details and "Request contents unknown" in details
     assert "No single query value" in details
     ff.call("WebDriver:ElementSendKeys", id=ff.element("#traceReview [data-review=close]"), text="\ue007")
-    assert ff.js("return document.activeElement === document.querySelector('#comparison [data-period=after]')")
+    assert ff.js("return document.activeElement === document.querySelector('#comparisonRows [data-period=after]')")
     assert ff.js("return document.querySelector('#filter').value") == "read"
     ff.screenshot(screenshots, "comparison")
     ff.js("""
@@ -773,7 +840,7 @@ def check_trace(ff, page, tab_id, command, screenshots, server, directory):
     check_trace_tools(ff, screenshots, check_separation)
     ff.click("#clear")
     assert not ff.js("return document.querySelector('#events').childElementCount")
-    assert not ff.js("return !!document.querySelector('#comparison tbody tr')")
+    assert not ff.js("return !!document.querySelector('#comparisonRows tr,#reportRows tr')")
     assert ff.js("return !!document.querySelector('#mark').getClientRects().length")
     ff.switch(page)
     ff.click("#read")
@@ -837,7 +904,7 @@ def check_trace(ff, page, tab_id, command, screenshots, server, directory):
     assert not ff.js("return document.querySelector('#events').textContent.includes('Email field read')")
     wait_for(lambda: ff.js("return !!document.querySelector('#events .request')"), "request after marker")
     ff.click("#finish")
-    assert ff.js("return !!document.querySelector('#comparison tbody tr')")
+    assert ff.js("return !!document.querySelector('#comparisonRows tr')")
     review(ff, "open")
     ff.switch(page)
     ff.navigate(ff.js("return location.href"))
@@ -846,7 +913,7 @@ def check_trace(ff, page, tab_id, command, screenshots, server, directory):
         return document.querySelector('#live').hidden && !document.querySelector('#events').childElementCount
     """), "watch erased after reloading the selected document")
     review(ff, "erased")
-    assert not ff.js("return !!document.querySelector('#comparison tbody tr')")
+    assert not ff.js("return !!document.querySelector('#comparisonRows tr,#reportRows tr')")
     ff.call("WebDriver:CloseWindow")
     ff.switch(popup)
     print("Opt-in reads, request comparison, clear, stop, navigation and receipt separation passed")
@@ -963,6 +1030,56 @@ def check_stages_and_cleanup(ff, server, page, popup, tab_id, command):
     batch = wait_for(lambda: command()["events"], "post-clear drawing")
     assert len(batch) == 1 and batch[0]["api"] == "toDataURL" and batch[0]["count"] == 1
     print("Streaming detail refreshed before completion. Closed previews and queued drawing cleared.")
+
+
+class EvictionFailure(AssertionError):
+    """Do not inspect the page or reuse a timed-out Marionette connection."""
+
+
+def eviction_burst(ff, page, trace, count):
+    # A per-read socket timeout does not bound a whole Marionette command.
+    # On expiry break the connection and fail the disposable run outright.
+    expired = False
+
+    def expire():
+        nonlocal expired
+        expired = True
+        ff.conn.shutdown(socket.SHUT_RDWR)
+
+    timer = threading.Timer(20, expire)
+    timer.start()
+    try:
+        ff.switch(page)
+        result = ff.js(EVICTION_DRIVER + "\nreturn evictionBurst(arguments[0])", count)
+        ff.switch(trace)
+    except Exception:
+        result = "driver"
+    finally:
+        timer.cancel()
+        timer.join()
+    if expired:
+        return "timeout"
+    return result if result in (None, "fetch", "status", "body", "timeout") else "driver"
+
+
+def check_repeat_eviction(ff, page, trace, links, verdict):
+    print("Testing request eviction")
+    reason = "driver"
+    try:
+        for count, retained, dropped in ((0, 3, 0), (197, 200, 0), (1, 200, 1), (1, 200, 2), (1, 200, 3)):
+            if count:
+                reason = eviction_burst(ff, page, trace, count)
+                if reason:
+                    raise EvictionFailure
+            reason = "discard"
+            wait_for(lambda: ff.js(EVICTION_DRIVER + "\nreturn retainedRows(arguments[0])",
+                                   dict(retained=retained, dropped=dropped)), "retained and discarded rows")
+            reason = "withdrawal"
+            assert ff.js(EVICTION_DRIVER + "\nreturn repeatEvidence(arguments[0])",
+                         dict(links=links, verdict=verdict, dropped=dropped))
+    except Exception:
+        print("Repeat eviction", reason, flush=True)
+        raise EvictionFailure("Repeat eviction " + reason) from None
 
 
 def check_repeated_address(ff, server, page, popup, tab_id, command, screenshots, baseline=False):
@@ -1131,19 +1248,8 @@ def check_repeated_address(ff, server, page, popup, tab_id, command, screenshots
             ff.switch(popup)
             ff.click("#back")
         if scenario == "query" and not baseline:
-            ff.switch(page)
-            ff.js("""
-                return (async () => {
-                  for (let i = 0; i < 20; i++)
-                    await Promise.all(Array.from({length:10}, () => fetch("/hits", {cache:"no-store"}).then(r => r.text())))
-                })()
-            """)
             ff.switch(trace)
-            wait_for(lambda: ff.js("""
-                return document.querySelector('#repeatResults h3')?.textContent === 'Inconclusive'
-                  && document.querySelectorAll('#events .request').length === 200
-                  && !document.querySelector('#repeatResults button')
-            """), "withdraw result after eviction")
+            check_repeat_eviction(ff, page, trace, [item[0] for item in links], verdicts[0])
         ff.switch(trace)
         ff.click("#clear")
         ready(1)
@@ -1705,7 +1811,7 @@ def exercise(ff, server, directory, rounds, screenshots, repeat=False, baseline=
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--addon", type=Path, default=EXTENSION, help="Unpacked extension directory or ZIP")
-    parser.add_argument("--review", action="store_true", help="Only the Stage 17–19 live reviews")
+    parser.add_argument("--review", action="store_true", help="Only the Stage 17–20 live reviews")
     parser.add_argument("--repeat", action="store_true", help="Only the three-pass test cases")
     parser.add_argument("--baseline", action="store_true", help="Only the five-pass baseline cases")
     parser.add_argument("--rounds", type=int, default=1)
@@ -1720,6 +1826,8 @@ def main():
         with browser(directory, args.addon) as driver:
             try:
                 exercise(driver, server, directory, args.rounds, args.screenshots, args.repeat, args.baseline, args.review)
+            except EvictionFailure:
+                raise
             except Exception as error:
                 if private_diagnostic(str(error)):
                     raise AssertionError("Private watch data in driver diagnostics") from None
@@ -1739,6 +1847,7 @@ def main():
             print("Verified Stage 17 firefox live trace review", flush=True)
             print("Verified Stage 18 firefox watch destinations", flush=True)
             print("Verified Stage 19 firefox marked requests", flush=True)
+            print("Verified Stage 20 firefox page activity", flush=True)
 
 
 if __name__ == "__main__":

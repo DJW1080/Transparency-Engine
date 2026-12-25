@@ -158,20 +158,39 @@
           </div>
         </div>
         <div id="comparison" hidden>
+          <div class="comparisonTimes">
+            <strong>Before <span id="beforeTime"></span></strong>
+            <strong>After <span id="afterTime"></span></strong>
+            <span>Period length can affect totals. Equal totals can hide different activity.</span>
+          </div>
           <p id="comparisonScope"></p>
           <p id="comparisonCoverage" class="reviewWarning"></p>
-          <div class="compareScroll">
-            <table aria-label="Browser requests by destination, method and resource type">
-              <thead>
-                <tr><th scope="col">Destination</th>
-                  <th scope="col">Before <small id="beforeTime"></small></th>
-                  <th scope="col">After <small id="afterTime"></small></th>
-                </tr>
-              </thead>
-              <tbody id="comparisonRows"></tbody>
-            </table>
+          <h3 id="guideTitle">What to inspect first</h3>
+          <div id="comparisonGuide" role="group" aria-labelledby="guideTitle"></div>
+          <div id="reportTable" hidden>
+            <h3>Page reports</h3>
+            <div class="compareScroll">
+              <table aria-label="Page reports by read or script call">
+                <thead>
+                  <tr><th scope="col">Read or call</th><th scope="col">Before</th><th scope="col">After</th></tr>
+                </thead>
+                <tbody id="reportRows"></tbody>
+              </table>
+            </div>
+            <p class="subtle">A page can hide or imitate reports. A read or call alone cannot establish a transfer. Zero means no report was observed for that group.</p>
           </div>
-          <p class="subtle">Counts include failed attempts, cached responses and each redirect step. A match cannot confirm delivery or show what caused a request. Try similar periods without the action to check background activity.</p>
+          <div id="requestTable" hidden>
+            <h3>Browser requests</h3>
+            <div class="compareScroll">
+              <table aria-label="Browser requests by destination, method and resource type">
+                <thead>
+                  <tr><th scope="col">Destination</th><th scope="col">Before</th><th scope="col">After</th></tr>
+                </thead>
+                <tbody id="comparisonRows"></tbody>
+              </table>
+            </div>
+            <p class="subtle">Counts include failed attempts, cached responses and each redirect step. A match cannot confirm delivery or show what caused a request. Try similar periods without the action to check background activity.</p>
+          </div>
         </div>
       </div>
       <div class="line">

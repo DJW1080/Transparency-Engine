@@ -98,7 +98,9 @@ test("a request stays on the side where it started even if completion crosses th
     host:"analytics.google.com", method:"POST", type:"xmlhttprequest", before:[1], after:[3,4]
   }]);
   assert(log.comparison.beforeMs >= 0 && log.comparison.afterMs >= 0);
-  assert.doesNotMatch(JSON.stringify(log.comparison), /private|widget|email|second|third|collect|requestId/);
+  const {reports, ...requests} = log.comparison;
+  assert.deepEqual(reports, [{kind:"read", api:"email", before:[], after:[2]}]);
+  assert.doesNotMatch(JSON.stringify(requests), /private|widget|email|second|third|collect|requestId/);
   assert.equal(log.events[0].outcome, "completed");
   assert.equal(log.events.length, 5);
 });

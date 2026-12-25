@@ -15,6 +15,8 @@ import { parseArgs } from "node:util";
 import { stopWorker, until } from "./chromium-worker.mjs";
 import watchDestinations from "./stage18-review.js";
 import markedRequests from "./stage19-review.js";
+import pageActivity from "./stage20-review.js";
+import { retainedRows, repeatEvidence, runBurst } from "./eviction.js";
 import { installRepeatProbe } from "./stage12-probe.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -403,7 +405,7 @@ async function checkTraceTools(trace) {
 
 const reviewDriver = await readFile(new URL("./stage17-review.js", import.meta.url), "utf8");
 const review = (trace, task) => trace.evaluate("(" + reviewDriver + ")(" + JSON.stringify(task) + ")");
-const reviewPrivate = /te-[0-9a-f]{32}|example[.]invalid|trace-example|fixture-private|testHint|queryHint|reviewOptions|traceReview|markId|throughId|beforeMs|afterMs|Before the mark|After the mark|Test address matched|No exact query match|Review nearby requests|hashTest|SHA-256 matched|Destinations in this watch|probe=|\/review-(?:keep|strip|end|hash)/i;
+const reviewPrivate = /te-[0-9a-f]{32}|example[.]invalid|trace-example|fixture-private|testHint|queryHint|reviewOptions|traceReview|markId|throughId|beforeMs|afterMs|comparisonGuide|reportRows|What to inspect first|Before the mark|After the mark|Test address matched|No exact query match|Review nearby requests|hashTest|SHA-256 matched|Destinations in this watch|probe=|\/hits\b|\/review-(?:keep|strip|end|hash)/i;
 const reviewSecrets = new Set();
 const hasSecret = text => [...reviewSecrets].some(token => text.includes(token));
 const reviewLeak = text => reviewPrivate.test(text) || hasSecret(text);
@@ -425,6 +427,11 @@ async function setMarker(page, marker) {
   await page.evaluate(value => { document.getElementById("marker").value = value; }, marker);
 }
 
+async function checkReviewRecord(popup, record) {
+  assert(!reviewLeak(JSON.stringify(record)), "Private review data in saved record");
+  await popup.evaluate(watchDestinations, {task:"record", record, secrets:[...reviewSecrets]});
+}
+
 async function checkReviewExport(popup) {
   // Test the saved bytes and both renderers with the review still open.
   await popup.reload();
@@ -432,7 +439,9 @@ async function checkReviewExport(popup) {
   await destinations(popup, "audit");
   const [download] = await Promise.all([popup.waitForEvent("download"), popup.click("#save")]);
   const file = await download.path();
-  assert(!reviewLeak(await readFile(file, "utf8")), "Private review data in download");
+  const raw = await readFile(file, "utf8");
+  assert(!reviewLeak(raw), "Private review data in download");
+  await checkReviewRecord(popup, JSON.parse(raw));
   const print = await openTool(popup, "#print", "receipt.html");
   await print.locator("main:not([hidden])").waitFor();
   assert(!reviewLeak(await print.innerText("main")), "Private review data in standalone view");
@@ -463,7 +472,7 @@ async function checkOpenReview(popup, trace, change, marked) {
   await run("zoom");
   await run("restore");
   await stopWorker(trace.context(), popup);
-  assert(!reviewLeak(JSON.stringify(await change("receipt"))), "Private destination data in signed snapshot");
+  await checkReviewRecord(popup, await change("receipt"));
   if (marked) {
     const history = await openTool(popup, "#inspect", "inspector.html");
     await history.click("#saveHistory");
@@ -474,7 +483,8 @@ async function checkOpenReview(popup, trace, change, marked) {
       await SnapshotHistory.remove([id]);
       return record;
     });
-    assert(saved?.snapshot && !reviewLeak(JSON.stringify(saved)), "Private data in local history");
+    assert(saved?.snapshot, "Missing saved record");
+    await checkReviewRecord(popup, saved);
     await destinations(history, "audit");
     await history.close();
   }
@@ -541,25 +551,25 @@ async function checkMarkedRequests(page, popup, trace, change) {
     return [marked, unmarked, hashed];
   };
   const delta = async before => (await counts()).map((value, i) => value - before[i]);
+  const send = async (marker, button, action) => {
+    await setMarker(page, marker);
+    const before = await counts();
+    await page.click(button);
+    await page.locator("#redirectResult").filter({hasText:"Image loaded for " + action + "."}).waitFor();
+    const arrivals = await delta(before);
+    await trace.bringToFront();
+    return arrivals;
+  };
   const start = await counts();
   for (const exercise of ["replace", "multi", "off"]) {
     const run = task => trace.evaluate(markedRequests, {task, exercise, secrets:[...reviewSecrets]});
     const marker = rememberAddress(await destinations(trace, exercise === "off" ? "literal" : "start"));
-    const send = async (button, action) => {
-      await setMarker(page, marker);
-      const before = await counts();
-      await page.click(button);
-      await page.locator("#redirectResult").filter({hasText:"Image loaded for " + action + "."}).waitFor();
-      const arrivals = await delta(before);
-      await trace.bringToFront();
-      return arrivals;
-    };
     if (exercise === "multi") await run("mark");
-    assert.deepEqual(await send("#keepMarker", "Keep"), [1,0,0]);
-    if (exercise === "multi") assert.deepEqual(await send("#stripMarker", "Remove"), [0,1,0]);
+    assert.deepEqual(await send(marker, "#keepMarker", "Keep"), [1,0,0]);
+    if (exercise === "multi") assert.deepEqual(await send(marker, "#stripMarker", "Remove"), [0,1,0]);
     else {
       await run("mark");
-      assert.deepEqual(await send("#hashMarker", "Replace"), [0,0,1]);
+      assert.deepEqual(await send(marker, "#hashMarker", "Replace"), [0,0,1]);
     }
     await run("compare");
     await run("inspect");
@@ -570,6 +580,55 @@ async function checkMarkedRequests(page, popup, trace, change) {
   }
   await trace.evaluate(markedRequests, {task:"synthetic", secrets:[...reviewSecrets]});
   assert.deepEqual(await delta(start), [3,1,2]);
+  await checkPageActivity(page, popup, trace, change, send, counts, delta);
+}
+
+async function checkPageActivity(page, popup, trace, change, send, counts, delta) {
+  const start = await counts();
+  for (const exercise of ["reads", "address", "redirect", "quiet", "off"]) {
+    let boundary = 0;
+    const run = task => trace.evaluate(pageActivity, {task, exercise, boundary, secrets:[...reviewSecrets]});
+    await run("start");
+    if (exercise === "reads") {
+      await page.click("#read");
+      await trace.bringToFront();
+      boundary = await run("mark");
+      await page.click("#readAudio");
+    } else if (exercise === "address") {
+      await setMarker(page, rememberAddress(await trace.inputValue("#testAddress")));
+      await page.click("#readMarker");
+      await page.locator("#markerResult").filter({hasText:"Requested the counter without the address."}).waitFor();
+      await trace.bringToFront();
+      boundary = await run("mark");
+      await page.click("#sendMarker");
+      await page.locator("#markerResult").filter({hasText:"Receiver confirmed this test address."}).waitFor();
+    } else if (exercise === "redirect") {
+      const marker = rememberAddress(await trace.inputValue("#testAddress"));
+      assert.deepEqual(await send(marker, "#keepMarker", "Keep"), [1,0,0]);
+      boundary = await run("mark");
+      assert.deepEqual(await send(marker, "#stripMarker", "Remove"), [0,1,0]);
+    } else {
+      boundary = await run("mark");
+    }
+    await trace.bringToFront();
+    await run("compare");
+    if (exercise !== "quiet" && exercise !== "off") {
+      if (output && exercise !== "redirect") {
+        const shot = exercise === "reads" ? "reads" : "comparison";
+        await trace.locator("#compareBox").screenshot({path: join(output, target + "-stage-20-" + shot + ".png")});
+      }
+      if (exercise === "reads") {
+        await trace.locator("#comparisonGuide [data-inspect=reports]").press("Enter");
+        assert(await trace.locator("#reportRows th").first().evaluate(el => document.activeElement === el));
+      }
+      await run("inspect");
+      if (exercise === "address") await checkOpenReview(popup, trace, change, run);
+    }
+    await destinations(trace, "audit");
+    await run("erased");
+    await destinations(trace, "audit");
+  }
+  assert.deepEqual(await delta(start), [1,1,0]);
 }
 
 async function checkLiveReview(page, popup, trace, change) {
@@ -681,7 +740,7 @@ async function checkTrace(page, popup, change) {
   const request = event("request", "localhost");
   await event("read", /canvas|toDataURL/i).waitFor();
   // A page report alone must leave the baseline request count at zero.
-  const rows = trace.locator("#comparison tbody tr");
+  const rows = trace.locator("#comparisonRows tr");
   const periodTotal = async side => {
     const button = rows.locator('[data-first][data-period="' + side + '"]');
     assert.equal(await button.innerText(), "1");
@@ -832,6 +891,7 @@ async function checkTrace(page, popup, change) {
   await review(trace, "erased");
   assert.equal(await trace.locator("#events button").count(), 0);
   assert.equal(await rows.count(), 0);
+  assert.equal(await trace.locator("#reportRows tr").count(), 0);
   await restored();
   await trace.click("#start");
   await trace.locator("#stop").waitFor();
@@ -937,6 +997,26 @@ async function checkRecoveryClock(trace, url) {
   } finally {
     await probe.close();
     await trace.bringToFront();
+  }
+}
+
+async function checkRepeatEviction(page, trace, links, verdict) {
+  console.log("Testing request eviction");
+  let reason = "driver";
+  try {
+    for (const [count, retained, dropped] of [[0,3,0], [197,200,0], [1,200,1], [1,200,2], [1,200,3]]) {
+      if (count) {
+        reason = await runBurst(page, count);
+        if (reason) throw Error();
+      }
+      reason = "discard";
+      await trace.waitForFunction(retainedRows, {retained, dropped}, {polling:100});
+      reason = "withdrawal";
+      assert(await trace.evaluate(repeatEvidence, {links, verdict, dropped}));
+    }
+  } catch {
+    console.log("Repeat eviction", reason);
+    throw Error("Repeat eviction " + reason);
   }
 }
 
@@ -1170,31 +1250,7 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
       await popup.click("#back");
     }
     if (scenario === "query" && !baseline) {
-      // The row count stays at 200 from the first eviction onwards. Wait
-      // for the specific evictions before checking which links must remain.
-      const more = count => page.evaluate(async n => {
-        while (n > 0) {
-          const batch = Math.min(n,10);
-          await Promise.all(Array.from({length:batch}, () => fetch("/hits", {cache:"no-store"}).then(r => r.text())));
-          n -= batch;
-        }
-      },count);
-      // A timing warning can precede the eviction count during a burst.
-      // Match the whole number even when several warnings are present.
-      console.log("Testing request eviction");
-      await more(198);
-      await trace.locator("#gaps").filter({hasText:/(?:^|\s)1 older entries were discarded\./}).waitFor();
-      assert.deepEqual(await verdicts.allTextContents(),["Inconclusive"]);
-      assert.deepEqual(await trace.locator("#repeatResults button").allTextContents(),links.slice(1));
-      await more(1);
-      await trace.locator("#gaps").filter({hasText:/(?:^|\s)2 older entries were discarded\./}).waitFor();
-      assert.deepEqual(await verdicts.allTextContents(),["Inconclusive"]);
-      assert.deepEqual(await trace.locator("#repeatResults button").allTextContents(),links.slice(2));
-      await more(1);
-      await trace.locator("#gaps").filter({hasText:/(?:^|\s)3 older entries were discarded\./}).waitFor();
-      assert.equal(await trace.locator("#events .request").count(),200);
-      assert.deepEqual(await verdicts.allTextContents(),["Inconclusive"]);
-      assert.equal(await trace.locator("#repeatResults button").count(),0);
+      await checkRepeatEviction(page, trace, links, expected);
     }
     await clearTrial();
   }
@@ -1975,4 +2031,5 @@ if (!values.review && !values.repeat && !values.baseline && !digestRecovery && !
   console.log("Verified Stage 17", target, "live trace review");
   console.log("Verified Stage 18", target, "watch destinations");
   console.log("Verified Stage 19", target, "marked requests");
+  console.log("Verified Stage 20", target, "page activity");
 }

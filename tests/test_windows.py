@@ -11,8 +11,8 @@ from unittest.mock import patch
 from tools.windows import (ARCHIVES, EDGE_159, check_observer, prepare, report, run, verify_stage12,
                            verify_stage13, verify_stage14, verify_version)
 
-CANDIDATE = "0.19.0"
-PREVIOUS = "0.18.0"
+CANDIDATE = "0.20.0"
+PREVIOUS = "0.19.0"
 
 
 class ObserverReplayTests(unittest.TestCase):
@@ -152,7 +152,8 @@ class BrowserVersionTests(unittest.TestCase):
             results = controls + nearby + destinations + marked
             live = header + results
             windows.verify_stage19(browser, track, live)
-            windows.verify_live(browser, track, saved, live)
+            with self.assertRaises(ValueError):
+                windows.verify_live(browser, track, saved, live)
             other = "edge" if browser != "edge" else "chrome"
             for run in (results, header + focused, header + focused + marked, live + focused,
                         live.replace(CANDIDATE, PREVIOUS), live.replace(CANDIDATE, CANDIDATE + "-dev"),
@@ -167,15 +168,71 @@ class BrowserVersionTests(unittest.TestCase):
                         controls + header + nearby + destinations + marked):
                 with self.subTest(browser=browser, track=track, run=run), self.assertRaises(ValueError):
                     windows.verify_stage19(browser, track, run)
-            for milestone in (controls, nearby, destinations, marked):
+
+    def test_stage20_requires_one_ordered_full_run(self):
+        from tools import windows
+        for browser, track, name in self.tracks:
+            header = (name + "\n" if browser == "firefox" else "") + f"{name} extension {CANDIDATE}\n"
+            saved = header + f"Verified Stage 16 {browser} saved comparison and explanations\n"
+            milestones = [f"Verified Stage {stage} {browser} {feature}\n" for stage, feature in enumerate(
+                ("tab protections", "live trace review", "watch destinations", "marked requests", "page activity"), 16)]
+            live = header + "".join(milestones)
+            windows.verify_stage20(browser, track, live)
+            windows.verify_live(browser, track, saved, live)
+            for altered in (saved.removeprefix(header) + header, saved + "private " + milestones[0],
+                            f"Verified Stage 13 {browser} saved destination search\n" + saved):
+                with self.subTest(altered=altered), self.assertRaises(ValueError):
+                    windows.verify_live(browser, track, altered, live)
+            last = milestones[-1]
+            for bad in (live.replace(CANDIDATE, PREVIOUS), live.replace(last, last.replace(browser, "other")),
+                        live.replace(last, header + last), live.strip() + " private", live + "Verified Stage 20",
+                        live + "Focused live review passed.", header + last, live.replace(last, "private " + last),
+                        last + live.replace(last, ""), live.replace(milestones[0], "").replace(last, last + milestones[0])):
+                with self.subTest(browser=browser, track=track, bad=bad), self.assertRaises(ValueError):
+                    windows.verify_stage20(browser, track, bad)
+            for milestone in milestones:
                 missing = live.replace(milestone, "")
                 for search, run in ((saved, missing), (saved, live + milestone), (saved + milestone, missing),
-                                    (saved + milestone, live)):
+                                    (saved + milestone, live), (saved.replace(name, name + "1"), live),
+                                    (saved.replace(CANDIDATE, PREVIOUS), live)):
                     with self.subTest(search=search, run=run), self.assertRaises(ValueError):
                         windows.verify_live(browser, track, search, run)
-            for search in (saved.replace(CANDIDATE, PREVIOUS), saved.replace(name, name + "1")):
-                with self.subTest(search=search, run=live), self.assertRaises(ValueError):
-                    windows.verify_live(browser, track, search, live)
+
+    def test_stage20_and_repeat_only_forward_exact_public_lines(self):
+        safe = [f"Verified Stage 20 {browser} page activity" for browser in ("firefox", "chrome", "edge")]
+        safe += [f"Repeat eviction {reason}" for reason in
+                 ("fetch", "status", "body", "timeout", "driver", "discard", "withdrawal")]
+        with redirect_stdout(StringIO()) as output:
+            for line in safe:
+                report(line)
+                report(line + " private.test")
+                report(line + "\nprivate")
+                report("private " + line)
+            report("Repeat eviction unknown")
+            report("Verified Stage 20 private page activity")
+        self.assertEqual(output.getvalue().splitlines(), safe)
+
+    def test_chromium_requires_deliberate_lead_and_fresh_clean_action_on_same_build(self):
+        for browser, track, name in self.tracks:
+            if browser == "firefox":
+                continue
+            header = f"{name} extension {CANDIDATE}\n"
+            result = f"Verified Stage 12 {browser} full comparison\n"
+            lead = "Stage 12 future lead injected over20ms\n"
+            withdrawn = "Verified Stage 12 injected future start withdrew both findings.\n"
+            clean = "Verified Stage 12 fresh clean comparison after injection.\n"
+            log = header + lead + withdrawn + clean + result
+            for bucket in ("1ms","2-5ms","6-20ms","over20ms"):
+                verify_stage12(browser, track, log.replace("over20ms", bucket), header)
+            for bad in (log.replace(lead, ""), log.replace("over20ms", "7ms"), log.replace(lead, lead*2),
+                        log.replace(clean, clean*2), log.replace(withdrawn, ""), log.replace(clean, ""),
+                        log.replace(withdrawn + clean, clean + withdrawn), log + "Testing Stage 12 real timing warning future",
+                        log + "Stage 12 future lead controls period 3 1ms", log.replace(clean, clean.strip() + " private\n"),
+                        log + result.strip() + " private", log.replace(header, "").replace(result, header + result)):
+                with self.subTest(browser=browser, track=track, bad=bad), self.assertRaises(ValueError):
+                    verify_stage12(browser, track, bad, header)
+            with self.assertRaises(ValueError):
+                verify_stage12(browser, track, log, header.replace(name, name + "1"))
 
     def test_stage19_only_forwards_exact_public_marked_lines(self):
         safe = [f"Verified Stage 19 {browser} marked requests" for browser in ("firefox", "chrome", "edge")]
@@ -312,9 +369,15 @@ class BrowserVersionTests(unittest.TestCase):
         browser = "Microsoft Edge " + EDGE_159
         candidate = f"{browser} extension {CANDIDATE}"
         previous = f"{browser} extension {PREVIOUS}"
-        for banner in (previous, candidate + "\n" + previous, browser, candidate + "\n" + browser):
+        evidence = ("\nStage 12 future lead injected over20ms\n"
+                    "Verified Stage 12 injected future start withdrew both findings.\n"
+                    "Verified Stage 12 fresh clean comparison after injection.\n"
+                    "Verified Stage 12 edge full comparison\n")
+        verify_stage12("edge", "edge-159", candidate + evidence)
+        for banner in (previous, candidate + "\n" + previous, browser, candidate + "\n" + browser,
+                       candidate + "\n" + candidate):
             with self.subTest(banner=banner), self.assertRaises(ValueError):
-                verify_stage12("edge", "edge-159", banner + "\nVerified Stage 12 edge full comparison\n")
+                verify_stage12("edge", "edge-159", banner + evidence)
 
     def test_stage12_checks_identity_and_one_matching_result(self):
         for browser, track, banner, expected in (
@@ -325,6 +388,10 @@ class BrowserVersionTests(unittest.TestCase):
                 ("edge", "edge-159", "Microsoft Edge " + EDGE_159, "full")):
             header = f"{banner} extension {CANDIDATE}\n"
             result = f"Verified Stage 12 {browser} {expected} comparison\n"
+            if browser != "firefox":
+                header += ("Stage 12 future lead injected 1ms\n"
+                           "Verified Stage 12 injected future start withdrew both findings.\n"
+                           "Verified Stage 12 fresh clean comparison after injection.\n")
             wrong = result.replace(expected, "limited" if expected == "full" else "full")
             verify_stage12(browser, track, header + result)
             for log in (header, header + wrong, header + result + wrong, header + result.replace(browser, "other"),

@@ -1,6 +1,6 @@
 // Shared by Playwright and Marionette. Run only in the installed extension.
 // Keep generated values out of script source, assertion labels and diagnostics.
-async function watchDestinations({task, secrets, legacyFirefox = false}) {
+async function watchDestinations({task, secrets, record, legacyFirefox = false}) {
   const $ = selector => document.querySelector(selector);
   const all = selector => [...document.querySelectorAll(selector)];
   const check = (ok, label) => { if (!ok) throw Error("Stage 18: " + label); };
@@ -26,7 +26,7 @@ async function watchDestinations({task, secrets, legacyFirefox = false}) {
   const literal = "Test address matched";
   const digest = "SHA-256 matched";
   const both = "Address and SHA-256 matched";
-  const privateData = data => /te-[a-f0-9]{32}|probe=|\/review-(?:keep|strip|end|hash)/i.test(data) ||
+  const privateData = data => /te-[a-f0-9]{32}|probe=|\/hits\b|\/review-(?:keep|strip|end|hash)/i.test(data) ||
     secrets.some(secret => data.includes(secret));
   function checkDOM() {
     // outerHTML covers hidden content and attributes. Inspect live form
@@ -35,11 +35,19 @@ async function watchDestinations({task, secrets, legacyFirefox = false}) {
     check(!privateData(document.documentElement.outerHTML + location.href + JSON.stringify(values)),
       "private data in extension document");
   }
+  function comparisonData(value) {
+    if (!value || typeof value !== "object") return false;
+    if (["read", "call"].includes(value.kind) && typeof value.api === "string" &&
+        "before" in value && "after" in value) return true;
+    if ("changed" in value && "firstId" in value && "reason" in value && "incomplete" in value) return true;
+    return Object.values(value).some(comparisonData);
+  }
   async function audit() {
     checkDOM();
-    const stored = JSON.stringify(await Promise.all([api.storage.local.get(null), api.storage.session.get(null)]));
+    const records = await Promise.all([api.storage.local.get(null), api.storage.session.get(null)]);
+    const stored = JSON.stringify(records);
     check(!privateData(stored) && !/hashTest|testHint|queryHint|reviewOptions|testAddress|SHA-256 matched|Destinations in this watch/i.test(stored) &&
-      !/markId|throughId|beforeMs|afterMs/i.test(stored),
+      !/markId|throughId|beforeMs|afterMs|comparisonGuide|reportRows/i.test(stored) && !comparisonData(records),
       "private data in storage");
     check(!performance.getEntriesByType("resource").some(r => /^https?:/.test(r.name)), "website request from extension");
     return true;
@@ -50,6 +58,10 @@ async function watchDestinations({task, secrets, legacyFirefox = false}) {
     el.focus();
     el.click();
     checkDOM();
+  }
+  if (task === "record") {
+    check(!comparisonData(record) && !privateData(JSON.stringify(record)), "private review record");
+    return true;
   }
   if (task === "audit") return audit();
   if (["start", "literal", "reads"].includes(task)) {

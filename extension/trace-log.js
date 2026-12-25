@@ -5,7 +5,12 @@
   const reads = new Set(["toDataURL", "toBlob", "getImageData"]);
   const audioReads = new Set(["getChannelData", "copyFromChannel"]);
   const calls = new Set(["fetch", "XMLHttpRequest.send", "sendBeacon"]);
+  const reportApis = ["email", ...reads, ...audioReads, ...calls];
   const methods = new Set(["GET","HEAD","OPTIONS","POST","PUT","PATCH","DELETE","CONNECT","TRACE"]);
+
+  function reportIndex(kind, api) {
+    return kind === (calls.has(api) ? "call" : "read") ? reportApis.indexOf(api) : -1;
+  }
 
   // The two URL checks are independent opt-ins. A test address is generated
   // in this view. It is never taken from a real field or sent to a page.
@@ -211,19 +216,26 @@
     function finishComparison() {
       if (!boundary || comparison) return false;
       const end = performance.now();
-      const groups = new Map();
-      // Outcomes can still change. Keep only local row numbers so the
-      // detail view always resolves to the original browser observation.
-      for (const {kind, host, method, type, id} of events) {
-        if (kind !== "request") continue;
-        const recognised = host && Policy.canonicalHost(host) === host;
-        const key = recognised ? JSON.stringify([host, method, type]) : id;
-        if (!groups.has(key)) groups.set(key, {host:recognised ? host : null, method, type, before:[], after:[]});
-        const group = groups.get(key);
-        (id < boundary.id ? group.before : group.after).push(id);
+      const groups = new Map(), reports = [];
+      // Both tables point back to the originals. Script hints stay on the
+      // report details and browser outcomes may still change in place.
+      for (const {kind, api, host, method, type, id} of events) {
+        const side = id < boundary.id ? "before" : "after";
+        if (kind === "request") {
+          const recognised = host && Policy.canonicalHost(host) === host;
+          const key = recognised ? JSON.stringify([host, method, type]) : id;
+          if (!groups.has(key)) groups.set(key, {host:recognised ? host : null, method, type, before:[], after:[]});
+          groups.get(key)[side].push(id);
+        } else {
+          const index = reportIndex(kind, api);
+          if (index < 0) return false;
+          reports[index] ??= {kind, api, before:[], after:[]};
+          reports[index][side].push(id);
+        }
       }
       comparison = {markId:boundary.id, throughId:events.at(-1)?.id ?? 0,
-        beforeMs:boundary.time - since, afterMs:end - boundary.time, rows:[...groups.values()]};
+        beforeMs:boundary.time - since, afterMs:end - boundary.time,
+        rows:[...groups.values()], reports:reports.filter(Boolean)};
       return true;
     }
     function add(row) {
@@ -324,5 +336,5 @@
       get comparison() { return comparison; },
       get dropped() { return dropped; }};
   }
-  globalThis.TraceLog = Object.freeze({create, explain, isAudio: api => audioReads.has(api)});
+  globalThis.TraceLog = Object.freeze({create, explain, reportIndex, isAudio: api => audioReads.has(api)});
 })();

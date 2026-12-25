@@ -36,10 +36,11 @@ ARCHIVES = {
         "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/9f23c1fb-a743-4cb6-b882-100a949c53ab/MicrosoftEdgeEnterpriseX64.msi",
         "9c8bfc0a2b32eb8843732d334fae4de72fb6801b5e0f8d45461d4a6244a2ab9c")
 }
-CANDIDATE = "0.19.0"
+CANDIDATE = "0.20.0"
 MINIMUM = {"firefox": 140, "chrome": 145, "edge": 145}
 TRACE_REVIEW = {browser: f"Verified Stage 17 {browser} live trace review" for browser in MINIMUM}
 WATCH_DESTINATIONS = {browser: f"Verified Stage 18 {browser} watch destinations" for browser in MINIMUM}
+PAGE_ACTIVITY = {browser: f"Verified Stage 20 {browser} page activity" for browser in MINIMUM}
 MARKED_REQUESTS = {browser: f"Verified Stage 19 {browser} marked requests" for browser in MINIMUM}
 
 
@@ -102,10 +103,10 @@ def prepare(browser, track, folder):
 BROWSER = r"(Firefox|Microsoft Edge|Chromium)"
 BANNER = re.compile(BROWSER + r" ([0-9]+(?:\.[0-9]+)+)(?: extension ([0-9.]+))?")
 OBSERVER_RESULT = "Passed 24 cases and 21 receiver checks. Both Flow Lab settings matched the observations."
-EDGE_TIMING = {
+CHROMIUM_TIMING = (
     "Verified Stage 12 injected future start withdrew both findings.",
     "Verified Stage 12 fresh clean comparison after injection."
-}
+)
 MILESTONES = {
     "Testing fixture and browser launch", "Testing extension worker shutdown", "Testing receipt download completion",
     "Verified worker termination followed by immediate restart.",
@@ -116,7 +117,8 @@ MILESTONES = {
     "Testing real timing warning before digest injection.", "Testing injected timing warning.",
     "Testing real timing warning.", "Verified injected timing gap was inconclusive.",
     "Verified real timing gap was inconclusive.", "Verified digest timing gap and five fresh SHA-256 passes.",
-    *EDGE_TIMING,
+    *CHROMIUM_TIMING,
+    *PAGE_ACTIVITY.values(),
     *TRACE_REVIEW.values(),
     *WATCH_DESTINATIONS.values(),
     *MARKED_REQUESTS.values(),
@@ -143,7 +145,7 @@ def report(line):
             re.fullmatch(r"Stage 12 future lead (?:(?:shop|empty|declined|controls) period [123]|injected) "
                          r"(?:1ms|2-5ms|6-20ms|over20ms)", line) or
             re.fullmatch(r"Stage 12 control (?:shop|empty|declined|controls) period [123]", line) or
-            re.fullmatch(r"Stage 12 eviction (?:fetch|status|body|timeout|driver|discard|withdrawal)", line) or
+            re.fullmatch(r"(?:Stage 12|Repeat) eviction (?:fetch|status|body|timeout|driver|discard|withdrawal)", line) or
             re.fullmatch(r"Verified Stage 13 (?:chrome|edge|firefox) saved destination search", line) or
             re.fullmatch(r"Verified Stage 12 (?:chrome|edge|firefox) (?:limited|full) comparison", line) or
             re.fullmatch(r"Testing Stage 12 real timing warning (?:future|invalid|late|boundary|clock|timer)", line) or
@@ -204,26 +206,41 @@ def verify_candidate(browser, track, log):
         extensions = extensions[1:]
     if extensions != [CANDIDATE]:
         raise ValueError("Expected one installed candidate extension banner")
+    identified = False
+    for line in log.splitlines():
+        banner = BANNER.fullmatch(line)
+        if banner and banner[3]:
+            identified = True
+        if not identified and "Verified Stage " in line:
+            raise ValueError("Verification appeared before the installed candidate banner")
 
 
 def verify_live(browser, track, search, live):
     verify_stage16(browser, track, search, live)
-    if re.search(r"Verified Stage 1[7-9]|Focused live review", search):
+    if re.search(r"Verified Stage (?:1[7-9]|20)|Focused live review", search):
         raise ValueError("Live review results appeared in the saved comparison run")
-    verify_stage19(browser, track, live)
+    verify_stage20(browser, track, live)
+
+
+def verify_stage20(browser, track, live):
+    verify_ordered_reviews(browser, track, live, [PAGE_ACTIVITY[browser]])
 
 
 def verify_stage19(browser, track, live):
+    verify_ordered_reviews(browser, track, live, [])
+
+
+def verify_ordered_reviews(browser, track, live, extra):
     verify_candidate(browser, track, live)
     milestones = []
     for line in live.splitlines():
         if milestones and BANNER.fullmatch(line):
             raise ValueError("Browser banner after live checks began")
-        if re.search(r"Verified Stage 1[6-9]|Focused live review", line):
+        if re.search(r"Verified Stage (?:1[6-9]|20)|Focused live review", line):
             milestones.append(line)
     if milestones != [f"Verified Stage 16 {browser} tab protections", TRACE_REVIEW[browser],
-                      WATCH_DESTINATIONS[browser], MARKED_REQUESTS[browser]]:
-        raise ValueError("Expected one complete Stage 16 through 19 live run in order")
+                      WATCH_DESTINATIONS[browser], MARKED_REQUESTS[browser], *extra]:
+        raise ValueError("Expected one complete live review run in order")
 
 
 def verify_stage18(browser, track, live):
@@ -249,7 +266,7 @@ def verify_stage16(browser, track, search, live):
     for log, feature in ((search, "saved comparison and explanations"), (live, "tab protections")):
         verify_candidate(browser, track, log)
         versions.update(match[2] for line in log.splitlines() if (match := BANNER.fullmatch(line)))
-        results = [line for line in log.splitlines() if line.startswith("Verified Stage 16 ")]
+        results = [line for line in log.splitlines() if "Verified Stage 16" in line]
         if results != [f"Verified Stage 16 {browser} {feature}"]:
             raise ValueError("Missing, mixed or incorrect Stage 16 result for " + feature)
     if len(versions) != 1:
@@ -277,11 +294,27 @@ def verify_stage13(browser, track, log):
         raise ValueError("Missing, mixed or incorrect Stage 13 saved destination result")
 
 
-def verify_stage12(browser, track, log):
+def verify_stage12(browser, track, log, saved=None):
     verify_candidate(browser, track, log)
+    if saved is not None:
+        verify_candidate(browser, track, saved)
+        if len({match[2] for line in (saved + "\n" + log).splitlines()
+                if (match := BANNER.fullmatch(line))}) != 1:
+            raise ValueError("Browser changed between saved and action comparisons")
     expected = "limited" if browser == "firefox" and track == "minimum" else "full"
-    results = re.findall(r"^Verified Stage 12 (\w+) (\w+) comparison$", log, re.MULTILINE)
-    if results != [(browser, expected)]:
+    events = []
+    for line in log.splitlines():
+        if events and BANNER.fullmatch(line):
+            raise ValueError("Browser banner after action checks began")
+        if re.search(r"Verified Stage 12|Stage 12 (?:future lead|real timing warning|eviction)", line):
+            events.append(line)
+    if browser != "firefox":
+        if not events or not re.fullmatch(r"Stage 12 future lead injected (?:1ms|2-5ms|6-20ms|over20ms)", events[0]):
+            raise ValueError("Missing injected future start measurement")
+        if tuple(events[1:3]) != CHROMIUM_TIMING:
+            raise ValueError("Missing timing withdrawal or fresh comparison")
+        events = events[3:]
+    if events != [f"Verified Stage 12 {browser} {expected} comparison"]:
         raise ValueError("Missing, mixed or incorrect Stage 12 comparison result")
 
 
@@ -315,8 +348,8 @@ def main():
     args = parser.parse_args()
     if not (sys.platform == "win32" and os.getenv("GITHUB_ACTIONS") == "true" and
             os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and
-            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-19"):
-        parser.error("Only run on the disposable GitHub-hosted Stage 19 Windows jobs")
+            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-20"):
+        parser.error("Only run on the disposable GitHub-hosted Stage 20 Windows jobs")
     os.chdir(ROOT)
     print(platform.platform(), platform.version(), args.browser, args.track)
     os.environ["PYTHON"] = sys.executable
@@ -351,9 +384,7 @@ def main():
         verify_stage13(browser, args.track, search)
         verify_stage15(browser, args.track, search)
         action = run(sys.executable, "-uB", "tests/stage12.py", "--browser", browser)
-        verify_stage12(browser, args.track, action)
-        if browser == "edge" and not EDGE_TIMING.issubset(action.splitlines()):
-            raise ValueError("Missing Edge timing withdrawal or fresh comparison")
+        verify_stage12(browser, args.track, action, search)
         check = run(sys.executable, "-uB", "tests/stage11.py", "--browser", browser)
         verify_version(browser, args.track, check)
         if f"{browser} optional image 1/0/1, stock 1/1/1." not in check:
