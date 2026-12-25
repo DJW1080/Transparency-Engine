@@ -10,7 +10,7 @@ In **Trace**, choose **Mark & go to tab**, do one thing on the page, then choose
 
 In this local example the browser reported one request to `127.0.0.1` in each period. Before the mark, a query value matched a fictional address. After the mark, a query value matched its SHA-256 hash. The counts alone would have hidden that difference. Only the local receiver can confirm what arrived.
 
-[Try the example](docs/stage-19.md) · [Checks and hashes](docs/stage-19-validation.md) · [Pilot guide](docs/stage-19-pilot.md) · [Privacy](docs/privacy.md)
+[Try the example](docs/stage-19.md) · [Checks and hashes](docs/stage-19-validation.md) · [Windows results](docs/stage-19-validation.md#windows-verification) · [Pilot guide](docs/stage-19-pilot.md) · [Privacy](docs/privacy.md)
 
 ![Two destinations each have one request before and after the mark. At the second destination an address match changes to a SHA-256 match.](docs/screenshots/stage-19-comparison.png)
 

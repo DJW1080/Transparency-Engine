@@ -158,7 +158,7 @@ node tests/chrome.mjs --edge --review
 
 - [x] Run [the full regression commands](../../stage-18-validation.md#reproduction) from `tests/stage13.py` onwards with the 0.19.0 Firefox ZIP. Use the table below. Require the ordered Stage 16–19 results and check the prior protection, observer, timing, restoration and recovery tests. Record pending checks explicitly.
 - [x] Document the two 1 → 1 rows, what an address or hash match establishes, the hash-off control, how to inspect earlier results and how to erase. Check every download link, version and stated hash. Run `git diff --check` and commit the documentation by path.
-- [ ] When a GitHub update and Windows testing are requested, run the hosted matrix on the candidate branch. Record job links and actual hashes, including failures. Report retries separately. Keep the Edge reliability goal open until two consecutive independent matrices pass on their first attempts with identical package bytes. A rerun of failed jobs does not qualify. Record any later hosted results in a separate validation commit.
+- [x] Run the hosted matrix on the GitHub candidate branch. Record [job links, package hashes and retries](../../stage-19-validation.md#windows-verification) in a separate validation commit. All eight configurations passed, six on their first attempt. Keep the Edge reliability goal open until two consecutive independent matrices pass on their first attempts with identical package bytes. A rerun of failed jobs does not qualify.
 - [ ] Before wider rollout, complete the [physical Windows 11 and comprehension checks](../../stage-19-pilot.md#desktop-and-comprehension-checks) and record aggregate results. Keep pending items visible. Tagging and store submissions remain separate decisions.
 
 ## Browser matrix

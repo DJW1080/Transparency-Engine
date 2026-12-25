@@ -1,8 +1,8 @@
 # Stage 19 validation · 0.19.0
 
-**24 December 2026 · Local desktop builds** · [Try the comparison](stage-19.md) · [Pilot exercises](stage-19-pilot.md)
+**24–25 December 2026** · [Linux results](#installed-linux-runs) · [Windows results](#windows-verification) · [Try the comparison](stage-19.md) · [Pilot exercises](stage-19-pilot.md)
 
-The candidate source and ZIPs are in commit `a69cd927f02743709be9617f068fd7752eaae81d` on `codex/stage-19`. The later storage and keyboard checks change only test code. These unsigned packages have not been published. [Windows and participant checks](#outstanding-checks) are pending.
+The unsigned 0.19.0 test builds are in [GitHub commit 527d809](https://github.com/DJW1080/Transparency-Engine/commit/527d8099bc94e5bb47e6604ebe367a8b6b71ffeb). The published file tree matches the final local checkout. The storage and keyboard test changes after the Linux build left the [three ZIPs](#package-verification) unchanged. [Physical desktop and participant checks](#outstanding-checks) are pending.
 
 ## What the browser showed
 
@@ -101,8 +101,42 @@ Run the matching full driver with `--rounds 1` for each additional compatibility
 
 Run the focused review and saved keyboard checks on every compatibility build. Repeat Stage 12 on both additional Edge versions and the digest recovery check on pinned Edge 159. Check for the ordered Stage 16, 17, 18 and 19 results in each full run with the same browser version as the saved keyboard run.
 
+## Windows verification
+
+The [Windows Server 2025 run](https://github.com/DJW1080/Transparency-Engine/actions/runs/51689854977) uses the [Stage 19 workflow](../.github/workflows/stage-19-windows.yml) and [browser checks](../tools/windows.py). Each job checks all three ZIPs, rebuilds its target twice and runs the installed extension in disposable profiles.
+
+**All eight configurations passed.** Six passed on the first attempt. Current Edge passed on its second attempt and current Chrome on its third. All 11 job attempts matched the [three package hashes](#package-verification) and reproduced their target ZIP twice. Current and pinned Edge used the same version in separate jobs, so the matrix covered seven distinct browser builds.
+
+| Browser and version | Track | Protection cycles | Full suite |
+| --- | --- | ---: | --- |
+| Firefox 162.0 | Current | 100 | [Passed on attempt 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/51689854977/job/159785344631) |
+| Firefox 153.0 | Document identity | 1 | [Passed on attempt 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/51689854977/job/159785344687) |
+| Firefox 140.0 | Minimum | 1 | [Passed on attempt 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/51689854977/job/159785344604) |
+| Chrome for Testing 159.0.8154.112 | Current | 100 | [Failed on attempt 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/51689854977/job/159785344667) · [Failed on attempt 2](https://github.com/DJW1080/Transparency-Engine/actions/runs/51689854977/job/159788822210) · [Passed on attempt 3](https://github.com/DJW1080/Transparency-Engine/actions/runs/51689854977/job/159791763187) |
+| Chrome for Testing 145.0.7632.117 | Minimum | 1 | [Passed on attempt 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/51689854977/job/159785344614) |
+| Microsoft Edge 159.0.4402.55 | Current | 100 | [Failed on attempt 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/51689854977/job/159785344767) · [Passed on attempt 2](https://github.com/DJW1080/Transparency-Engine/actions/runs/51689854977/job/159788822465) |
+| Microsoft Edge 159.0.4402.55 | Pinned 159 | 100 | [Passed on attempt 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/51689854977/job/159785344357) |
+| Microsoft Edge 145.0.3800.97 | Minimum | 1 | [Passed on attempt 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/51689854977/job/159785344752) |
+
+Counting each successful configuration once gives **404 protection cycles, 192 independent observer cases and 168 observer receiver checks**. Each full run required three marked, one unmarked and two hashed arrivals in the Stage 19 exercises. Across the eight successful runs that gives **24 marked, 8 unmarked and 16 hashed arrivals**. The Stage 18 checks separately required 24 hash arrivals. These totals exclude failed attempts, recovery probes and jobs carried forward by GitHub.
+
+Each successful job verified the installed 0.19.0 extension, the saved comparison keyboard exercise and the Stage 16 through 19 live checks in order. All three Edge jobs passed the deliberate timing error and the subsequent clean action comparison. The successful Chrome and Edge runs also passed restart and cached navigation checks.
+
+Firefox 140 passed the marked request review with limited document identity. All eight quick and five controlled comparisons correctly returned Inconclusive. The pinned Edge 159 job passed its separate hash recovery exercise. An injected timing error withheld the result, then five clean probes preceded five successful new passes.
+
+### What happened on the earlier attempts
+
+Current Chrome and current Edge both stopped in the third period of the [Stage 12 controls exercise](../tests/stage12.mjs#L381), before the Stage 19 review. Each browser reported a request start later than its observation time. Trace marked the comparison Inconclusive and the [test for a clean comparison](../tests/stage12.mjs#L227) failed.
+
+- [Chrome 159, first attempt](https://github.com/DJW1080/Transparency-Engine/actions/runs/51689854977/job/159785344667) reported the timing warning without a measured difference.
+- [Edge 159, first attempt](https://github.com/DJW1080/Transparency-Engine/actions/runs/51689854977/job/159785344767) measured a 1 ms difference. This followed a separate, deliberate timing error that correctly withdrew both findings. The [pinned Edge job](https://github.com/DJW1080/Transparency-Engine/actions/runs/51689854977/job/159785344357) passed on the same browser build.
+
+[Chrome’s second attempt](https://github.com/DJW1080/Transparency-Engine/actions/runs/51689854977/job/159788822210) passed Stage 12 and the 100 protection cycles. It stopped during the [batch of 198 local requests](https://github.com/DJW1080/Transparency-Engine/blob/527d8099bc94e5bb47e6604ebe367a8b6b71ffeb/tests/chrome.mjs#L1172-L1188) in the repeated address test, before the first check for a discarded row. This is a separate exercise from Stage 12. The log does not establish why the batch failed or indicate that the extension kept the wrong rows.
+
+All retries used the same commit, ZIPs and timing rules. The causes of the timing differences and the interrupted request batch remain open.
+
 ## Outstanding checks
 
-The [Windows Server 2025 workflow](../.github/workflows/stage-19-windows.yml) is prepared for eight configurations. No hosted Stage 19 results are available. The Edge reliability goal requires two consecutive independent matrices to pass on their first attempts with the same ZIPs. Retrying failed jobs cannot establish that result.
+The [Edge reliability goal](stage-18-validation.md#edge-retries) requires two consecutive independent matrices to pass on their first attempts with the same ZIPs. This run required retries and does not count towards that goal.
 
 The [physical Windows 11 accessibility checks and Australian comprehension pilot](stage-19-pilot.md#desktop-and-comprehension-checks) remain open. The automated checks do not establish screen reader behaviour or whether participants can interpret the comparison unaided.
