@@ -187,5 +187,5 @@ node tests/chrome.mjs --edge --review
   | Stage 20 marked / unmarked / hashed | 9 / 9 / 0 | 8 / 8 / 0 |
 
 - [x] Write the local guide with fictional examples, evidence limits and screenshots of the two comparisons. Keep the generated input outside the capture. Record versions, ZIP hashes, regressions, corrections, failed attempts and pending checks. Run `git diff --check` and recheck all links. Commit `Document Stage 20 comparisons and local validation`.
-- [ ] After a separately requested GitHub update, verify the hosted jobs against the tested commit. Distinguish a pass after retries from two independent consecutive first-attempt matrices on identical ZIPs. Keep the reliability question open until that target is met.
+- [x] Verify the [hosted jobs, package hashes and retries](../../stage-20-validation.md#windows-verification) against the tested commit. All eight Windows configurations passed, six on their first attempt. The reliability goal remains open until two consecutive independent matrices pass on their first attempts with identical ZIPs.
 - [ ] Track [physical Windows 11 checks and the Australian comprehension pilot](../../stage-20-pilot.md#controls-and-rollout) separately. Require at least five scored attempts per task, 80% unaided and no critical misinterpretation. Record only aggregates. Leave unperformed checks pending.

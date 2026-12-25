@@ -1,6 +1,8 @@
 # Stage 20 validation · 0.20.0
 
-**25 December 2026** · [Try the two examples](stage-20.md) · [Pilot exercises](stage-20-pilot.md) · [Privacy](privacy.md)
+**25 December 2026** · [Linux results](#installed-linux-runs) · [Windows results](#windows-verification) · [Try the two examples](stage-20.md) · [Pilot exercises](stage-20-pilot.md) · [Privacy](privacy.md)
+
+The unsigned 0.20.0 builds are in [commit f4797e2](https://github.com/DJW1080/Transparency-Engine/commit/f4797e213e7656fedb24ad1c73cff7159826ff73). Its file tree matches the tested Linux checkout. The [package hashes](#package-verification) identify the exact ZIPs used on both platforms.
 
 ## What the exercises establish
 
@@ -90,6 +92,38 @@ python3 -B tests/flow_probe.py --browser all
 
 Repeat the relevant focused, saved keyboard and full exercises for each additional build with `--rounds 1` on the full driver. Recheck Stage 12 on the additional Chrome and Edge builds and digest recovery on pinned Edge. Add `--screenshots` and a local directory to the focused Chromium command to capture the examples.
 
+## Windows verification
+
+The [Stage 20 workflow](../.github/workflows/stage-20-windows.yml) ran on GitHub-hosted Windows Server 2025. [Run 51743816980](https://github.com/DJW1080/Transparency-Engine/actions/runs/51743816980) covers eight configurations and seven distinct browser builds. Current and pinned Edge both used 159.0.4402.55. Each job checked all three package inventories and hashes and rebuilt its target ZIP twice with identical bytes.
+
+**All eight configurations passed, six on the first attempt.** Edge 145 passed on its second attempt and current Edge 159 on its third. Only failed jobs were rerun. All attempts used the same commit, ZIPs and timing checks.
+
+| Browser and version | Track | Protection cycles | Windows jobs |
+| --- | --- | ---: | --- |
+| Firefox 162.0 | Current | 100 | [Passed on attempt 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/51743816980/job/159960716601) |
+| Firefox 153.0 | Document identity | 1 | [Passed on attempt 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/51743816980/job/159960716565) |
+| Firefox 140.0 | Minimum | 1 | [Passed on attempt 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/51743816980/job/159960716642) |
+| Chrome for Testing 159.0.8154.112 | Current | 100 | [Passed on attempt 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/51743816980/job/159960716444) |
+| Chrome for Testing 145.0.7632.117 | Minimum | 1 | [Passed on attempt 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/51743816980/job/159960716725) |
+| Microsoft Edge 159.0.4402.55 | Current | 100 | [Failed on attempt 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/51743816980/job/159960716216) · [Failed on attempt 2](https://github.com/DJW1080/Transparency-Engine/actions/runs/51743816980/job/159963938605) · [Passed on attempt 3](https://github.com/DJW1080/Transparency-Engine/actions/runs/51743816980/job/159967735867) |
+| Microsoft Edge 159.0.4402.55 | Pinned 159 | 100 | [Passed on attempt 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/51743816980/job/159960716553) |
+| Microsoft Edge 145.0.3800.97 | Minimum | 1 | [Failed on attempt 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/51743816980/job/159960716390) · [Passed on attempt 2](https://github.com/DJW1080/Transparency-Engine/actions/runs/51743816980/job/159963938172) |
+
+Counting each successful configuration once gives **404 protection cycles, 192 independent observer cases and 168 observer receiver checks**. The Stage 20 redirect exercises confirmed **8 marked arrivals, 8 unmarked arrivals and no hash arrivals**. The separate Stage 19 exercises confirmed 24 marked, 8 unmarked and 16 hashed arrivals. Stage 18 confirmed a further 24 hash arrivals. These totals exclude failed attempts, recovery probes and earlier successes carried forward by GitHub.
+
+Each successful job identified extension 0.20.0 and the same browser version in the saved comparison, action and live exercises. The live results ran in order from Stage 16 through Stage 20. Each run also covered 24 quick observations with 21 receiver checks and 25 controlled passes with 24 receiver checks. Firefox 140 lacked document identity and kept all eight quick and five controlled verdicts Inconclusive.
+
+All five successful Chrome and Edge jobs withdrew both findings for a deliberately invalid start time, passed a fresh action comparison and verified browser restart and cached Back and Forward navigation.
+
+### Edge timing results
+
+The three failed attempts stopped during the [Stage 12 control exercise](../tests/stage12.mjs#L360), before the Stage 20 comparison. Each had already passed the deliberate future-start test. Later, the [timing probe](../tests/stage12-probe.mjs#L17) recorded a separate 1 ms discrepancy. A request appeared to start after Trace observed it. Trace marked the comparison Inconclusive and the [test requiring a clean result](../tests/stage12.mjs#L203) stopped.
+
+- Current Edge 159 recorded the discrepancy in period 1 on [attempt 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/51743816980/job/159960716216) and [attempt 2](https://github.com/DJW1080/Transparency-Engine/actions/runs/51743816980/job/159963938605). [Pinned Edge 159](https://github.com/DJW1080/Transparency-Engine/actions/runs/51743816980/job/159960716553) passed on the same browser version in a separate job. Its separate digest exercise detected the injected timing error, then completed five clean probes and five new passes.
+- [Minimum Edge 145](https://github.com/DJW1080/Transparency-Engine/actions/runs/51743816980/job/159960716390) recorded the discrepancy in period 2. Its [second attempt](https://github.com/DJW1080/Transparency-Engine/actions/runs/51743816980/job/159963938172) passed.
+
 ## Outstanding checks
 
-The [eight Windows jobs](../.github/workflows/stage-20-windows.yml) are prepared for a separate GitHub update. Hosted Windows testing, physical Windows 11 accessibility checks and the [Australian comprehension pilot](stage-20-pilot.md#controls-and-rollout) remain pending. The earlier Windows reliability issues are still open. Two consecutive independent Windows matrices must pass on their first attempts with identical ZIPs before counting that goal as met.
+The timing discrepancy remains unexplained. The [Windows reliability goal](stage-19-validation.md#outstanding-checks) requires two consecutive independent matrices to pass on their first attempts with identical ZIPs. This run required retries and does not count towards that goal.
+
+Physical Windows 11 accessibility checks and the [Australian comprehension pilot](stage-20-pilot.md#controls-and-rollout) remain pending. The automated tests cannot establish how a screen reader announces the controls or how people interpret the comparison unaided.

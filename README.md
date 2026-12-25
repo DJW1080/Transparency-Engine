@@ -10,7 +10,7 @@ In **Trace**, enable a read option and start a watch. Choose **Mark & go to tab*
 
 This local example shows a field read and a fetch call on both sides of the mark. The browser saw one request each time. Only the second matched the generated test address. Timing cannot identify the source field or prove delivery.
 
-[Try both examples](docs/stage-20.md) · [Checks and hashes](docs/stage-20-validation.md) · [Pilot guide](docs/stage-20-pilot.md) · [Privacy](docs/privacy.md)
+[Try both examples](docs/stage-20.md) · [Checks and hashes](docs/stage-20-validation.md) · [Windows results](docs/stage-20-validation.md#windows-verification) · [Pilot guide](docs/stage-20-pilot.md) · [Privacy](docs/privacy.md)
 
 ![One request on each side of the mark. The generated test address matches only after the mark.](docs/screenshots/stage-20-comparison.png)
 
