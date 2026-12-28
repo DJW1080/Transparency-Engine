@@ -60,4 +60,30 @@ node tests/chrome.mjs --edge --rounds 100
 
 ## Windows
 
-The [workflow](../.github/workflows/stage-22-windows.yml) includes the expanded map exercise on the Stage 22 branch. Windows results are pending. Minimum supported browser versions, mobile devices and end-user profiles were outside this local run.
+**The expanded live map passed all 16 first attempts** on Windows Server 2025. The complete suites passed 15 of 16 on the first attempt. [Run 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191) finished 8/8 after one Edge retry. [Run 2](https://github.com/DJW1080/Transparency-Engine/actions/runs/52332412182) passed 8/8 without a retry.
+
+The [first run](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191/attempts/1) tested [260a2ce](https://github.com/DJW1080/Transparency-Engine/commit/260a2cec4e9fa7e7f4a3ec194fafd240f616f087). The [second run](https://github.com/DJW1080/Transparency-Engine/actions/runs/52332412182/attempts/1) tested [6572dd4](https://github.com/DJW1080/Transparency-Engine/commit/6572dd49b6fb842c04aa6f2e2c446e51bda78d3a) on fresh runners. The [only change](https://github.com/DJW1080/Transparency-Engine/compare/260a2cec4e9fa7e7f4a3ec194fafd240f616f087...6572dd49b6fb842c04aa6f2e2c446e51bda78d3a) was the [test checklist](../tests/stage22-windows.md). All 16 original jobs matched the three [package hashes](#packages) and rebuilt their target ZIP twice with identical bytes.
+
+| Browser on Windows | Configuration | Run 1, first attempt | Run 2, first attempt |
+| --- | --- | --- | --- |
+| Firefox 162.0 | Current | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191/job/161844072866) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52332412182/job/161854597355) |
+| Firefox 140.0 | Minimum | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191/job/161844072763) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52332412182/job/161854597611) |
+| Firefox 153.0 | Document identity boundary | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191/job/161844072973) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52332412182/job/161854597390) |
+| Chrome for Testing 159.0.8154.112 | Current | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191/job/161844072916) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52332412182/job/161854597411) |
+| Chrome for Testing 145.0.7632.117 | Minimum | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191/job/161844072721) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52332412182/job/161854596761) |
+| Microsoft Edge 159.0.4402.55 | Current | [Failed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191/job/161844072893) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52332412182/job/161854597210) |
+| Microsoft Edge 145.0.3800.97 | Minimum | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191/job/161844072799) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52332412182/job/161854597412) |
+| Microsoft Edge 159.0.4402.55 | Pinned 159 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191/job/161844072238) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52332412182/job/161854597367) |
+
+### What the runs covered
+
+- Both sets of eight jobs checked the expanded map, keyboard navigation, live arrivals, replay, redirects, tab blocking and undo, clearing and source tab closure. The [map exercise](../tests/stage22.py) also required eight arrivals at the local receiver. The native toolbar and **Expand** checks ran separately on Linux.
+- The initial jobs completed **808 protection cycles**. Each run covered 102 in Firefox, 101 in Chrome and 201 in Edge. The first Edge failure occurred after its 100 cycles. The total excludes the extra 100 from its retry.
+- All 16 jobs passed the page summary and action checks. Firefox 140 kept comparisons inconclusive where document identity was unavailable. Both pinned Edge jobs also passed the separate test with a deliberately interrupted five-pass comparison.
+- Every configuration passed the independent observer's 24 cases and 21 receiver checks in both runs, including the retry for current Edge in run 1.
+
+### Edge 159 timing warning
+
+[Current Edge in run 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191/job/161844072893) passed the map, then encountered two timing warnings in the three-pass address query test. In the first trial, pass 1 recorded a request start later than its receipt. The driver took 49 local samples to obtain five consecutive usable timestamps. It counted 19 future or invalid starts. The fresh trial recorded another future start in pass 3. Trace returned **Inconclusive** both times. The [test stopped](https://github.com/DJW1080/Transparency-Engine/blob/260a2cec4e9fa7e7f4a3ec194fafd240f616f087/tests/chrome.mjs#L1159-L1181) because the same example had two timing gaps.
+
+The [retry on the same commit](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191/job/161849959717) and [current Edge in run 2](https://github.com/DJW1080/Transparency-Engine/actions/runs/52332412182/job/161854597210) passed without that warning. The logs do not establish the cause or size of the clock difference. The [two-run repeatability goal](../tests/stage22-windows.md) remains open because one job needed a retry.

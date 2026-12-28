@@ -10,7 +10,7 @@ Open the shield to see the current tab’s requests grouped by destination. Choo
 
 The map separates page reports from browser requests. A nearby request cannot establish that a page sent a drawing or a field value.
 
-[Install and try the local example](docs/stage-22.md) · [Checks and hashes](docs/stage-22-validation.md) · [Privacy](docs/privacy.md)
+[Install and try the local example](docs/stage-22.md) · [Checks and hashes](docs/stage-22-validation.md) · [Windows results](docs/stage-22-validation.md#windows) · [Privacy](docs/privacy.md)
 
 ![The live trace map groups browser requests and shows the selected image request’s evidence.](docs/screenshots/stage-22-map.png)
 
