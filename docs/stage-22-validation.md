@@ -61,7 +61,36 @@ node tests/chrome.mjs --edge --digest-recovery
 
 ## Windows
 
-Two new runs of the [Windows workflow](../.github/workflows/stage-22-windows.yml) are pending for the revised 0.22.0 packages. The [initial builds and results](https://github.com/DJW1080/Transparency-Engine/blob/30f8e95d86801c52453d611eee3f20b528cf4e27/docs/stage-22-validation.md#windows) remain available with their original hashes.
+**Edge 159 passed all four jobs on the first attempt** with no unexpected timing warnings. The two [Windows workflow](../.github/workflows/stage-22-windows.yml) runs each finished 8/8 after a retry on [Firefox](https://github.com/DJW1080/Transparency-Engine/actions/runs/52344253021) in the first run and [Chrome](https://github.com/DJW1080/Transparency-Engine/actions/runs/52347485856) in the second. The first attempts passed 14/16 complete suites. The [two-run repeatability goal](../tests/stage22-windows.md) for the whole matrix remains open.
+
+The [first Windows Server 2025 run](https://github.com/DJW1080/Transparency-Engine/actions/runs/52344253021/attempts/1) tested [38389ba](https://github.com/DJW1080/Transparency-Engine/commit/38389bac1aace371c1b673d8f1543859eb493d7a). The [second run](https://github.com/DJW1080/Transparency-Engine/actions/runs/52347485856/attempts/1) tested [acd8e35](https://github.com/DJW1080/Transparency-Engine/commit/acd8e35037b72532ac5c48a5de5ee88abe0c7d79) on fresh runners. The [only change](https://github.com/DJW1080/Transparency-Engine/compare/38389bac1aace371c1b673d8f1543859eb493d7a...acd8e35037b72532ac5c48a5de5ee88abe0c7d79) was the [verification checklist](../tests/stage22-windows.md). All 16 initial jobs checked the three [package hashes](#packages) and reproduced their target ZIP twice.
+
+| Browser on Windows | Configuration | Run 1, first attempt | Run 2, first attempt |
+| --- | --- | --- | --- |
+| Firefox 162.0 | Current | [Failed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52344253021/job/161895160828) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52347485856/job/161906241029) |
+| Firefox 140.0 | Minimum | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52344253021/job/161895160931) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52347485856/job/161906240852) |
+| Firefox 153.0 | Document identity boundary | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52344253021/job/161895160697) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52347485856/job/161906240974) |
+| Chrome for Testing 159.0.8154.112 | Current | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52344253021/job/161895160858) | [Failed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52347485856/job/161906240955) |
+| Chrome for Testing 145.0.7632.117 | Minimum | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52344253021/job/161895160483) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52347485856/job/161906240376) |
+| Microsoft Edge 159.0.4402.55 | Current | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52344253021/job/161895161057) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52347485856/job/161906240883) |
+| Microsoft Edge 145.0.3800.97 | Minimum | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52344253021/job/161895161149) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52347485856/job/161906241036) |
+| Microsoft Edge 159.0.4402.55 | Pinned 159 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52344253021/job/161895160762) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52347485856/job/161906240767) |
+
+### Edge results
+
+- **Edge 159.0.4402.55** completed all four jobs on the first attempt, including 400 protection cycles. Each browser profile passed the readiness check at its first ten samples. Both pinned jobs rejected the deliberate five-pass fault, restarted with fresh addresses and passed all five new observations.
+- **Edge 145.0.3800.97** completed both jobs on the first attempt. In [run 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/52344253021/job/161895161149), the driver saw 19 suspect timestamps across the four checks before the action periods. All four reached ten consecutive usable readings. The action comparison passed. Later, in pass 1 of the three-pass fixed-address example, the request start was 1 ms ahead of receipt. Trace correctly returned **Inconclusive**. The driver verified the restart and reran the example in a fresh process. It completed all 24 observations and 21 receiver checks. [Run 2](https://github.com/DJW1080/Transparency-Engine/actions/runs/52347485856/job/161906241036) reported no such warning.
+
+### Jobs that needed a retry
+
+- [Firefox 162, run 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/52344253021/job/161895160828) reported a WebDriver error while advancing the [page summary exercise](https://github.com/DJW1080/Transparency-Engine/blob/38389bac1aace371c1b673d8f1543859eb493d7a/tests/stage21.py#L38), before it reached the live map. The public log omits the underlying browser message. The [same-commit retry](https://github.com/DJW1080/Transparency-Engine/actions/runs/52344253021/job/161901717000) passed.
+- [Chrome for Testing 159, run 2](https://github.com/DJW1080/Transparency-Engine/actions/runs/52347485856/job/161906240955) passed the map and the action comparison. It then reported a failed loopback fetch while [filling the activity log](https://github.com/DJW1080/Transparency-Engine/blob/acd8e35037b72532ac5c48a5de5ee88abe0c7d79/tests/stage12.mjs#L147-L183) to exercise removal of old rows. The log does not establish the cause. The [same-commit retry](https://github.com/DJW1080/Transparency-Engine/actions/runs/52347485856/job/161912345060) passed.
+
+The 16 completed configurations covered **808 protection cycles**, including 100 each from the two retries. The original Firefox and Chrome jobs stopped before reaching those cycles. Each run covered 102 cycles in Firefox, 101 in Chrome and 201 in Edge. All configurations completed the expanded map, page summary and independent observer checks. Native toolbar checks ran separately on Linux.
+
+### Earlier Windows results
+
+The [initial builds and results](https://github.com/DJW1080/Transparency-Engine/blob/30f8e95d86801c52453d611eee3f20b528cf4e27/docs/stage-22-validation.md#windows) have different hashes. The [first check of the revised packages](https://github.com/DJW1080/Transparency-Engine/actions/runs/52342658693) passed 7/8, including both Edge 159 jobs. The Edge 145 failure led to the additional action readiness checks described below. These earlier runs are excluded from the totals above.
 
 ### Edge 159 timing recovery
 
