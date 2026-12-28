@@ -67,7 +67,7 @@
     if (unknown) add("unknown", unknown);
   }
 
-  function evidence(events) {
+  function evidence(events, requests = report.requests) {
     const table = make("table");
     const row = table.createTHead().insertRow();
     for (const field of ["Row · UTC", "Request and context", "Policy at time", "Outcome"]) {
@@ -78,6 +78,7 @@
       ["tab", "tab block"], ["strict", "strict"], ["default", "default"]]);
     for (const e of events) {
       const tr = body.insertRow();
+      tr.dataset.row = e.row;
       const cell = (text, ...lines) => {
         const td = tr.insertCell();
         td.textContent = text;
@@ -85,13 +86,14 @@
       };
       const decision = ["allow", "block"].includes(e.action) ? e.action + " · " + (reasons.get(e.reason) || "other") : "";
       const relationship = typeof e.thirdParty === "boolean" ? (e.thirdParty ? "Third party" : "Same party") : "";
-      const linked = RequestInspector.chain(e, report.requests);
+      const linked = RequestInspector.chain(e, requests);
       const info = RequestInspector.describe(e);
       cell("#" + e.row + " · " + fmt(e.time).slice(11), fmt(e.time).slice(0, 10));
       cell(e.method + " " + e.type.replaceAll("_", " "), RequestInspector.context(e),
         info.basis === "Endpoint match" ? info.name : "");
       cell(e.mode || "—", decision, relationship);
       cell(RequestInspector.outcome(e), ...RequestEvidence.stages(e),
+        e.fromCache === true && !["cached", "redirected"].includes(e.outcome) && "Cache reported",
         linked && ("Chain " + e.chain + " · Step " + e.hop));
     }
     const wrap = make("div", undefined, "table");
@@ -100,6 +102,15 @@
     wrap.setAttribute("aria-label", "Request details for " + events[0].host);
     wrap.append(table);
     return wrap;
+  }
+
+  function redirectPaths(detail, events, requests) {
+    const paths = new Map();
+    for (const e of events) {
+      const line = RequestInspector.chain(e, requests);
+      if (line) paths.set(e.chain, line);
+    }
+    for (const [chain, line] of paths) detail.append(make("p", "Chain " + chain + " · " + line, "path"));
   }
 
   function card(group, events) {
@@ -152,18 +163,33 @@
       if (info.url) why.append(reference(info));
       detail.append(why);
     }
-    const paths = new Map();
-    for (const e of events) {
-      const line = RequestInspector.chain(e, report.requests);
-      if (line) paths.set(e.chain, line);
+    redirectPaths(detail, events, report.requests);
+    const source = destinationSource;
+    if (source?.eligible && DestinationHistory.canonicalHost(group.host)) {
+      const action = make("div", undefined, "line destinationAction");
+      const privacy = make("span", "Checks all saved rows across sites in this profile, ignoring filters. " +
+        "Anyone watching can see matching site names.");
+      privacy.id = "destinationPrivacy-" + events[0].row;
+      const find = make("button", "Find in saved receipts");
+      find.setAttribute("aria-controls", "destinationHistory");
+      find.setAttribute("aria-describedby", privacy.id);
+      find.onclick = () => {
+        if (busy || source !== destinationSource || !find.isConnected) return;
+        showHistory(false);
+        $("historyStatus").textContent = "";
+        destinations.open(group.host, source, find);
+      };
+      action.append(privacy, find);
+      detail.append(action);
     }
-    for (const [chain, line] of paths) detail.append(make("p", "Chain " + chain + " · " + line, "path"));
     detail.append(make("p", "Scroll the table sideways for all four columns.", "scrollHint"), evidence(events));
     container.append(summary, detail);
     return container;
   }
 
-  function filter() {
+  // The selection lasts for this render only. Changing any ordinary filter
+  // or loading a new receipt automatically returns to the full set of rows.
+  function filter(selected) {
     if (!report) return;
     const q = $("search").value.toLowerCase().trim();
     const choice = $("filter").value;
@@ -173,6 +199,7 @@
     for (const g of report.groups) {
       if (company && company !== (g.company?.name ?? "unknown")) continue;
       const rows = g.events.filter(e => {
+        if (selected && !selected.has(e.row)) return false;
         if (outcome && e.outcome !== outcome) return false;
         const description = RequestInspector.describe(e);
         if (q && ![g.host, g.company?.name, g.company?.organisation.text, e.initiator, description.name, description.area, description.note, description.basis]
@@ -193,12 +220,15 @@
       });
       if (!rows.length) continue;
       visible.push(...rows);
-      list.append(card(g, rows));
+      const details = card(g, rows);
+      if (selected) details.open = true;
+      list.append(details);
     }
     $("matches").textContent = (company ? companyLabel(company) + " · " : "") +
       plural(list.childElementCount, "host") + " · " +
       visible.length + " of " + report.requests.length + (report.requests.length === 1 ? " entry" : " entries") +
-      (list.childElementCount ? " · Expand a host for evidence and sources" : " · No matching entries");
+      (selected ? " · Supporting rows only. Clear filters to return to all entries." :
+        list.childElementCount ? " · Expand a host for evidence and sources" : " · No matching entries");
     const prepared = visible.filter(e => e.sendStage === true).length;
     const responses = visible.filter(e => e.responseStage === true).length;
     $("stageSummary").hidden = !visible.length;
@@ -206,43 +236,70 @@
       ? "Prepared to send · " + plural(prepared, "row") + ". Response started · " + plural(responses, "row") +
         ". Rows can show both. Responses can come from cache. Missing signals cannot rule out a transfer."
       : "These rows lack preparation and response signals. A transfer is still possible.";
-    $("reset").hidden = !outcome && !company && !q && choice === "all";
+    $("reset").hidden = !selected && !outcome && !company && !q && choice === "all";
     for (const button of $("outcomes").children) button.setAttribute("aria-pressed", String(button.value === outcome));
     for (const button of $("companies").children) button.setAttribute("aria-pressed", String(button.value === company));
   }
 
-  function reset() {
+  function clearFilters() {
     outcome = "";
     company = "";
     $("search").value = "";
     $("filter").value = "all";
-    filter();
+  }
+
+  function focusRows(rows) {
+    clearFilters();
+    filter(new Set(rows));
+    // Host order can differ from the order in the signed timeline.
+    const first = $("groups").querySelector('tr[data-row="' + rows[0] + '"]');
+    first.tabIndex = -1;
+    first.focus();
+  }
+
+  function discardReport() {
+    clearTimeout(openExpiry);
+    destinations.close();
+    fresh = destinationSource = null;
+    $("keep").hidden = true;
+    comparison.reset();
+    report = null;
+    $("report").hidden = true;
+    clearFilters();
+    $("reset").hidden = true;
+    for (const id of ["site", "meta", "origin", "gaps", "story", "findings", "coverage",
+      "groups", "companies", "companySummary", "matches", "stageSummary", "bar", "outcomes"]) {
+      $(id).replaceChildren();
+    }
   }
 
   function display(snapshot, issuedAt) {
     report = summarise(snapshot);
-    const browser = snapshot.browser || "Firefox";
+    const browser = snapshot.browser || "Browser not recorded";
     $("site").textContent = snapshot.site;
     $("meta").textContent = browser + " · Extension v" + snapshot.version + " · " + snapshot.mode + " at export · " + fmt(issuedAt) + " UTC";
     $("origin").textContent = "Signature matches the included key";
     $("trust").textContent = "The JSON passed an integrity check against its own key. Compare your separately saved fingerprint and checkpoint with the project verifier to detect a substituted file. Explanations are generated locally from the signed fields.";
-    const { requests, groups, counts, posts, postHosts, noStatus, signals } = report;
+    const { groups, counts, noStatus, signals } = report;
     companies(groups);
-    const story = ["The browser recorded " + requests.length + (requests.length === 1 ? " request entry" : " request entries") +
-      " across " + plural(groups.length, "host") + "."];
-    const matches = requests.filter(e => RequestInspector.describe(e).basis === "Endpoint match");
-    if (matches.length) story.push(plural(matches.length, "row") + " matched a documented endpoint pattern.");
-    if (posts) story.push(plural(posts, "POST") + " completed across " + plural(postHosts, "host") + ".");
-    if (counts.has("redirected") || counts.has("cached")) story.push("Redirects and cache hits can add rows without a new transfer.");
-    $("story").textContent = story.join(" ");
+    const {warnings, overview, findings} = RequestEvidence.pageSummary(snapshot, report);
+    $("gaps").textContent = warnings.join(" ");
+    $("gaps").hidden = !warnings.length;
+    $("story").textContent = overview;
+    $("findings").hidden = !findings.length;
+    for (const {text, limit, rows} of findings) {
+      const item = make("li");
+      const button = make("button", "View " + RequestEvidence.sourceRows(rows).toLowerCase());
+      button.setAttribute("aria-controls", "groups");
+      button.onclick = () => focusRows(rows);
+      const observation = make("p");
+      observation.append(make("strong", text), " ", make("span", limit));
+      item.append(observation, " ", button);
+      $("findings").append(item);
+    }
     $("coverage").textContent = (counts.has("redirected")
       ? "Redirects without a recorded HTTP status code · " + noStatus + " of " + counts.get("redirected") + ". " : "") +
       "A dash means the field was unavailable. Page signals are counted separately (" + signals + " entries).";
-    const warnings = RequestInspector.coverage(snapshot);
-    if (!snapshot.identificationVersion) warnings.push("Earlier receipt. Initiating hosts, endpoint matches and chain links were not recorded.");
-    if (signals) warnings.push("Canvas signals appear separately (" + signals + "). The receipt cannot tie them to a request.");
-    $("gaps").textContent = warnings.join(" ");
-    $("gaps").hidden = !warnings.length;
     $("bar").replaceChildren();
     $("outcomes").replaceChildren();
     for (const [key, label] of outcomes) {
@@ -262,46 +319,85 @@
     $("limits").open = false;
     $("report").hidden = false;
     $("notice").hidden = $("empty").hidden = true;
-    reset();
+    filter();
   }
 
-  $("search").oninput = $("filter").onchange = filter;
-  $("reset").onclick = reset;
+  $("search").oninput = $("filter").onchange = () => filter();
+  $("reset").onclick = () => {
+    clearFilters();
+    filter();
+    $("search").focus();
+  };
   $("open").onclick = () => $("file").click();
-  let fresh, openedId, expiryTimer, busy = false;
+  let fresh, destinationSource, expiryTimer, openExpiry, busy = false;
+  const destinations = DestinationHistoryView.create({make, fmt, evidence, redirectPaths, checkSavedSource, reference, hideHistory:() => showHistory(false)});
+  const comparison = ComparisonView.create({evidence, make, fmt, readFile, onOpen() {
+    destinations.close();
+    if (!$("historyPanel").hidden) showHistory(false);
+    $("historyStatus").textContent = "";
+  }});
+
+  // Closing the history list must not suspend expiry of its open receipt
+  // or a derived comparison. Retention is fixed when the row is saved.
+  function expireOpenAt(expires) {
+    clearTimeout(openExpiry);
+    const remaining = expires - Date.now();
+    if (remaining > 0) {
+      openExpiry = setTimeout(() => expireOpenAt(expires), Math.min(86400000, remaining));
+      return;
+    }
+    withdraw("The displayed receipt expired. Its comparison and saved search have been cleared.");
+  }
+
+  function withdraw(message) {
+    discardReport();
+    $("empty").hidden = false;
+    $("historyStatus").textContent = message;
+    $("historyStatus").focus();
+  }
 
   function setBusy(value) {
+    $("discover").hidden = value || Boolean(report && !destinationSource);
     busy = $("open").disabled = $("showHistory").disabled = $("saveHistory").disabled = value;
     $("historyPanel").inert = value;
+    $("compareToggle").disabled = value;
   }
 
-  async function load(read, live = false, historyId) {
+  async function load(read, live = false, historyId, expires) {
     if (busy) return;
     setBusy(true);
-    fresh = openedId = null;
-    $("keep").hidden = true;
     $("historyStatus").textContent = "";
-    $("report").hidden = $("empty").hidden = $("notice").hidden = true;
+    discardReport();
+    $("empty").hidden = $("notice").hidden = true;
     let verified = false;
     try {
       const record = await read();
       if (!Array.isArray(record?.snapshot?.events) || record.snapshot.events.length > 200) throw new Error();
       await Receipts.verify(record);
       verified = true;
+      if (live || historyId) {
+        const source = {id:historyId, checkpoint:record.checkpoint, record, eligible:true, withdraw};
+        try { await ReceiptComparison.inspectOne(record); }
+        catch { source.eligible = false; }
+        destinationSource = source;
+        if (historyId && !await checkSavedSource()) return;
+      }
       display(record.snapshot, record.issuedAt);
+      comparison.setSource(record, historyId);
       if (live) {
         fresh = record;
         $("keep").hidden = false;
       }
       if (historyId) {
-        openedId = historyId;
         $("origin").textContent = "Local history #" + historyId + " · Signature matches the included key";
         $("site").focus();
+        expireOpenAt(expires);
+      }
+      if (destinationSource && !destinationSource.eligible) {
+        $("historyStatus").textContent = "This receipt is viewable in Inspect but does not meet the checks for searching saved receipts.";
       }
     } catch {
-      report = null;
-      $("groups").replaceChildren();
-      $("companies").replaceChildren();
+      discardReport();
       $("notice").textContent = verified
         ? "The signature matches, but this inspector cannot display the receipt’s data format."
         : "This preview has expired or the receipt could not be verified. Reopen the inspector from the extension or select the original signed JSON (up to 2 MB).";
@@ -311,19 +407,42 @@
     }
   }
 
+  async function readFile(file) {
+    if (file.size > 2_000_000) throw new Error();
+    return JSON.parse(await file.text());
+  }
+
   $("file").onchange = () => {
     const file = $("file").files[0];
     if (!file) return;
     $("file").value = "";
-    load(async () => {
-      if (file.size > 2_000_000) throw new Error();
-      return JSON.parse(await file.text());
-    });
+    load(() => readFile(file));
   };
 
   // No access from the standalone file viewer. An arbitrary signed upload
   // can be inspected but never acquires the live session's save action.
   if (!SnapshotHistory.extension(location.protocol)) return;
+
+  // A second inspector may remove the source while this page is checking it.
+  async function checkSavedSource() {
+    const source = destinationSource;
+    if (!source?.id) return true;
+    let present;
+    try { ({present} = await SnapshotHistory.validate(null, source)); }
+    catch { present = null; }
+    if (source !== destinationSource) return false;
+    if (present) return true;
+    showHistory(false);
+    withdraw(present === false ? "The displayed receipt expired or was removed." :
+      "Could not check the saved receipt. Check local storage and reopen history.");
+    return false;
+  }
+
+  SnapshotHistory.onChange(() => { if (!busy) destinations.historyChanged(); });
+  window.addEventListener("focus", checkSavedSource);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) checkSavedSource();
+  });
 
   function showHistory(visible) {
     $("showHistory").setAttribute("aria-expanded", String(visible));
@@ -357,7 +476,7 @@
     if (site) {
       const open = make("button", "Open", "openHistory");
       open.setAttribute("aria-label", "Open snapshot " + id + " for " + site);
-      open.onclick = () => load(() => SnapshotHistory.read(id), false, id);
+      open.onclick = () => load(() => SnapshotHistory.read(id), false, id, expires);
       controls.append(open);
     }
     const remove = make("button", "Delete", "removeHistory");
@@ -370,6 +489,8 @@
 
   async function refresh(change, message = "") {
     if (busy) return;
+    destinations.close();
+    comparison.close();
     setBusy(true);
     $("historyStatus").textContent = "";
     showHistory(true);
@@ -386,12 +507,13 @@
       $("historyCount").textContent = rows.length ? rows.length + " of 30 saved · Newest first" :
         "No saved snapshots. Choose Inspect from the shield to save one.";
       $("historyList").replaceChildren(...rows.map(historyRow));
-      if (openedId && !rows.some(r => r.id === openedId && r.site)) {
-        openedId = report = null;
-        $("report").hidden = true;
-        $("groups").replaceChildren();
-        $("companies").replaceChildren();
-        $("empty").hidden = false;
+      if (destinationSource?.id) {
+        const opened = rows.find(r => r.id === destinationSource.id && r.site);
+        if (opened) expireOpenAt(opened.expires);
+        else {
+          discardReport();
+          $("empty").hidden = false;
+        }
       }
       $("clearHistory").hidden = !rows.length;
       $("clearHistory").onclick = null;
@@ -400,6 +522,7 @@
         const next = Math.min(...rows.map(r => r.expires)) - Date.now();
         const expire = () => {
           if (busy || $("deleteDialog").open) expiryTimer = setTimeout(expire, 500);
+          else if (document.body.classList.contains("discovering")) destinations.historyChanged();
           else refresh();
         };
         expiryTimer = setTimeout(expire, Math.min(86400000, Math.max(100, next)));
@@ -415,18 +538,26 @@
     }
   }
 
+  $("findRecurring").onclick = () => {
+    if (busy || $("discover").hidden || $("historyPanel").hidden || !$("comparisonPanel").hidden) return;
+    $("historyStatus").textContent = "";
+    destinations.open(null, null, $("findRecurring"));
+  };
+
   $("showHistory").hidden = false;
   $("showHistory").onclick = () => {
     if (busy) return;
     $("historyStatus").textContent = "";
     if ($("historyPanel").hidden) refresh();
-    else showHistory(false);
+    else { destinations.close(); showHistory(false); }
   };
   $("cancelDelete").onclick = () => $("deleteDialog").close();
   $("saveHistory").onclick = () => {
     if (!fresh) return;
     refresh(async () => {
-      openedId = await SnapshotHistory.save(fresh, Number($("retention").value));
+      const openedId = await SnapshotHistory.save(fresh, Number($("retention").value));
+      destinationSource.id = openedId;
+      comparison.setSource(fresh, openedId);
       fresh = null;
       $("keep").hidden = true;
     }, "Saved this snapshot in this browser profile.");

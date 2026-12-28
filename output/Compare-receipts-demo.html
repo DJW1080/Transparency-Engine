@@ -1,0 +1,2413 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="x-dns-prefetch-control" content="off">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-C5RDV1oWEAiTx8naXjW5o/5JXDy9Si/DE6K3PwNzoL8=' 'sha256-552II1dwQAenApklTS0vLXeO+e0K1oL3dYUHeBYRpTg=' 'sha256-Dr28cS0onMHy+z1W4tLpWnwkAMA0plp9eYrVw92qhf0=' 'sha256-1hsYUF2qR+y6TSNut5ZaNixCQv5uQYevkZ+5Rubveiw=' 'sha256-k1LRzoKvGP0W3hlw/DdYomABaCTFlIUP0AQqJtBA7dw=' 'sha256-8cQn6YnwqG00ug2T2aMqVuXxbv/THuJncUj0jUw1+9Q=' 'sha256-3PTsCSkUfGRxPpFYpEHHOj5y5/mjSpzfqrx7F7MH+WY=' 'sha256-rR6d55wNhWzncKPPBYryHPoJwgvVbM7BrS3q/3Zcyb8=' 'sha256-bUBXGiHqAVg03DHArtlyySQYYYTqgJ/omo9QTzmW7js='; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Offline example · Transparency Engine</title>
+  <style>:root {color-scheme:light; --ink:#10253d; --muted:#50657b; --line:#d7e1ec; --blue:#075bbd; --soft:#f1f6fc}
+* {box-sizing:border-box}
+body {margin:0; font:15px/1.5 system-ui,sans-serif; color:var(--ink)}
+.wrap {max-width:1050px; margin:auto; padding:0 clamp(16px,4vw,46px)}
+header {border-bottom:1px solid var(--line); padding:17px 0}
+.line,.brand,.controls,#outcomes {display:flex; flex-wrap:wrap; gap:10px; align-items:center}
+.line {justify-content:space-between}
+.brand {font-size:16px; font-weight:720; letter-spacing:-.3px}
+.brand span {font-weight:450; color:var(--muted); border-left:1px solid var(--line); padding-left:12px; margin-left:3px}
+svg {width:25px; color:var(--blue)}
+input,select,button {font:inherit; font-size:14px; background:white; color:inherit; border:1px solid #b5c6d9; padding:9px 12px; border-radius:7px; max-width:100%}
+button,summary,select {cursor:pointer}
+:focus-visible {outline:3px solid #1a7cf0; outline-offset:3px}
+#open {background:var(--blue); color:white; border:0; font-weight:600; padding-inline:16px}
+#open:hover {background:#004b99}
+section {margin-top:36px}
+.label,#origin,footer,.results {font-size:13px; color:var(--muted)}
+.label {font-weight:650; color:var(--blue)}
+h1,h2 {margin:0; line-height:1.2; letter-spacing:-.03em; overflow-wrap:anywhere}
+h1 {font-size:clamp(29px,5vw,43px); margin:8px 0 12px}
+h2 {font-size:24px}
+p {margin:.5em 0; max-width:84ch}
+#story,#empty p {font-size:17px; max-width:83ch}
+#gaps,#notice {background:#fff5e1; color:#793c0b; padding:9px 14px; border-radius:6px}
+#findings {list-style:none; padding:0; margin:12px 0; border-bottom:1px solid var(--line)}
+#findings li {display:flex; align-items:center; justify-content:space-between; gap:10px 20px;
+  border-top:1px solid var(--line); padding:13px 0; break-inside:avoid; overflow-wrap:anywhere}
+#findings p {margin:0}
+#findings span,.interpretation {color:var(--muted); font-size:14px}
+#findings span {display:block; margin-top:2px}
+#findings button {flex:none; max-width:36%; font-weight:600; color:var(--blue)}
+#findings button:hover,tr:focus {background:var(--soft)}
+tr:focus {outline:3px solid var(--blue); outline-offset:-3px}
+#bar {margin:24px 0 10px; display:flex; height:11px; border-radius:4px; overflow:hidden; gap:2px}
+.completed {--tone:#1264c6}
+.redirected {--tone:#7759bd}
+.cached {--tone:#218172}
+.cancelled,.failed {--tone:#bf4824}
+.unconfirmed {--tone:#697785}
+#bar span, .dot {background:var(--tone)}
+.dot {display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:7px}
+#outcomes {gap:4px; margin-inline:-8px}
+#outcomes button {border:1px solid transparent; padding:6px 8px}
+#outcomes button[aria-pressed=true] {border-color:var(--blue); background:var(--soft)}
+#outcomes button:hover, .card summary:hover {background:var(--soft)}
+#limits {font-size:14px; margin-top:12px; color:var(--muted)}
+#limits summary,a,#reset {color:var(--blue); font-weight:550}
+#reset {border:none; padding:0; font-size:13px}
+#companySection {margin-top:24px}
+#companySummary,#stageSummary {max-width:none; color:var(--muted); font-size:14px}
+#companies {display:flex; flex-wrap:wrap; gap:8px; margin-top:12px}
+#companies button {text-align:left; border-color:var(--line); padding:9px 14px}
+#companies strong,#companies span,.association {display:block; overflow-wrap:anywhere}
+#companies span,.association {color:var(--muted); font-size:13px; margin-top:3px}
+#companies button:hover {background:var(--soft)}
+#companies button[aria-pressed=true] {color:var(--blue); border-color:var(--blue); background:var(--soft)}
+#companies strong::after {content:" ✓"; visibility:hidden}
+#companies button[aria-pressed=true] strong::after {visibility:visible}
+.companyProfile {background:var(--soft); border-radius:6px; padding:12px 14px; overflow-wrap:anywhere}
+.companyProfile p {margin:4px 0}
+#stageSummary {margin:0 0 14px}
+.scrollHint {display:none}
+#explorer {margin-top:28px; padding-top:26px; border-top:1px solid var(--line)}
+.results {margin:12px 0}
+.card {border:1px solid var(--line); border-radius:10px; margin:0 0 12px; overflow:hidden}
+.card summary {display:grid; grid-template-columns:minmax(210px,1fr) minmax(0,1.9fr) 16px; gap:20px; align-items:start; padding:18px 20px; list-style:none}
+.card summary::-webkit-details-marker {display:none}
+.card summary::after {content:"+"; font-size:21px; color:var(--blue); line-height:1.2}
+.card[open] summary::after {content:"−"}
+.name,.host,.area,.stat {display:block}
+.name {font-size:17px; font-weight:680; line-height:1.25}
+.host {color:var(--muted); margin:4px 0 10px; font:13px/1.4 ui-monospace,monospace; overflow-wrap:anywhere}
+.area {display:inline-block; color:#234d81; background:#eaf2fc; font-size:12px; font-weight:650; padding:3px 8px; border-radius:5px}
+.stat {font-size:14px; font-weight:640; margin-bottom:6px}
+.note {color:#334d68; font-size:14px}
+.evidence {padding:0 20px 18px; font-size:14px}
+.evidence p {max-width:none}
+.more {color:var(--muted)}
+.table {overflow:auto; margin-top:14px}
+table {border-collapse:collapse; font:13px/1.45 system-ui,sans-serif; width:100%; white-space:nowrap; text-align:left; font-variant-numeric:tabular-nums}
+td,th {border-top:1px solid var(--line); padding:8px 10px}
+th {color:#415b77; background:var(--soft)}
+footer {padding:22px 0; margin-top:34px; border-top:1px solid var(--line)}
+@media(max-width:700px) {
+  #findings li {flex-direction:column; align-items:start}
+  #findings button {max-width:100%}
+  .brand span {display:none}
+  .brand {gap:6px; font-size:14px}
+  .card summary {grid-template-columns:minmax(0,1fr) 16px; gap:12px; padding:16px}
+  .card summary::after {grid-area:1/2}
+  .evidence {padding:0 16px 16px}
+  .controls {width:100%}
+  .controls>* {flex:1 1 155px; min-width:0}
+  .host {margin-bottom:5px}
+  #companies button {flex:1 1 132px; padding:8px 10px}
+  .scrollHint {display:block; color:var(--muted); font-size:13px}
+  #outcomes {gap:0}
+  section {margin-top:24px}
+}
+@media print {
+  button#open,#reset,.controls,#bar,.scrollHint {display:none}
+  .card {break-inside:avoid}
+  .card summary::after {display:none}
+  .wrap {max-width:none; padding:0}
+  .table {overflow:visible}
+  table {white-space:normal; font-size:10px}
+}
+.hits {display:block; color:#166358; font-size:13px; margin-top:7px; font-weight:600}
+.profile {margin:14px 0; padding-left:14px; border-left:3px solid #bcd6f7}
+.profile p {margin:4px 0}
+.path {background:var(--soft); border-radius:5px; padding:10px}
+td {vertical-align:top; white-space:normal; overflow-wrap:anywhere}
+td small {display:block; font-size:12px; color:var(--muted); margin-top:2px}
+table {min-width:580px}
+.path,.profile,.stat,.hits,.note {overflow-wrap:anywhere}
+#keep,#historyPanel {margin-top:20px; padding:16px 20px; background:var(--soft); border:1px solid var(--line); border-radius:10px}
+#historyPanel p,#historyPrivacy,#historyList small {max-width:none; color:var(--muted); font-size:14px}
+#historyPrivacy {margin:10px 0 0}
+#saveHistory,#showHistory[aria-expanded=true] {background:var(--blue); color:white; font-weight:600; border-color:transparent}
+#historyStatus {margin:18px 0; color:#284d74; font-weight:600}
+#historyStatus:empty {display:none}
+#historyList {margin:0; padding:0; list-style:none}
+#historyList li {padding:14px 0; border-top:1px solid var(--line); overflow-wrap:anywhere}
+#historyList li:last-child {padding-bottom:0}
+#historyList small {display:block}
+#historyList .historyGap {color:#853d09}
+#clearHistory,.removeHistory {color:#9f331b}
+#confirmDelete {background:#9f331b; color:white; border-color:transparent}
+#deleteDialog {max-width:min(420px,92vw); padding:24px; border:1px solid var(--line); border-radius:12px; color:var(--ink)}
+#deleteDialog p {margin:14px 0 20px}
+#deleteDialog::backdrop {background:#0c263672}
+@media(max-width:700px) {
+  #keep,#historyPanel {padding:14px}
+  #keep .controls label {flex:0 0 auto}
+}
+@media print {
+  #historyStatus,#keep,#historyPanel,#deleteDialog {display:none}
+}
+
+#receiptOverview {margin-top:0}
+#compareToggle,#chooseComparison {color:var(--blue);font-weight:650}
+#compareToggle:hover,#chooseComparison:hover {background:var(--soft)}
+#comparisonPanel {margin-top:16px;border-top:1px solid var(--line);padding-top:20px;overflow-wrap:anywhere}
+#comparisonPanel [hidden] {display:none}
+.comparisonIntro,#comparisonStatus,#comparisonRefs {color:var(--muted);font-size:14px;max-width:none}
+.compareControls {margin:16px 0}
+#useComparison:enabled,#useBaseline:enabled {background:var(--blue);color:white;border-color:var(--blue)}
+#useComparison:disabled,#useBaseline:disabled {color:var(--muted);cursor:default}
+#repeatBaseline {border:1px solid var(--line);border-radius:9px;padding:12px 16px;margin-bottom:16px}
+#repeatBaseline summary {color:var(--blue);font-weight:650}
+#repeatBaseline p {margin-bottom:12px}
+#removeBaseline {color:var(--muted)}
+#comparisonError,#comparisonWarnings {background:#fff5e1;color:#793c0b;border-radius:7px;padding:10px 16px}
+#comparisonWarnings {padding-left:32px;font-size:14px}
+#comparisonSources,#comparisonKeys {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.withRepeat #comparisonSources,.withRepeat #comparisonKeys {grid-template-columns:repeat(3,minmax(0,1fr))}
+#comparisonSources>div {background:var(--soft);border-radius:9px;padding:14px 18px}
+#comparisonSources span,.comparisonGroup small {display:block;font-size:13px;color:var(--muted);margin-top:3px}
+.comparisonTools {margin-top:20px}
+#comparisonSummary,#comparisonEvidence h4 {margin:0}
+.comparisonTools label {display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer}
+.comparisonTools input {accent-color:var(--blue);width:17px;height:17px}
+#comparisonRows {margin-top:16px;border-top:1px solid var(--line)}
+.comparisonGroup {padding:16px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1.25fr) repeat(2,minmax(0,1fr));gap:12px}
+.withRepeat .comparisonGroup {grid-template-columns:minmax(0,1.25fr) repeat(3,minmax(0,1fr))}
+.changeLabel {display:table;color:#405c78;background:var(--soft);border-radius:4px;padding:2px 7px;font-weight:650;font-size:12px;margin-bottom:5px}
+[data-kind=changed] .changeLabel {color:#744300;background:#fff2cb}
+[data-kind=onlyA] .changeLabel {color:#64408b;background:#f3edfc}
+[data-kind=onlyB] .changeLabel {color:#096050;background:#dff6ef}
+[data-kind=varied] .changeLabel {color:#41566d;background:#e7edf3}
+.comparisonCount button {color:var(--blue);font-size:13px;font-weight:600;padding:5px 10px;margin-top:7px}
+#comparisonEvidence {grid-column:1/-1;min-width:0}
+#comparisonEvidence button {border:0;color:var(--blue);font-size:13px}
+#comparisonRefs {margin:20px 0 10px}
+#comparisonRefs summary {font-weight:600;color:var(--blue)}
+#comparisonKeys {color:var(--ink)}
+@media(max-width:700px) {
+  #comparisonSources,#comparisonKeys,.withRepeat #comparisonSources,.withRepeat #comparisonKeys {grid-template-columns:minmax(0,1fr)}
+  .comparisonGroup {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .withRepeat .comparisonGroup {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .comparisonGroup>div:first-child {grid-column:1/-1}
+  #compareHistory,#baselineHistory {flex:1 1 100%}
+}
+@media(max-width:480px) {
+  .withRepeat .comparisonGroup {grid-template-columns:minmax(0,1fr)}
+  .withRepeat .comparisonCount {display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px}
+  .withRepeat .comparisonCount small {grid-area:2/1}
+  .withRepeat .comparisonCount button {grid-area:1/2/3/3;align-self:center;margin-top:0}
+}
+@media print {
+  #compareToggle,#closeComparison,#comparisonEvidence button,.comparisonTools label,#repeatBaseline {display:none}
+  .comparisonGroup {break-inside:avoid}
+  .comparisonCount button {padding:0;border:none;color:inherit;text-align:left}
+}
+#open,#chooseComparison,#chooseBaseline,#repeatBaseline summary,#empty,#limits a {display:none} #comparisonPanel:has(#baselineGuide[hidden]) #repeatBaseline, #comparisonPanel:has(#baselineGuide:not([hidden]),#comparisonResult[hidden]) #addRepeat {display:none} #editedB{color:#89391e} #originalB{color:#075bbd} #addRepeat{color:white;background:#086459} .example{color:#05584b;background:#dff6ef;border-radius:5px;padding:5px 9px;font-size:14px;font-weight:650}</style>
+</head>
+<body>
+  <header>
+    <div class="wrap line">
+      <div class="brand">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M12 1.6 21 5v6.6c0 5-4.1 8.6-9 10.8-4.9-2.2-9-5.8-9-10.8V5Z"/>
+          <path d="m7.6 11.6 3.1 3.1 5.9-6"/>
+        </svg>
+        Transparency Engine <span>Request inspector</span>
+      </div>
+      <div class="controls">
+        <span class="example">Local example · Fictional visits</span><button id="showHistory" aria-expanded="false" aria-controls="historyPanel" hidden>Local history</button>
+        <button type="button" id="open">Open signed JSON</button>
+      </div>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+    </div>
+  </header>
+  <main class="wrap">
+    <p id="notice" role="alert" hidden></p>
+    <p id="historyStatus" role="status"></p>
+    <section id="historyPanel" aria-labelledby="historyTitle" hidden>
+      <div class="line">
+        <h2 id="historyTitle" tabindex="-1">Local history</h2>
+        <button id="clearHistory" hidden>Clear history</button>
+      </div>
+      <p>Only snapshots you save here appear. Activity between saves can be missing.
+        Missing numbers can mean expiry or deletion. The signature checks each snapshot
+        against its included key. It cannot establish a complete history.</p>
+      <p id="historyCount"></p>
+      <ol id="historyList"></ol>
+    </section>
+    <section id="empty">
+      <span class="label">Receipt analysis</span>
+      <h1>Which destinations did the browser record?</h1>
+      <p>Open a signed JSON receipt from Firefox, Chrome or Microsoft Edge to check the signature, explore companies associated with each destination and review what the browser observed.</p>
+      <p>Analysis runs on your device. Only opening a reference link visits an external site.</p>
+    </section>
+    <div id="report" hidden>
+      <section aria-labelledby="site">
+        <div class="line"><span id="meta" class="label"></span><span id="origin"></span></div>
+        <div class="line">
+          <h1 id="site" tabindex="-1"></h1>
+          <button id="compareToggle" aria-controls="comparisonPanel" aria-expanded="false">Compare receipts</button>
+        </div>
+      </section>
+      <section id="comparisonPanel" aria-labelledby="comparisonTitle" hidden>
+        <div class="line">
+          <h2 id="comparisonTitle" tabindex="-1">What changed between receipts?</h2>
+          <button id="closeComparison">Back to receipt A</button>
+        </div>
+        <p class="comparisonIntro">Each fictional visit recorded five requests. Add a repeat of A to see which request already varied before the change. Try editing one recorded outcome to see the integrity check fail.</p>
+        <div class="controls compareControls">
+          <button id="chooseComparison">Choose JSON for B</button>
+          <button id="addRepeat">Add repeat of A</button><button id="editedB">Try an edited copy of B</button><button id="originalB">Restore signed B</button><input id="compareFile" type="file" accept=".json,application/json" hidden>
+          <div class="controls" id="compareHistory" hidden>
+            <select id="compareSaved" aria-label="Receipt B from local history"></select>
+            <button id="useComparison">Compare saved receipt</button>
+          </div>
+        </div>
+        <details id="repeatBaseline" hidden>
+          <summary>Check an unchanged visit</summary>
+          <p class="comparisonIntro">The media.test script failed on the repeat. Its behaviour already varied across the two baseline visits. Open row 5 to check.</p>
+          <div class="controls">
+            <button id="chooseBaseline">Choose JSON for repeat</button>
+            <input id="baselineFile" type="file" accept=".json,application/json" hidden>
+            <div class="controls" id="baselineHistory" hidden>
+              <select id="baselineSaved" aria-label="Repeat of A from local history"></select>
+              <button id="useBaseline">Check saved repeat</button>
+            </div>
+            <button id="removeBaseline" hidden>Remove repeat</button>
+          </div>
+        </details>
+        <p id="comparisonStatus" role="status"></p>
+        <p id="comparisonError" role="alert" hidden></p>
+        <div id="comparisonResult" hidden>
+          <div id="comparisonSources"></div>
+          <ul id="comparisonWarnings" hidden></ul>
+          <div class="line comparisonTools">
+            <h3 id="comparisonSummary" tabindex="-1" aria-describedby="comparisonWarnings comparisonLimit"></h3>
+            <label><input type="checkbox" id="includeSame" autocomplete="off"> Show unchanged</label>
+          </div>
+          <p class="comparisonIntro">Each group matches a destination, method and request type. Counts include attempts and redirect steps. A group changes when counts, outcomes or HTTP statuses differ. A missing row does not prove tracking stopped.</p>
+          <p class="comparisonIntro" id="baselineGuide" hidden><strong>Baseline varied</strong> means A and Repeat already differ. Other differences in B stand out because the first two records agree. These records cannot confirm whether visits were independent, actions were identical or the observation periods were equal.</p>
+          <div id="comparisonRows"></div>
+          <p id="noChanges" hidden></p>
+          <details id="comparisonRefs">
+            <summary>Check the source references</summary>
+            <p>Each signature matches its included key. Check the full fingerprints and checkpoints against separately saved references. They cannot prove a continuous record, the time of capture or who controlled the keys.</p>
+            <div id="comparisonKeys"></div>
+          </details>
+          <p class="comparisonIntro" id="comparisonLimit">Only the source receipts are signed. This local comparison cannot establish what caused a change, what was sent or who received it.</p>
+        </div>
+      </section>
+      <div id="singleReceipt">
+      <section id="receiptOverview" aria-label="Receipt summary">
+        <p id="gaps" hidden></p>
+        <p id="story"></p>
+        <ul id="findings" aria-label="Findings and supporting rows" hidden></ul>
+        <p class="interpretation">The signature covers the recorded fields. The summary and directory explanations are generated locally and remain unsigned.</p>
+        <div id="keep" hidden>
+          <div class="line">
+            <strong>Keep this signed snapshot?</strong>
+            <div class="controls">
+              <label for="retention">Keep for</label>
+              <select id="retention" autocomplete="off">
+                <option value="1">1 day</option><option value="7">7 days</option><option value="30">30 days</option>
+              </select>
+              <button id="saveHistory" aria-describedby="historyPrivacy">Save to history</button>
+            </div>
+          </div>
+          <p id="historyPrivacy">Anyone using this browser profile can read saved sites, times and request details.
+            Live traces stay separate. Expired copies are removed when history is open or next used.</p>
+        </div>
+        <div id="bar" aria-hidden="true"></div>
+        <div id="outcomes" aria-label="Filter by browser outcome"></div>
+        <details id="limits">
+          <summary>How to interpret these entries</summary>
+          <p id="coverage"></p>
+          <p>“Prepared to send” records a step before transmission. “Response started” can include a cached reply. Either signal can be missing, especially in older receipts. A missing signal cannot rule out a transfer. A completed request can include an HTTP error.</p>
+          <p>A redirect can be another step in the same request. Linked steps share a page-local number. Only observed hosts appear. Older receipts lack these links, initiating hosts and redirect cache flags. “Allow” records a policy choice. A cancellation cannot establish contact. A failure alone cannot identify the cause.</p>
+          <p>An image request can act as a measurement pixel. “Image” describes what the browser asked for. It says nothing about uploading a photo. HTTP 204 means there was no response body. A beacon sends a background POST. A “ping” in Chrome or Edge can also describe a link click notification. Fetch and XMLHttpRequest both appear as “xmlhttprequest”.</p>
+          <p>These entries cannot identify the calling script, data sent, consent or server use. Two rows with the same time are insufficient to establish a connection between them. An endpoint match means the host, request type and path matched a reviewed pattern. A known host can have other uses. A document host gives context when the initiating origin is unavailable. Select a host to check its evidence.</p>
+          <p id="trust"></p>
+          <p><a href="https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest" target="_blank" rel="noopener noreferrer">Firefox request events ↗</a> · <a href="https://developer.chrome.com/docs/extensions/reference/api/webRequest" target="_blank" rel="noopener noreferrer">Chrome request events ↗</a> · <a href="https://developer.mozilla.org/en-US/docs/Web/API/Navigator/sendBeacon" target="_blank" rel="noopener noreferrer">Beacon API ↗</a></p>
+        </details>
+      </section>
+      <section id="companySection" aria-labelledby="companyHeading" hidden>
+        <h2 id="companyHeading">Company matches</h2>
+        <p id="companySummary"></p>
+        <div id="companies" role="group" aria-label="Filter destinations by associated company" aria-describedby="companySummary"></div>
+      </section>
+      <section id="explorer" aria-labelledby="heading">
+        <div class="line">
+          <h2 id="heading">Destinations</h2>
+          <div class="controls">
+            <input type="search" id="search" aria-label="Find a host, service or company" placeholder="Host, service or company">
+            <select id="filter" aria-label="Filter entries">
+              <option value="all">All entries</option>
+              <option value="matches">Endpoint matches</option>
+              <option value="prepared">Prepared to send</option>
+              <option value="response">Response started</option>
+              <option value="chains">Redirect chains</option>
+              <option value="posted">Completed POSTs</option>
+              <option value="beacon">Beacons / pings</option>
+              <option value="image">Images</option>
+              <option value="script">Scripts</option>
+              <option value="unlisted">Outside the seven rules</option>
+              <option value="unknown">Unresolved uses</option>
+            </select>
+          </div>
+        </div>
+        <div class="line results">
+          <span id="matches" role="status"></span>
+          <button type="button" id="reset" hidden>Clear filters</button>
+        </div>
+        <p id="stageSummary" hidden></p>
+        <div id="groups"></div>
+      </section>
+      </div>
+    </div>
+    <footer>Built from the Transparency Engine 0.10.0 inspector. Fictional records, demonstration key, no real browsing. No extension installation or connection required.</footer>
+  </main>
+  <dialog id="deleteDialog" aria-labelledby="deleteTitle" aria-describedby="deleteText">
+    <h2 id="deleteTitle"></h2>
+    <p id="deleteText">This permanently removes the selected local copies. Downloads and copies open elsewhere may remain.</p>
+    <div class="line">
+      <button id="cancelDelete" autofocus>Cancel</button>
+      <button id="confirmDelete">Delete</button>
+    </div>
+  </dialog>
+  <script>// Runs in the extension's trusted context and in the offline verifier.
+// The caller supplies an already redacted, chronological snapshot.
+(() => {
+  "use strict";
+
+  const FORMAT = "transparency-engine/receipt/v1";
+  const CURVE = { name: "ECDSA", namedCurve: "P-256" };
+  const SIGN = { name: "ECDSA", hash: "SHA-256" };
+  const encoder = new TextEncoder();
+  const hex = buffer => Array.from(new Uint8Array(buffer), b => b.toString(16).padStart(2, "0")).join("");
+
+  function bytes(value, length) {
+    if (typeof value !== "string" || value.length !== 2 * length || /[^0-9a-f]/.test(value)) {
+      throw new Error("Malformed receipt key, signature or digest.");
+    }
+    return Uint8Array.from(value.match(/../g), pair => parseInt(pair, 16));
+  }
+
+  // Sign the parsed JSON values. Formatting and object property order can change,
+  // but array order (including the event order) is significant.
+  function canonical(value) {
+    if (value === null || typeof value !== "object") {
+      if (typeof value === "number" && !Number.isFinite(value)) throw new Error("Invalid JSON number.");
+      return JSON.stringify(value);
+    }
+    if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
+    return "{" + Object.keys(value).sort().map(key =>
+      JSON.stringify(key) + ":" + canonical(value[key])
+    ).join(",") + "}";
+  }
+
+  async function digest(data) {
+    return hex(await crypto.subtle.digest("SHA-256", data));
+  }
+
+  const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
+
+  async function chain({ format, issuedAt, fingerprint, snapshot }) {
+    if (!record(snapshot) || !Array.isArray(snapshot.events) || !snapshot.events.every(record)) {
+      throw new Error("A receipt needs an ordered array of event records.");
+    }
+    const { events, ...metadata } = snapshot;
+    const header = { format, issuedAt, fingerprint, metadata, count: events.length };
+    let link = await digest(encoder.encode(canonical(header)));
+    for (const event of events) {
+      link = await digest(encoder.encode(canonical([link, event])));
+    }
+    return link;
+  }
+
+  function openDatabase() {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open("transparency-engine-signing", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("keys");
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(new Error("Key database is busy."));
+      request.onsuccess = () => resolve(request.result);
+    });
+  }
+
+  // The read and conditional insert share one transaction, so simultaneous
+  // first exports from separate extension windows cannot choose different keys.
+  function readKey(db, candidate) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("keys", candidate ? "readwrite" : "readonly");
+      const store = tx.objectStore("keys");
+      const request = store.get("active");
+      request.onsuccess = () => {
+        if (request.result === undefined && candidate) store.add(candidate, "active");
+      };
+      tx.oncomplete = () => resolve(request.result ?? candidate);
+      tx.onabort = () => reject(tx.error);
+    });
+  }
+
+  async function signingKey() {
+    let db;
+    try {
+      db = await openDatabase();
+      const pair = await readKey(db) ?? await readKey(db,
+        await crypto.subtle.generateKey(CURVE, false, ["sign", "verify"]));
+      if (pair.privateKey.extractable !== false) throw new Error("Invalid private key.");
+      return pair;
+    } catch (cause) {
+      throw new Error("The local signing key is unavailable. Check Firefox storage access.", { cause });
+    } finally {
+      db?.close();
+    }
+  }
+
+  async function create(snapshot) {
+    // Freeze the export boundary before yielding to key lookup or another event.
+    snapshot = JSON.parse(JSON.stringify(snapshot));
+    const issuedAt = new Date().toISOString();
+    const pair = await signingKey();
+    const key = await crypto.subtle.exportKey("raw", pair.publicKey);
+    const receipt = {
+      format: FORMAT, issuedAt, snapshot, publicKey: hex(key), fingerprint: await digest(key)
+    };
+    receipt.checkpoint = await chain(receipt);
+    receipt.signature = hex(await crypto.subtle.sign(SIGN, pair.privateKey, bytes(receipt.checkpoint, 32)));
+    return receipt;
+  }
+
+  async function verify(receipt, expectedFingerprint, expectedCheckpoint) {
+    if (!record(receipt) || receipt.format !== FORMAT || typeof receipt.issuedAt !== "string" ||
+        Object.keys(receipt).sort().join(",") !== "checkpoint,fingerprint,format,issuedAt,publicKey,signature,snapshot") {
+      throw new Error("Unsupported or malformed receipt.");
+    }
+    const { fingerprint, checkpoint } = receipt;
+    const raw = bytes(receipt.publicKey, 65);
+    if (raw[0] !== 4 || fingerprint !== await digest(raw)) throw new Error("Public key fingerprint mismatch.");
+    if (expectedFingerprint !== undefined && fingerprint !== expectedFingerprint) {
+      throw new Error("The signing key does not match the saved fingerprint.");
+    }
+    if (expectedCheckpoint !== undefined && checkpoint !== expectedCheckpoint) {
+      throw new Error("The receipt does not match the saved checkpoint.");
+    }
+    if (checkpoint !== await chain(receipt)) throw new Error("The receipt content does not match the checkpoint.");
+    const key = await crypto.subtle.importKey("raw", raw, CURVE, false, ["verify"]);
+    if (!await crypto.subtle.verify(SIGN, key, bytes(receipt.signature, 64), bytes(checkpoint, 32))) {
+      throw new Error("Invalid receipt signature.");
+    }
+    return { fingerprint, checkpoint };
+  }
+
+  globalThis.Receipts = Object.freeze({ create, verify });
+})();
+</script>
+  <script>(() => {
+  "use strict";
+
+  // Service associations, not evidence of a particular transfer. See docs/trackers.md.
+  const directory = [
+    ["google-analytics.com", "Google", "Analytics"],
+    ["googleadservices.com", "Google", "Advertising"],
+    ["googlesyndication.com", "Google", "Advertising"],
+    ["doubleclick.net", "Google", "Advertising"],
+    ["clarity.ms", "Microsoft", "Analytics"],
+    ["bat.bing.com", "Microsoft", "Advertising"],
+    ["px.ads.linkedin.com", "LinkedIn", "Advertising"],
+  ];
+
+  // Hostnames in browser observations have already been converted to ASCII
+  // by URL. Only a supported bare name may be used for an association. A
+  // second pass on an unsupported name must never make it a valid match.
+  function canonicalHost(value) {
+    if (typeof value !== "string" || !value || value.length > 254) return "";
+    if (/^\[[a-f0-9:]+\]$/i.test(value)) {
+      try { return new URL("https://" + value).hostname; }
+      catch { return ""; }
+    }
+    const name = value.replace(/\.$/, "");
+    return name.length <= 253 && /^[a-z0-9_-]{1,63}(?:\.[a-z0-9_-]{1,63})*$/i.test(name) ? name.toLowerCase() : "";
+  }
+
+  function host(url) {
+    if (typeof url !== "string") return "";
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+      // URL normalises IDNs, IPs and case. Discard credentials, port and all paths.
+      // Keep malformed browser destinations intact for the timeline and
+      // Strict mode. In particular, do not strip dots from an empty label.
+      return canonicalHost(parsed.hostname) || parsed.hostname;
+    } catch {
+      return "";
+    }
+  }
+
+  function classify(hostname) {
+    const name = canonicalHost(hostname);
+    if (!name) return null;
+    for (const [suffix, owner, category] of directory) {
+      if (name === suffix || name.endsWith("." + suffix)) return { owner, category };
+    }
+    return null;
+  }
+
+  // Derive a tab block from a retained observation, never arbitrary popup
+  // fields. OTHER can stand for multiple methods, so it is ineligible.
+  const blockMethods = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "CONNECT"]);
+  function blockScope(site, event) {
+    if (event?.kind !== "request" || event.type === "main_frame" || !blockMethods.has(event.method)) return null;
+    return { site, host: event.host, type: event.type, method: event.method };
+  }
+
+  function matchesBlock(block, site, event, subdomains = false) {
+    return block.host === event?.host && block.type === event.type && block.method === event.method &&
+      (site === block.site || (subdomains && site.endsWith("." + block.site)));
+  }
+
+  // The caller resolves rules for this exact site and destination, and consumes
+  // the matching one-use grant. Firefox supplies thirdParty, including for frames.
+  function decide({ host, thirdParty, mode, rule, once, tabBlock }) {
+    if (tabBlock) return { action: "block", reason: "tab" };
+    if (once === true) return { action: "allow", reason: "once" };
+    if (rule === "allow" || rule === "block") return { action: rule, reason: "site" };
+    if (thirdParty === true) {
+      if (mode === "strict") return { action: "block", reason: "strict" };
+      if (mode === "standard" && classify(host)) return { action: "block", reason: "tracker" };
+    }
+    return { action: "allow", reason: "default" };
+  }
+
+  globalThis.Policy = Object.freeze({ host, canonicalHost, classify, decide, blockScope, matchesBlock });
+})();
+</script>
+  <script>// Local capture and interpretation for v1 snapshots. This is separate from the
+// blocking policy. Only public service names and references belong here.
+(() => {
+  "use strict";
+  const googleTags = "https://developers.google.com/tag-platform/security/guides/csp";
+  const redditPixel = "https://business.reddithelp.com/s/article/reddit-pixel";
+  const redditAssets = "https://developers.reddit.com/apps/sublounge";
+  const redditImages = "https://developers.reddit.com/apps/cm-devvit";
+  const recaptcha = "https://developers.google.com/recaptcha/docs/faq";
+  const directory = new Map();
+  // The blocking list matches domain suffixes. This separate lookup requires
+  // an exact, reviewed hostname and never uses a label from an imported file.
+  const companies = new Map();
+  // A host reference supports a service association. The second source
+  // documents an organisation, separately from any network observation.
+  const organisations = new Map([
+    ["Google", ["Alphabet Inc. lists Google LLC as a subsidiary in its 2025 filing.",
+      "Alphabet subsidiary list", "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000018/googexhibit2101q42025.htm"]],
+    ["LinkedIn", ["LinkedIn Corporation names Microsoft Corporation as its parent.",
+      "LinkedIn company data sheet (PDF)", "https://legal.linkedin.com/documents/LinkedIn_Corporation_Data_Sheet_2025.pdf#page=1"]],
+    ["Microsoft", ["Microsoft Corporation publishes the group’s annual report.",
+      "Microsoft 2026 annual report", "https://www.microsoft.com/investor/reports/ar26/index.html"]],
+    ["Apple", ["Apple lists Apple Pty Limited as an affiliate for Australia and New Zealand.",
+      "Apple affiliates", "https://www.apple.com/legal/privacy/en-ww/affiliated-company/"]],
+    ["LiveRamp", ["MMS USA Holdings, Inc. acquired LiveRamp Holdings, Inc. in November 2026.",
+      "LiveRamp acquisition filing (PDF)", "https://investors.liveramp.com/static-files/cfd70e83-1058-41e9-bb43-08802abc4503#page=2"]],
+    ["Cloudflare", ["Cloudflare, Inc. describes its role and its customers’ roles in its privacy policy.",
+      "Cloudflare privacy policy", "https://www.cloudflare.com/privacypolicy/"]],
+    ["Reddit", ["Reddit, Inc. reports on the Reddit business. The contracting entity can vary by region.",
+      "Reddit corporate report", "https://investor.redditinc.com/news-events/news-releases/news-details/2026/Reddit-Reports-Third-Quarter-2026-Results/default.aspx"]],
+    ["Plausible", ["Plausible Insights OÜ operates Plausible Analytics.",
+      "Plausible vendor information", "https://plausible.io/procurement"]],
+    ["Sentry", ["Functional Software, Inc. trades as Sentry.",
+      "Sentry terms", "https://sentry.io/terms/index.html"]],
+    ["Amplitude", ["Amplitude’s terms name Amplitude, Inc. as the service provider.",
+      "Amplitude terms", "https://amplitude.com/terms"]],
+    ["Vimeo", ["Bending Spoons acquired Vimeo, Inc. in November 2025.",
+      "Bending Spoons filing", "https://www.sec.gov/Archives/edgar/data/2004711/000200471126000027/bsp_ex99-2.htm"]],
+    ["PayPal", ["PayPal Holdings, Inc. describes the PayPal business. Local service providers can vary.",
+      "PayPal corporate announcement", "https://investor.pypl.com/news-and-events/news-details/2026/PayPal-Announces-Strategic-Reorganization-to-Accelerate-Growth/default.aspx"]]
+  ]);
+
+  function associate(hosts, name, note, source, url) {
+    const [text, title, link] = organisations.get(name);
+    const organisation = Object.freeze({ text, source:title, url:link });
+    const profile = Object.freeze({ name, note, source, url, organisation, checked: "2026-12-16" });
+    for (const host of hosts) companies.set(host, profile);
+  }
+
+  function company(host) {
+    return companies.get(Policy.canonicalHost(host)) || null;
+  }
+
+  function add(hosts, name, area, note, source, url) {
+    for (const host of hosts) directory.set(host, { name, area, note, source, url });
+  }
+
+  add(["plausible.io"], "Plausible", "Unresolved",
+    "Plausible hosts web analytics and documentation here. The host alone cannot distinguish them.",
+    "Plausible Events API", "https://plausible.io/docs/events-api");
+  add(["static.cloudflareinsights.com"], "Cloudflare", "Page resources",
+    "Cloudflare serves a Web Analytics script here. A visit to the host alone does not identify the file.",
+    "Cloudflare Web Analytics FAQ", "https://developers.cloudflare.com/web-analytics/faq/");
+
+  add(["id.rlcdn.com"], "LiveRamp", "Identity matching",
+    "LiveRamp uses this host for an image pixel that can match a browser cookie to a cross-device ID. The service can redirect to a partner. A redirect alone cannot establish a match or a shared ID.",
+    "LiveRamp identity service", "https://docs.liveramp.com/identity/en/implementing-liveramp-s-real-time-identity-service-tag.html");
+  add(["analytics.google.com"], "Google Analytics", "Measurement",
+    "Google collects analytics events here. This host falls outside the pilot’s google-analytics.com rule because the domain is different. The receipt cannot confirm which event was measured.",
+    "Google Analytics setup", "https://developers.google.com/analytics/devguides/collection/ga4/troubleshoot");
+  add(["alb.reddit.com"], "Reddit Pixel host", "Measurement",
+    "Reddit lists this host for image and data requests made by its ad measurement pixel. A matching hostname alone cannot establish that a particular conversion occurred.",
+    "Reddit Pixel setup", redditPixel);
+  add(["googleads.g.doubleclick.net"], "Google Ads", "Advertising",
+    "Google uses this host for ad conversion and remarketing tags. An attempt alone cannot establish that a tag reached Google or that someone joined an audience.",
+    "Google Ads endpoints", googleTags);
+  add(["w3-reporting.reddit.com"], "Reddit reporting", "Reporting",
+    "A public copy of Reddit’s reporting configuration lists this destination. A beacon is a background submission. The report could concern site behaviour or diagnostics. Its contents are unknown.",
+    "Public copy of Reddit’s Report-To header", "https://dnsgurus.com/headers/reddit.com");
+  add(["pi.reddit.com"], "Reddit", "Unresolved",
+    "uBlock Origin lists this host in its privacy filters. That is a reason to investigate. The list does not say what the endpoint received or why.",
+    "uBlock Origin privacy filters", "https://github.com/uBlockOrigin/uAssets/blob/master/filters/privacy.txt#L84");
+  add(["www.googletagmanager.com"], "Google tag library", "Tag loading",
+    "This host serves code for Google tags. Loading a script does not show which tags ran or whether they caused another request.",
+    "Google Tag Manager setup", googleTags);
+  add(["accounts.google.com"], "Google Accounts", "Sign-in tools",
+    "Google serves sign-in scripts and embedded prompts here. Loading them does not establish a sign-in or reveal an account.",
+    "Google Identity Services", "https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid");
+  add(["appleid.cdn-apple.com"], "Apple", "Sign-in tools",
+    "Apple serves its Sign in with Apple library here. A script request alone does not show that someone signed in.",
+    "Apple sign-in setup", "https://developer.apple.com/documentation/signinwithapple/configuring-your-webpage-for-sign-in-with-apple");
+  add(["www.google.com", "www.google.com.au"], "Google", "Unresolved",
+    "Google uses these general domains for multiple services, including ads. The host and resource type cannot identify which service handled this request.",
+    "Examples of Google tag destinations", googleTags);
+  add(["play.google.com"], "Google", "Unresolved",
+    "The hostname identifies a Google service. A background POST here does not establish a purchase, an app install or the contents of a log.");
+  add(["www.gstatic.com"], "Google resources", "Page resources",
+    "Google hosts shared resources here, including scripts for reCAPTCHA. No specific library can be identified from this host alone.",
+    "Google reCAPTCHA example", recaptcha);
+  add(["www.reddit.com"], "Reddit website", "Site activity",
+    "This host serves Reddit pages and background requests. A POST here could support a site feature or send measurements. Its purpose is unresolved.");
+  add(["www.redditstatic.com"], "Reddit resources", "Page resources",
+    "Reddit serves scripts and images here. It also distributes its ad pixel library from the same host. The host alone cannot tell which script was requested.",
+    "Reddit’s example script", "https://business.reddithelp.com/articles/Knowledge/manual-conversion-events-with-the-reddit-pixel");
+  add(["i.redd.it", "preview.redd.it"], "Reddit images", "Page resources",
+    "These hosts serve images and previews. An image request does not reveal which post was viewed.",
+    "Reddit developer app documentation", redditImages);
+  add(["styles.redditmedia.com", "b.thumbs.redditmedia.com", "emoji.redditmedia.com"],
+    "Reddit media", "Page resources",
+    "The hostname and image resource type suggest visual assets such as styling, thumbnails or emoji. The specific content is unknown.",
+    "Reddit developer app documentation", redditAssets);
+
+  // Identify the organisation documenting the service. Neither the customer
+  // using it nor the legal recipient of a particular request is identified.
+  associate(["analytics.google.com", "www.googletagmanager.com", "google-analytics.com",
+    "googleadservices.com", "googlesyndication.com", "doubleclick.net"], "Google",
+    "Google lists these domains for its measurement or advertising tools. The customer is unknown.",
+    "Google tag verification", "https://developers.google.com/tag-platform/gtagjs");
+  associate(["www.google-analytics.com", "region1.google-analytics.com", "www.googleadservices.com",
+    "pagead2.googlesyndication.com", "googleads.g.doubleclick.net", "ad.doubleclick.net",
+    "www.google.com", "www.google.com.au"], "Google",
+    "Google lists this host or domain family in its tag guidance. These hosts can serve several purposes.",
+    "Google tag destinations", googleTags);
+  associate(["www.recaptcha.net", "www.gstatic.com"], "Google",
+    "Google documents these hosts for reCAPTCHA. They can also serve other resources.",
+    "Google reCAPTCHA FAQ", recaptcha);
+  associate(["play.google.com"], "Google",
+    "Google hosts its app store here. Individual app publishers can be independent.",
+    "Google Play links", "https://developer.android.com/distribute/marketing-tools/linking-to-google-play");
+  associate(["clarity.ms", "www.clarity.ms", ...Array.from("abcdefghijklmnopqrstuvwxyz", c => c + ".clarity.ms")],
+    "Microsoft", "Microsoft lists the hosts used by Clarity. The site’s configuration is unknown.",
+    "Microsoft Clarity hosts", "https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-csp");
+  associate(["px.ads.linkedin.com", "px4.ads.linkedin.com", "dc.ads.linkedin.com"], "LinkedIn",
+    "LinkedIn lists these hosts for its Insight Tag. This does not identify the advertiser.",
+    "LinkedIn Insight Tag troubleshooting", "https://www.linkedin.com/help/linkedin/answer/a425696");
+  associate(["alb.reddit.com", "www.redditstatic.com", "pixel-config.reddit.com", "ads.reddit.com"], "Reddit",
+    "Reddit lists this host for its advertising pixel. Some hosts also provide ordinary page resources.",
+    "Reddit Pixel hosts", redditPixel);
+  associate(["www.reddit.com"], "Reddit",
+    "Reddit provides the website. Posts and links can come from its users.",
+    "Reddit website and terms", "https://redditinc.com/policies/user-agreement");
+  for (const [host, name, note] of [
+    ["accounts.google.com", "Google", "Google supplies the sign-in tools. The account and service using them are unknown."],
+    ["appleid.cdn-apple.com", "Apple", "Apple supplies this sign-in library. The requesting app may belong to someone else."],
+    ["static.cloudflareinsights.com", "Cloudflare", "Cloudflare distributes the analytics script independently of the site using it."],
+    ["plausible.io", "Plausible", "Plausible documents this hostname for its hosted service. Self-hosted installations may differ."],
+    ["id.rlcdn.com", "LiveRamp", "LiveRamp documents this host for its identity service. The partner is unknown."]
+  ]) {
+    const {source, url} = directory.get(host);
+    associate([host], name, note, source, url);
+  }
+
+  // Paths are checked transiently against fixed rules. No captures, query
+  // values, filenames, browser IDs or URLs enter the exported evidence.
+  const endpoints = new Map();
+  const loaders = ["script"];
+  function register(code, hosts, types, path, name, area, note, possible, source, url, methods = ["GET"]) {
+    const reference = directory.get(hosts[0]);
+    endpoints.set(code, {
+      hosts, types, path, name, area, note, possible, methods,
+      source: source || reference.source, url: url || reference.url
+    });
+  }
+
+  register("ga4-collect", ["analytics.google.com", "google-analytics.com", "www.google-analytics.com",
+    "region1.google-analytics.com"], ["xmlhttprequest", "image", "ping", "beacon", "other"], "/g/collect",
+    "Google Analytics 4", "Measurement",
+    "This collection route is used to measure visits and events. The specific event is unknown.",
+    "A site may include an event name, page details or a browser identifier.",
+    "Google Analytics troubleshooting", "https://developers.google.com/analytics/devguides/collection/ga4/troubleshoot",
+    ["GET", "POST"]);
+  register("plausible-event", ["plausible.io"], ["xmlhttprequest", "ping", "beacon"], "/api/event",
+    "Plausible Analytics", "Measurement",
+    "This route accepts page views and custom events. A response alone cannot tell us if the event counted.",
+    "A report can include a page address, event name and site details.", undefined, undefined, ["POST"]);
+  register("cloudflare-beacon", ["static.cloudflareinsights.com"], loaders, "/beacon.min.js",
+    "Cloudflare Web Analytics", "Tag loading",
+    "This loads a script for measuring visits and page performance. It may never run.",
+    "The script request can identify the site. Performance reports would be separate requests.");
+  register("gtm-loader", ["www.googletagmanager.com"], loaders, "/gtm.js",
+    "Google Tag Manager", "Tag loading",
+    "This script loads a container that can run other tags. Loading it does not tell us which tags ran.",
+    "The request can specify a site’s container ID.");
+  register("google-tag", ["www.googletagmanager.com"], loaders, "/gtag/js",
+    "Google tag", "Tag loading",
+    "This script loads Google’s measurement library. Analytics and advertising can both use it.",
+    "The request can specify a site’s tag ID. Event reports use separate requests.",
+    "Google tag setup", "https://developers.google.com/tag-platform/tag-manager/gateway/setup-guide?setup=manual");
+  register("reddit-pixel", ["www.redditstatic.com"], loaders, "/ads/pixel.js",
+    "Reddit Pixel", "Advertising",
+    "This script can measure actions after an ad. Loading it does not establish that an action was reported.",
+    "A pixel ID can identify an advertiser. Later event requests may contain details of site activity.");
+  register("liveramp-pixel", ["id.rlcdn.com"], ["image"], /^\/[A-Za-z0-9_-]{1,64}\.gif$/,
+    "LiveRamp identity pixel", "Identity matching",
+    "The image path matches LiveRamp’s identity service format. The service can redirect to a partner. A match to a person remains unconfirmed.",
+    "The service can use an eligible browser cookie, a site tag ID and partner-supplied information.");
+  register("recaptcha", ["www.google.com", "www.recaptcha.net"], loaders, "/recaptcha/api.js",
+    "Google reCAPTCHA", "Bot checks",
+    "Sites load this script to help distinguish visitors from automated traffic. The result of any check is unknown.",
+    "A site key or language preference can be included in the script request.",
+    "Google reCAPTCHA setup", recaptcha);
+  register("google-signin", ["accounts.google.com"], loaders, "/gsi/client",
+    "Sign in with Google", "Sign-in tools",
+    "This loads Google’s sign-in library. It can display an account prompt before anyone chooses to sign in.",
+    "Loading the library can expose network and browser details. It does not establish an account exchange.");
+  register("apple-signin", ["appleid.cdn-apple.com"], loaders,
+    /^\/appleauth\/static\/jsapi\/appleid\/1\/[a-z]{2}_[A-Z]{2}\/appleid\.auth\.js$/,
+    "Sign in with Apple", "Sign-in tools",
+    "This loads Apple’s sign-in library. It does not establish that anyone signed in.",
+    "The library request can indicate a language or region.");
+
+  // Keep the service pattern and the provider's published example together.
+  // A different path or verb can identify the host but cannot claim the route.
+  const reports = ["xmlhttprequest", "ping", "beacon"];
+  function service({ code, hosts, path, provider, association, source, url, name, area, note, possible,
+    types = loaders, methods = ["GET"] }) {
+    associate(hosts, provider, association, source, url);
+    register(code, hosts, types, path, name, area, note, possible, source, url, methods);
+  }
+
+  service({
+    code: "cloudflare-rum", hosts: ["cloudflareinsights.com"], path: "/cdn-cgi/rum",
+    methods: ["POST"], types: reports, provider: "Cloudflare",
+    association: "Cloudflare documents this destination for performance reports from sites using its analytics script.",
+    source: "Cloudflare Web Analytics FAQ", url: "https://developers.cloudflare.com/web-analytics/faq/",
+    name: "Cloudflare performance report", area: "Measurement",
+    note: "This route accepts page performance measurements. The browser cannot tell which metrics were included.",
+    possible: "Reports can describe load times, page layout changes and responsiveness."
+  });
+  service({
+    code: "amplitude-event", hosts: ["api2.amplitude.com", "api.eu.amplitude.com"], path: "/2/httpapi",
+    methods: ["POST"], types: reports, provider: "Amplitude",
+    association: "Amplitude lists these event collection hosts. A hostname alone cannot establish where data was stored.",
+    source: "Amplitude HTTP V2 API", url: "https://www.amplitude.com/docs/apis/analytics/http-v2",
+    name: "Amplitude events", area: "Measurement",
+    note: "This route accepts analytics events. A request may contain several events or be rejected.",
+    possible: "An event can describe an action and include a user or device identifier."
+  });
+  service({
+    code: "microsoft-uet", hosts: ["bat.bing.com"], path: "/bat.js", provider: "Microsoft",
+    association: "Microsoft documents this host for advertising tags. The advertiser is unknown.",
+    source: "Microsoft Universal Event Tracking", url: "https://help.ads.microsoft.com/apex/index/3/en/56686",
+    name: "Microsoft advertising tag", area: "Advertising",
+    note: "This script can measure actions following an ad. A script request cannot show whether an action was reported.",
+    possible: "Loading a tag can expose network details. Event reports require separate requests."
+  });
+  service({
+    code: "linkedin-insight", hosts: ["snap.licdn.com"], path: "/li.lms-analytics/insight.min.js",
+    provider: "LinkedIn", association: "LinkedIn distributes the Insight Tag for sites that use its advertising tools.",
+    source: "LinkedIn Insight Tag setup (PDF, p. 13)",
+    url: "https://business.linkedin.com/content/dam/lem/business/en/advertise/ads/targeting/linkedIn-matched-audiences-final.pdf#page=13",
+    name: "LinkedIn Insight Tag", area: "Advertising",
+    note: "This script can measure visits and conversions. Loading it does not establish a match to a LinkedIn member.",
+    possible: "Network details may be visible when an external script is requested. Visit reports are separate."
+  });
+  service({
+    code: "sentry-loader", hosts: ["js.sentry-cdn.com"], path: /^\/[a-f0-9]{32}\.min\.js$/,
+    provider: "Sentry", association: "Sentry provides a script for each configured project. The project owner is unknown.",
+    source: "Sentry client key and loader example", url: "https://docs.sentry.io/api/projects/list-a-projects-client-keys/",
+    name: "Sentry monitoring script", area: "Diagnostics",
+    note: "This pattern matches Sentry’s script loader. It does not show that an error occurred or a report was sent.",
+    possible: "The file name can identify a project. The extension discards the file name."
+  });
+  service({
+    code: "paypal-sdk", hosts: ["www.paypal.com"], path: "/sdk/js", provider: "PayPal",
+    association: "PayPal supplies checkout tools to merchants. This match does not identify a merchant or customer.",
+    source: "PayPal JavaScript SDK configuration", url: "https://developer.paypal.com/sdk/js/configuration/",
+    name: "PayPal checkout script", area: "Payments",
+    note: "A page can request this script to display payment controls before a customer decides to buy.",
+    possible: "The address can specify a merchant app and currency. A script request does not establish a payment."
+  });
+  service({
+    code: "google-fonts-css2", hosts: ["fonts.googleapis.com"], path: "/css2", types: ["stylesheet"],
+    provider: "Google", association: "Google supplies font stylesheets here. Individual typefaces can have other creators.",
+    source: "Google Fonts CSS API", url: "https://developers.google.com/fonts/docs/css2",
+    name: "Google Fonts stylesheet", area: "Page resources",
+    note: "This route supplies instructions for displaying fonts. The font files can require further requests.",
+    possible: "The address can specify a typeface and particular characters to display."
+  });
+  service({
+    code: "youtube-player", hosts: ["www.youtube.com"], path: "/iframe_api", provider: "Google",
+    association: "Google documents the YouTube player on this host. The video publisher is unknown.",
+    source: "YouTube player API", url: "https://developers.google.com/youtube/iframe_api_reference",
+    name: "YouTube player script", area: "Media",
+    note: "This script allows a page to control an embedded video. A request alone cannot establish playback.",
+    possible: "A script request may expose network details even before you press play."
+  });
+  service({
+    code: "vimeo-player", hosts: ["player.vimeo.com"], path: "/api/player.js", provider: "Vimeo",
+    association: "Vimeo supplies the player. The publisher of an embedded video can be a different organisation.",
+    source: "Vimeo Player SDK", url: "https://developer.vimeo.com/player/sdk/basics",
+    name: "Vimeo player script", area: "Media",
+    note: "This script can control a video player. The request does not indicate which video, if any, played.",
+    possible: "Network details can accompany a script request before a video starts."
+  });
+  service({
+    code: "cloudflare-turnstile", hosts: ["challenges.cloudflare.com"], path: "/turnstile/v0/api.js",
+    provider: "Cloudflare", association: "Cloudflare supplies the challenge widget. The site chooses when to use it.",
+    source: "Cloudflare Turnstile setup", url: "https://developers.cloudflare.com/turnstile/get-started/client-side-rendering/",
+    name: "Cloudflare Turnstile", area: "Bot checks",
+    note: "This script helps a site check for bots. Requesting it does not tell us whether a check ran or passed.",
+    possible: "The request can include widget options. A later check may involve additional browser signals."
+  });
+
+  function applicable(rule, host, request) {
+    return rule && rule.hosts.includes(host) && rule.types.includes(request.type) &&
+      rule.methods.includes(request.method);
+  }
+
+  function matchEndpoint(request, host) {
+    for (const [code, rule] of endpoints) {
+      if (!applicable(rule, host, request)) continue;
+      let parsed;
+      try { parsed = new URL(request.url); }
+      catch { return; }
+      if (parsed.port || parsed.protocol !== "https:" || Policy.canonicalHost(parsed.hostname) !== host) return;
+      if (typeof rule.path === "string" ? parsed.pathname === rule.path : rule.path.test(parsed.pathname)) return code;
+    }
+  }
+
+  function priorStep(page, request) {
+    if (!page || !request.requestId) return;
+    return page.events.findLast(e => e._request === request.requestId);
+  }
+
+  function followsRedirect(prior, request) {
+    return prior?.outcome === "redirected" && prior.chain && prior.hop &&
+      (prior.type === "main_frame") === (request.type === "main_frame");
+  }
+
+  // A fresh top-level navigation must not carry a previous page's history.
+  // Preserve only already observed main-frame redirects from this same request.
+  function navigation(next, previous, request) {
+    const prior = priorStep(previous, request);
+    if (request.type !== "main_frame" || !followsRedirect(prior, request)) return;
+    next.events = previous.events.filter(e => e.type === "main_frame" && e.chain === prior.chain &&
+      e.outcome === "redirected").map(e => ({ ...e }));
+    next.next = previous.next;
+    if (next.events[0].hop > 1 || previous.partial) next.partial = true;
+  }
+
+  function capture(page, request, host, browser) {
+    const prior = priorStep(page, request);
+    const fields = followsRedirect(prior, request) ?
+      { chain: prior.chain, hop: prior.hop + 1 } : { chain: page.next, hop: 1 };
+    // The browser can reuse an ID on a retry. A late callback must never
+    // fall back to a superseded row after the latest one finishes.
+    if (prior) {
+      delete prior._request;
+      delete prior._pending;
+    }
+    // Keep just enough context in the pending row to reject a stale callback
+    // after a same-host redirect. Neither field enters a snapshot.
+    fields._pending = {};
+    if (Number.isInteger(request.frameId)) fields._pending.frameId = request.frameId;
+    if (Number.isFinite(request.timeStamp)) fields._pending.start = request.timeStamp;
+    if (request.type === "main_frame") return fields;
+    const sources = browser === "Chrome" ? ["initiator"] : ["originUrl", "documentUrl"];
+    for (const key of sources) {
+      const origin = Policy.host(request[key]);
+      if (origin && origin.length <= 255) {
+        fields.initiator = origin;
+        fields.initiatorSource = key;
+        break;
+      }
+    }
+    const endpoint = matchEndpoint(request, host);
+    if (endpoint) fields.endpoint = endpoint;
+    return fields;
+  }
+
+  // The caller scopes the lookup to one tab. Reject contradictions when the
+  // API supplies context, without depending on optional fields or preserving
+  // custom method tokens. Older pending rows have only the ID and hostname.
+  function matchesStep(event, details) {
+    if (event?.kind !== "request" || details.incognito || !details.requestId ||
+        event._request !== details.requestId || event.host !== Policy.host(details.url)) return false;
+    const pending = event._pending;
+    if (pending?.frameId !== undefined && Number.isInteger(details.frameId) && pending.frameId !== details.frameId) return false;
+    if (pending?.start !== undefined && Number.isFinite(details.timeStamp) && details.timeStamp < pending.start) return false;
+    if (details.type && details.type !== event.type) return false;
+    if (details.method && event.method !== "OTHER" && details.method !== event.method) return false;
+    return true;
+  }
+
+  // Informational browser events are independent of the eventual outcome.
+  function recordStage(event, details, phase) {
+    if (!event?._pending || !matchesStep(event, details)) return false;
+    if (phase === "send" && !event.sendStage && !event.responseStage) {
+      event.sendStage = true;
+      return true;
+    }
+    if (phase === "response" && !event.responseStage) {
+      event.responseStage = true;
+      if (typeof details.fromCache === "boolean") event.fromCache = details.fromCache;
+      return true;
+    }
+    return false;
+  }
+
+  function finish(event, details, phase) {
+    delete event._pending;
+    if (event.outcome !== "redirected") delete event._request;
+    if (Number.isInteger(details.statusCode) && details.statusCode > 0) event.status = details.statusCode;
+    if ((phase === "redirect" || phase === "complete") && typeof details.fromCache === "boolean") {
+      event.fromCache = details.fromCache;
+    }
+  }
+
+  function identify(host) {
+    if (!Policy.canonicalHost(host)) return {
+      name: "Unresolved hostname", area: "Unresolved",
+      note: "The browser reported an unsupported hostname. This row has no company or endpoint match."
+    };
+    const match = directory.get(host);
+    if (match) return match;
+    const service = Policy.classify(host);
+    const operator = company(host);
+    if (operator) return {
+      name: operator.name, area: service?.category || "Unresolved", source: operator.source, url: operator.url,
+      note: "The host matches a documented provider. The available evidence does not identify the operation."
+    };
+    if (service) return {
+      name: service.owner, area: service.category, source: "Project service directory",
+      url: "https://github.com/DJW1080/Transparency-Engine/blob/main/docs/trackers.md",
+      note: "The service directory recognises this domain. A match cannot establish the purpose or contents of an individual request."
+    };
+    return {
+      name: "Unidentified service", area: "Unresolved",
+      note: "No reviewed service match. The browser recorded the destination and request type. Privacy implications remain unknown."
+    };
+  }
+
+  // Interpret just the visible rows. A filtered-out response must never turn
+  // a redirect or a cancelled attempt into a claim about a completed request.
+  function explain(group, events) {
+    if (group.host === "analytics.google.com" &&
+        events.some(e => e.type === "image" && e.outcome === "completed" && e.status === 204)) {
+      return "The browser asked for an image and received no content. That fits a measurement pixel. The pilot’s google-analytics.com rule misses this domain. The exact event remains unknown.";
+    }
+    return group.note;
+  }
+
+  const outcomes = new Map([
+    ["completed", "Completed"], ["redirected", "Redirected"], ["cached", "Cached"],
+    ["cancelled", "Cancelled"], ["failed", "Failed"], ["unconfirmed", "Unconfirmed"]
+  ]);
+  const count = (events, field) => {
+    const counts = new Map();
+    for (const event of events) counts.set(event[field], (counts.get(event[field]) || 0) + 1);
+    return counts;
+  };
+
+  function possible(event, area) {
+    if (area === "Identity matching") return "An eligible browser cookie may be used to link visits across devices.";
+    if (["Measurement", "Analytics", "Advertising"].includes(area)) {
+      return "A site can include event details and identifiers in an address or message.";
+    }
+    if (event.type === "beacon" || event.type === "ping") {
+      return "A background report can include interactions, link clicks or diagnostic details.";
+    }
+    if (["POST", "PUT", "PATCH"].includes(event.method)) {
+      return "A request body can contain form fields, site activity or other data.";
+    }
+    if (event.type === "image" || event.type === "imageset") {
+      return "An image address can include identifiers. An image request alone does not indicate an upload.";
+    }
+    if (event.type === "script") return "The request may include site or library identifiers. Loading code does not prove it ran.";
+    return "A site may include identifiers in the request address. Browser settings affect whether cookies accompany it.";
+  }
+
+  function describe(event) {
+    const rule = endpoints.get(event.endpoint);
+    if (applicable(rule, event.host, event)) {
+      const { name, area, source, url, note, possible } = rule;
+      return { name, area, source, url, note, possible, basis: "Endpoint match" };
+    }
+    const info = identify(event.host);
+    const unknown = info.name === "Unidentified service";
+    let note = explain({ ...info, host: event.host }, [event]);
+    if (unknown) {
+      const reason = new Map([
+        ["image", "The page requested an image. A picture and a tracking pixel can look alike here."],
+        ["imageset", "The browser selected an image for the display. The picture and its use are unknown."],
+        ["script", "The page requested code that can add features or measure activity."],
+        ["main_frame", "This is a top-level page navigation."],
+        ["sub_frame", "The page requested an embedded document, such as a widget or sign-in frame."],
+        ["xmlhttprequest", "A page or frame requested data in the background using fetch or XMLHttpRequest."],
+        ["beacon", "A page attempted a background report. Its purpose is unknown."],
+        ["ping", "This may be a link notification or background report."],
+        ["stylesheet", "The page requested styling instructions."],
+        ["font", "The page requested a font to display text."],
+        ["media", "The page requested a media resource, such as audio or video."]
+      ]).get(event.type);
+      if (reason) note = reason + " No reviewed provider match.";
+    }
+    return { ...info, note, basis: unknown || info.name === "Unresolved hostname" ? "Request type only" : "Known host",
+      possible: possible(event, info.area) };
+  }
+
+  function context(event) {
+    if (event.type === "main_frame") return "Top-level navigation";
+    const host = observedHost(event.initiator);
+    if (!host) return "Initiator unavailable";
+    return event.initiatorSource === "documentUrl" ? "Document · " + host :
+      "Initiator · " + host;
+  }
+
+  function outcome(event) {
+    const parts = [outcomes.get(event.outcome) || "Unconfirmed"];
+    if (event.outcome === "redirected" && event.fromCache === true) parts.push("cached");
+    if (Number.isInteger(event.status) && event.status > 0) parts.push("HTTP " + event.status);
+    return parts.join(" · ");
+  }
+
+  function chain(event, events) {
+    if (!Number.isSafeInteger(event.chain) || event.chain < 1 || !event.hop) return "";
+    const steps = events.filter(e => e.kind === "request" && e.chain === event.chain);
+    if (steps.length === 1 && event.hop === 1 && event.outcome !== "redirected") return "";
+    const path = [];
+    let expected = 1;
+    for (const step of steps) {
+      if (expected !== step.hop) path.push("Missing steps");
+      path.push(step.host);
+      expected = step.hop + 1;
+    }
+    if (steps.at(-1)?.outcome === "redirected") path.push("Next step unknown");
+    return path.join(" → ");
+  }
+
+  // Send a receipt only to the background. The matching extension tab
+  // redeems a random one-use ticket. No preview enters browser storage.
+  function preview(name, message) {
+    const { runtime } = globalThis.browser ?? chrome;
+    return new Promise((resolve, reject) => {
+      const port = runtime.connect({name});
+      const timeout = setTimeout(() => finish(null), 15000);
+      function finish(result) {
+        clearTimeout(timeout);
+        port.disconnect();
+        if (result) resolve(result);
+        else reject(new Error("This preview is unavailable. Open it again from the shield."));
+      }
+      port.onMessage.addListener(finish);
+      port.onDisconnect.addListener(() => {
+        void runtime.lastError;
+        finish(null);
+      });
+      port.postMessage(message);
+    });
+  }
+
+  function open(record, live = false, view = "inspector") {
+    return preview("open-preview", {record, live, view});
+  }
+
+  function takePreview() {
+    return preview("take-preview", location.hash.slice(1));
+  }
+
+  // Missing legacy flags are unknown. Preserve explicit coverage gaps across
+  // every viewer, including when website access has since been restored.
+  function coverage(snapshot) {
+    const warnings = [];
+    if (snapshot.partial || snapshot.fullHostAccess === false || snapshot.access === false) {
+      warnings.push("Partial coverage.");
+    }
+    if (snapshot.instrumented === false) warnings.push("Page signals unavailable.");
+    if (snapshot.dropped) warnings.push("Older entries omitted · " + snapshot.dropped + ".");
+    if ((snapshot.site && !Policy.canonicalHost(snapshot.site)) ||
+        snapshot.events?.some(e => e?.kind === "request" && !Policy.canonicalHost(e.host))) {
+      warnings.push("Some hostnames are unsupported. Their identities remain unresolved.");
+    }
+    return warnings;
+  }
+
+  // Keep unsupported, browser-observable hostnames as separate evidence.
+  // Reject URLs, credentials and paths masquerading as an imported hostname.
+  function observedHost(value) {
+    const name = Policy.canonicalHost(value);
+    if (name) return name;
+    if (typeof value !== "string" || !value || !/^[\x21-\x7e]+$/.test(value)) return "";
+    const raw = value.toLowerCase();
+    return Policy.host("https://" + raw) === raw ? raw : "";
+  }
+
+  // A valid signature does not guarantee that an imported file follows the schema.
+  function summarise(snapshot) {
+    if (!snapshot || !Array.isArray(snapshot.events) || snapshot.events.length > 200 ||
+        !observedHost(snapshot.site)) {
+      throw new Error("Unsupported snapshot.");
+    }
+    const hosts = new Map();
+    const requests = [];
+    let signals = 0;
+    for (const [i, event] of snapshot.events.entries()) {
+      if (event?.kind === "canvas") {
+        signals++;
+        continue;
+      }
+      const host = observedHost(event?.host);
+      if (event?.kind !== "request" || !outcomes.has(event.outcome) || !host ||
+          (event.initiator !== undefined && (event.initiator?.length > 255 || !observedHost(event.initiator))) ||
+          ![event.method, event.type, event.time].every(s => typeof s === "string" && s.length <= 64)) {
+        throw new Error("Unsupported request entry.");
+      }
+      if (!hosts.has(host)) {
+        hosts.set(host, { host, ...identify(host), events: [], listed: Boolean(Policy.classify(host)) });
+      }
+      const entry = { ...event, host, row: i + 1 };
+      hosts.get(host).events.push(entry);
+      requests.push(entry);
+    }
+    const posts = requests.filter(e => e.outcome === "completed" && e.method === "POST");
+    const redirects = requests.filter(e => e.outcome === "redirected");
+    const order = ["Identity matching", "Measurement", "Advertising", "Analytics", "Reporting",
+      "Unresolved", "Tag loading", "Sign-in tools", "Site activity", "Page resources"];
+    const rank = group => order.indexOf(group.area);
+    return {
+      requests, signals, counts: count(requests, "outcome"),
+      groups: [...hosts.values()].sort((a, b) => rank(a) - rank(b) || a.host.localeCompare(b.host)),
+      posts: posts.length, postHosts: count(posts, "host").size,
+      noStatus: redirects.filter(e => !(e.status > 0)).length
+    };
+  }
+  globalThis.RequestInspector = Object.freeze({
+    version: 1, navigation, capture, matchesStep, recordStage, finish, summarise, coverage, outcomes, count, explain,
+    describe, company, context, outcome, chain, open, takePreview
+  });
+})();
+</script>
+  <script>// Interpret only browser observations on this request step. Service names,
+// page signals and wall-clock proximity cannot establish a transfer.
+(() => {
+  "use strict";
+  function stages(event) {
+    const result = [];
+    if (event.kind !== "request") return result;
+    if (event.sendStage === true) result.push("Prepared to send");
+    if (event.responseStage === true) result.push("Response started");
+    return result;
+  }
+
+  function delivery(event) {
+    const response = event.responseStage === true;
+    const prepared = event.sendStage === true;
+    const cached = event.fromCache === true || event.outcome === "cached";
+    if (cached) {
+      const action = event.outcome === "redirected" ? "This redirect came from cache." :
+        "The browser reported a cached response.";
+      return action + " There may have been no new transfer.";
+    }
+    switch (event.outcome) {
+      case "cancelled":
+      case "failed": {
+        const result = event.outcome === "cancelled" ? "was cancelled" : "failed";
+        if (response) return "The request " + result + " after a response began. Some data may have passed.";
+        return "The request " + result + ". Some data may already have left the browser.";
+      }
+      case "redirected":
+        return "The browser saw a redirect. Check each destination separately.";
+      case "completed":
+        if (event.status >= 400) return "The response reported an HTTP error. The request may still have reached a service.";
+        return "A server, intermediary or local service provided a response.";
+      default:
+        if (response) return "A response began. The final outcome is unknown.";
+        if (prepared) return "The browser prepared to send. The final outcome is unknown.";
+        return "The browser started a request. The final outcome is unknown.";
+    }
+  }
+
+  // Only use original positions from summarise(), including gaps for canvas
+  // entries. A single request can supply evidence for several observations.
+  function pageSummary(snapshot, report) {
+    const {requests, groups, signals, counts, posts, postHosts} = report;
+    const warnings = RequestInspector.coverage(snapshot);
+    if (!snapshot.identificationVersion) warnings.push("Earlier receipt. Initiating hosts, endpoint matches and chain links were not recorded.");
+    if (signals) warnings.push("Canvas reads appear in " + signals +
+      (signals === 1 ? " separate batch." : " separate batches.") + " The receipt cannot tie them to a request.");
+    const findings = [];
+    if (!requests.length) return {warnings, findings,
+      overview:"No requests observed in this snapshot. This does not show that the page was safe."};
+
+    const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+    const overview = ["The browser recorded " + requests.length +
+      (requests.length === 1 ? " request entry" : " request entries") + " across " + plural(groups.length, "host") + "."];
+    if (posts) overview.push(plural(posts, "POST") + " completed across " + plural(postHosts, "host") + ".");
+    if (counts.has("redirected")) overview.push("Each redirect counts as a separate step.");
+    if (counts.has("cached") || requests.some(e => e.fromCache === true)) {
+      overview.push("A cached response can occur without a new transfer.");
+    }
+
+    const blocked = [], failed = [], endpoint = [], unresolved = [];
+    const patterns = new Set();
+    for (const e of requests) {
+      if (snapshot.browser === "Firefox" && e.action === "block" && e.outcome === "cancelled") blocked.push(e);
+      if (e.outcome === "failed") failed.push(e);
+      const info = RequestInspector.describe(e);
+      if (info.basis === "Endpoint match") {
+        endpoint.push(e);
+        patterns.add(info.name);
+      }
+      if (info.area === "Unresolved") unresolved.push(e);
+    }
+    function add(kind, entries, text, limit) {
+      const rows = entries.map(e => e.row).sort((a, b) => a - b);
+      findings.push({kind, text, limit, rows});
+    }
+    function subject(entries) {
+      const images = entries.every(e => e.type === "image" || e.type === "imageset");
+      const host = entries[0].host;
+      return plural(entries.length, images ? "image request" : "request") +
+        (entries.every(e => e.host === host) ? " to " + host : "");
+    }
+    if (blocked.length) {
+      const rule = blocked.every(e => e.reason === "tab") ? "a tab block" : "a block decision";
+      add("blocked", blocked, "Firefox cancelled " + subject(blocked) + " under " + rule + ".",
+        "A cancellation cannot tell us whether any data reached the destination.");
+    }
+    if (failed.length) {
+      add("failed", failed, "The browser could not complete " + subject(failed) + ".",
+        "Failed, cause unknown. Some data may already have left the browser.");
+    }
+    if (endpoint.length) {
+      const pattern = patterns.size === 1 ? "a documented endpoint pattern for " + patterns.values().next().value :
+        "documented endpoint patterns";
+      add("endpoint", endpoint, plural(endpoint.length, "request") + " matched " + pattern + ".",
+        "A match cannot tell us which data arrived or how it was used.");
+    }
+    if (unresolved.length && findings.length < 3) {
+      add("unresolved", unresolved, "The local directory could not identify the purpose of " + subject(unresolved) + ".",
+        "A host and request type alone cannot show whether an activity was safe.");
+    }
+    if (findings.length > 1) overview.push("A row can appear in more than one finding.");
+    return {warnings, overview:overview.join(" "), findings};
+  }
+
+  // Shorten long runs without spanning a gap in the signed positions.
+  function sourceRows(rows) {
+    if (rows.length === 1) return "Row " + rows[0];
+    const parts = [];
+    for (let i = 0; i < rows.length; i++) {
+      const start = rows[i];
+      while (rows[i + 1] === rows[i] + 1) i++;
+      parts.push(start === rows[i] ? String(start) : start + "–" + rows[i]);
+    }
+    return "Rows " + new Intl.ListFormat("en-AU").format(parts);
+  }
+  globalThis.RequestEvidence = Object.freeze({stages, delivery, pageSummary, sourceRows});
+})();
+</script>
+  <script>// This store only receives the signed snapshot shown by Inspect. No background
+// recording. Keep native, increasing IDs so removals leave visible gaps.
+(() => {
+  "use strict";
+  class HistoryError extends Error {}
+  const extension = protocol => ["moz-extension:", "chrome-extension:"].includes(protocol);
+  const live = (protocol, hash) => extension(protocol) &&
+    /^#live-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(hash);
+
+  function open() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open("transparency-engine-history", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("snapshots", {keyPath:"id", autoIncrement:true});
+      req.onerror = () => reject(req.error);
+      req.onblocked = () => reject(new HistoryError("History is busy. Close other inspectors and retry."));
+      req.onsuccess = () => resolve(req.result);
+    });
+  }
+
+  // Keep the transition atomic even when two inspectors save or remove at once.
+  // Expired rows are purged on each access. Never reinsert a stale copy.
+  async function transact(action) {
+    const db = await open();
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction("snapshots", "readwrite");
+        const store = tx.objectStore("snapshots");
+        const query = store.getAll();
+        let result, failure;
+        query.onsuccess = () => {
+          const now = Date.now();
+          const rows = query.result.filter(row => {
+            if (row.expires > now) return true;
+            store.delete(row.id);
+            return false;
+          });
+          try { result = action(store, rows, now); }
+          catch (error) { failure = error; }
+        };
+        tx.oncomplete = () => failure ? reject(failure) : resolve(result);
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally { db.close(); }
+  }
+
+  async function verify(receipt) {
+    await Receipts.verify(receipt);
+    RequestInspector.summarise(receipt.snapshot);
+    return receipt;
+  }
+
+  async function save(record, days) {
+    if (![1, 7, 30].includes(days)) throw new HistoryError("Choose a retention period.");
+    const receipt = await verify(structuredClone(record));
+    const added = await transact((store, rows, now) => {
+      if (rows.some(row => row.receipt?.checkpoint === receipt.checkpoint)) {
+        throw new HistoryError("This snapshot is already saved.");
+      }
+      if (rows.length >= 30) throw new HistoryError("History is full. Remove a snapshot before saving another.");
+      return store.add({receipt, expires:now + days * 86400000});
+    });
+    return added.result;
+  }
+
+  async function read(id) {
+    const row = await transact((_, rows) => rows.find(r => r.id === id));
+    if (!row) throw new HistoryError("This snapshot expired or was removed.");
+    return verify(row.receipt);
+  }
+
+  async function list() {
+    const rows = await transact((_, rows) => rows);
+    return Promise.all(rows.reverse().map(async ({id, expires, receipt}) => {
+      try {
+        const {snapshot, issuedAt} = await verify(receipt);
+        return {id, expires, issuedAt, site:snapshot.site, checkpoint:receipt.checkpoint,
+          gaps:RequestInspector.coverage(snapshot).join(" ")};
+      } catch {
+        return {id, expires};
+      }
+    }));
+  }
+
+  // Delete only the rows the user actually confirmed, even on "Clear all".
+  const remove = ids => transact((store, rows) => {
+    for (const row of rows) if (ids.includes(row.id)) store.delete(row.id);
+  });
+  globalThis.SnapshotHistory = Object.freeze({extension, live, save, read, list, remove, HistoryError});
+})();
+</script>
+  <script>// Compare signed observations in memory. A request count includes each
+// redirect step and cached response. It is never a count of deliveries.
+(() => {
+  "use strict";
+  class ComparisonError extends Error {}
+  const methods = new Set(["GET","HEAD","POST","PUT","DELETE","PATCH","OPTIONS","CONNECT","TRACE","OTHER"]);
+  const modes = new Set(["standard","strict"]);
+  const order = ["changed","onlyB","onlyA","varied","same"];
+
+  // Take detached copies before yielding. Verification and grouping must see
+  // exactly the same objects, even if the user replaces a selection meanwhile.
+  function copy(record, label) {
+    if (!Array.isArray(record?.snapshot?.events) || record.snapshot.events.length > 200) {
+      throw new ComparisonError(label + " needs a signed receipt with up to 200 entries.");
+    }
+    let result, size;
+    try {
+      result = structuredClone(record);
+      size = new TextEncoder().encode(JSON.stringify(result)).byteLength;
+    } catch {
+      throw new ComparisonError(label + " could not be read as a receipt.");
+    }
+    if (size > 2_000_000) throw new ComparisonError(label + " exceeds the 2 MB receipt limit.");
+    return result;
+  }
+
+  async function verify(receipt, label) {
+    try { await Receipts.verify(receipt); }
+    catch { throw new ComparisonError(label + " could not be verified. Choose the original signed receipt."); }
+  }
+
+  // Reject ambiguous dates and calendar rollovers that Date.parse accepts.
+  function utc(value) {
+    if (typeof value !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(value)) return NaN;
+    const time = Date.parse(value);
+    const normal = value.length === 20 ? value.slice(0, -1) + ".000Z" : value;
+    return Number.isFinite(time) && new Date(time).toISOString() === normal ? time : NaN;
+  }
+
+  function inspect({snapshot, issuedAt}, label, warnings) {
+    const invalid = new ComparisonError(label + " is signed, but its data cannot be compared.");
+    const site = Policy.canonicalHost(snapshot.site);
+    if (!site || Policy.host("https://" + site) !== site) {
+      throw new ComparisonError(label + " has an unsupported site hostname.");
+    }
+    const issued = utc(issuedAt);
+    const {version, browser, mode, policyVersion, identificationVersion, dropped} = snapshot;
+    const flags = [snapshot.fullHostAccess, snapshot.access, snapshot.instrumented, snapshot.partial];
+    if (!Number.isFinite(issued) ||
+        flags.some(v => v !== undefined && typeof v !== "boolean") ||
+        (dropped !== undefined && (!Number.isSafeInteger(dropped) || dropped < 0)) ||
+        (identificationVersion !== undefined && (!Number.isSafeInteger(identificationVersion) || identificationVersion < 1)) ||
+        (mode !== undefined && !modes.has(mode)) ||
+        (browser !== undefined && !["Chrome", "Microsoft Edge", "Firefox"].includes(browser)) ||
+        [version, policyVersion].some(v => v !== undefined &&
+          (typeof v !== "string" || !/^[a-z0-9._-]{1,64}$/i.test(v)))) throw invalid;
+
+    let requests;
+    try { ({requests} = RequestInspector.summarise(snapshot)); }
+    catch { throw invalid; }
+    const warn = text => warnings.push(label + " · " + text);
+    for (const gap of RequestInspector.coverage(snapshot)) warn(gap);
+    if ([browser, version, mode, snapshot.partial, snapshot.instrumented,
+      snapshot.fullHostAccess ?? snapshot.access, dropped, identificationVersion].includes(undefined)) {
+      warn("Some coverage or request details are unknown in this receipt.");
+    }
+    let first = Infinity, last = -Infinity, clock = false;
+    for (const entry of requests) {
+      const {time, method, type, status} = entry;
+      const at = utc(time);
+      if (!Number.isFinite(at) || !methods.has(method) || !/^[a-z][a-z0-9_]{0,63}$/.test(type) ||
+          (status !== undefined && (!Number.isInteger(status) || status < 100 || status > 999)) ||
+          (entry.fromCache !== undefined && typeof entry.fromCache !== "boolean") ||
+          [entry.chain, entry.hop].some(n => n !== undefined && (!Number.isSafeInteger(n) || n < 1)) ||
+          (entry.mode !== undefined && !modes.has(entry.mode))) throw invalid;
+      if (at < last || at > issued) clock = true;
+      first = Math.min(first, at);
+      last = Math.max(last, at);
+    }
+    if (clock) warn("Request times are out of order or later than export. Check the device clock.");
+    if (!requests.length) warn("No requests were recorded. This does not establish inactivity.");
+    if (mode && requests.some(e => e.mode && e.mode !== mode)) warn("A request used a different mode from the export.");
+    if (requests.some(e => e.method === "OTHER")) warn("OTHER can combine different request methods.");
+    return {site, requests, first, last, issued};
+  }
+
+  // Keep the original rows in signed order, but compare the mix independently
+  // of order. Share the inspector's labels for status and cached redirects.
+  function mix(entries) {
+    return JSON.stringify(entries.map(RequestInspector.outcome).sort());
+  }
+
+  function groupRows(a, b, repeat) {
+    const map = new Map();
+    const sides = repeat ? {a,repeat,b} : {a,b};
+    for (const [side, entries] of Object.entries(sides)) {
+      for (const entry of entries) {
+        const {host, method, type} = entry;
+        const key = JSON.stringify([host, method, type]);
+        if (!map.has(key)) map.set(key, {host, method, type, a:[], b:[], ...(repeat && {repeat:[]})});
+        map.get(key)[side].push(entry);
+      }
+    }
+    const groups = [...map.values()];
+    for (const group of groups) {
+      // A pattern can vary before the user makes any change. Even a group
+      // seen only on the repeat matters, despite matching absences in A and B.
+      const baseline = mix(group.a);
+      group.kind = repeat && baseline !== mix(group.repeat) ? "varied" :
+        !group.a.length ? "onlyB" : !group.b.length ? "onlyA" :
+        baseline === mix(group.b) ? "same" : "changed";
+    }
+    return groups.sort((x, y) => order.indexOf(x.kind) - order.indexOf(y.kind) ||
+      x.host.localeCompare(y.host) || x.method.localeCompare(y.method) || x.type.localeCompare(y.type));
+  }
+
+  async function compare(a, b, repeat) {
+    const records = [["A",copy(a,"A")]];
+    if (repeat !== undefined) records.push(["Repeat",copy(repeat,"Repeat")]);
+    records.push(["B",copy(b,"B")]);
+    await Promise.all(records.map(([label,record]) => verify(record,label)));
+    const distinct = select => new Set(records.map(([,record]) => select(record))).size;
+    if (distinct(r => r.checkpoint) !== records.length) throw new ComparisonError("Choose different receipts for every visit.");
+    const warnings = [];
+    const visits = records.map(([label,record]) => ({label,...inspect(record,label,warnings)}));
+    const first = visits[0];
+    if (visits.some(v => v.site !== first.site)) throw new ComparisonError("Choose receipts for the same exact site hostname.");
+    if (distinct(r => r.fingerprint) > 1) warnings.push("The signing keys differ. The receipts may come from different profiles.");
+    for (const [key, name] of [["browser", "Browser labels"], ["version", "Extension versions"],
+      ["policyVersion", "Policy versions"], ["mode", "Protection modes at export"]]) {
+      if (distinct(r => r.snapshot[key]) > 1) warnings.push(name + " differ or one was not recorded.");
+    }
+    const overlaps = [];
+    for (const [i,next] of visits.entries()) {
+      const prior = visits[i-1];
+      if (prior && prior.issued > next.issued) {
+        warnings.push(next.label + " was issued before " + prior.label + ". Check the order and device clocks.");
+      }
+      for (const prev of visits.slice(0,i)) {
+        const pair = prev.label + " and " + next.label;
+        if (prev.issued === next.issued) warnings.push(pair + " have the same issue time. Their order is unknown.");
+        if (prev.first <= next.last && next.first <= prev.last) {
+          overlaps.push(pair);
+        } else if (prev.first > next.last && prev.requests.length && next.requests.length) {
+          warnings.push(pair + " · Recorded requests run in the opposite order. Check which visit came first.");
+        }
+      }
+    }
+    if (overlaps.length) warnings.push("Request time ranges overlap (" + overlaps.join(", ") +
+      "). The same activity may appear twice. These times do not define separate visits.");
+    const groups = groupRows(first.requests, visits.at(-1).requests, visits.length === 3 ? visits[1].requests : undefined);
+    return {site:first.site, warnings, groups};
+  }
+  globalThis.ReceiptComparison = Object.freeze({compare, ComparisonError});
+})();
+</script>
+  <script>// Inspector only. Neither source nor the derived comparison is saved here.
+(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const labels = {changed:"Changed", onlyA:"Only in A", onlyB:"Only in B", same:"Unchanged"};
+  const withRepeat = {...labels, changed:"Changed in B", onlyA:"Absent in B", varied:"Baseline varied"};
+  const sourceName = side => side === "Repeat" ? "Repeat of A" : "Receipt " + side;
+  const inExtension = SnapshotHistory.extension(location.protocol);
+
+  function create({make, fmt, evidence, readFile, onOpen}) {
+    let source, sourceId, second, generation = 0, panelId = 0, expiry;
+    const picker = $("compareSaved");
+    const baseline = $("baselineSaved");
+    const repeatPanel = $("repeatBaseline");
+    const panel = $("comparisonPanel");
+    const result = $("comparisonResult");
+    const toggle = $("compareToggle");
+
+    function clearResult() {
+      result.hidden = true;
+      result.classList.remove("withRepeat");
+      $("baselineGuide").hidden = true;
+      $("comparisonError").hidden = true;
+      $("comparisonRefs").open = false;
+      $("includeSame").checked = false;
+      $("includeSame").onchange = null;
+      for (const id of ["comparisonStatus", "comparisonError", "comparisonRows", "comparisonSources",
+        "comparisonWarnings", "comparisonSummary", "comparisonKeys", "noChanges"]) $(id).replaceChildren();
+    }
+
+    function resetSecond() {
+      second = null;
+      repeatPanel.hidden = true;
+      repeatPanel.open = false;
+      baseline.value = $("baselineFile").value = "";
+      $("removeBaseline").hidden = $("useBaseline").disabled = true;
+    }
+
+    function close() {
+      panelId++;
+      generation++;
+      clearTimeout(expiry);
+      panel.hidden = true;
+      toggle.hidden = $("singleReceipt").hidden = false;
+      toggle.setAttribute("aria-expanded", "false");
+      resetSecond();
+      picker.replaceChildren();
+      baseline.replaceChildren();
+      $("compareFile").value = "";
+      $("compareHistory").hidden = $("baselineHistory").hidden = true;
+      clearResult();
+    }
+
+    function error(message) {
+      clearResult();
+      $("comparisonError").textContent = message;
+      $("comparisonError").hidden = false;
+    }
+
+    function updateBaselineChoices() {
+      let available = false;
+      for (const option of baseline.options) {
+        if (!option.value) continue;
+        option.disabled = option.dataset.checkpoint === second?.checkpoint;
+        if (!option.disabled) available = true;
+      }
+      $("baselineHistory").hidden = !available;
+    }
+
+    async function open() {
+      if (!source) return;
+      close();
+      onOpen();
+      const active = panelId;
+      panel.hidden = false;
+      $("singleReceipt").hidden = toggle.hidden = true;
+      toggle.setAttribute("aria-expanded", "true");
+      $("comparisonTitle").focus();
+      if (!inExtension) return;
+      try {
+        const rows = await SnapshotHistory.list();
+        if (active !== panelId) return;
+        const others = rows.filter(r => r.site && Number.isSafeInteger(r.id) && Number.isFinite(r.expires) &&
+          r.checkpoint !== source.checkpoint &&
+          Policy.canonicalHost(r.site) === Policy.canonicalHost(source.snapshot.site));
+        if (!others.length) return;
+        for (const menu of [picker,baseline]) {
+          menu.add(new Option("Choose from local history", ""));
+          for (const {id, issuedAt, checkpoint} of others) {
+            const option = new Option("#" + id + " · " + fmt(issuedAt) + " UTC", id);
+            option.dataset.checkpoint = checkpoint;
+            menu.add(option);
+          }
+        }
+        $("compareHistory").hidden = false;
+        $("useComparison").disabled = true;
+        // Selection and panel lifetime are independent. Do not clear an
+        // unrelated file comparison when a saved option disappears.
+        function checkExpiry() {
+          if (active !== panelId) return;
+          const now = Date.now();
+          let next = Infinity;
+          for (const row of others) {
+            if (row.expires > now) { next = Math.min(next, row.expires); continue; }
+            if (Number(picker.value) === row.id) {
+              generation++;
+              resetSecond();
+              error("Receipt B expired. Choose another signed receipt.");
+              $("useComparison").disabled = true;
+            } else if (Number(baseline.value) === row.id) {
+              generation++;
+              error("The repeat expired. Choose another receipt or remove the repeat.");
+              $("useBaseline").disabled = true;
+            }
+            picker.querySelector('option[value="' + row.id + '"]')?.remove();
+            baseline.querySelector('option[value="' + row.id + '"]')?.remove();
+          }
+          updateBaselineChoices();
+          $("compareHistory").hidden = !Number.isFinite(next);
+          if (Number.isFinite(next)) expiry = setTimeout(checkExpiry, Math.min(86400000, next - now));
+        }
+        checkExpiry();
+      } catch {
+        if (active === panelId && result.hidden) $("comparisonStatus").textContent = "History unavailable. You can still choose a file.";
+      }
+    }
+
+    function summary(record, side, n) {
+      const {snapshot, issuedAt, checkpoint, fingerprint} = record;
+      const box = make("div");
+      box.append(make("strong", sourceName(side) + " · " + n + (n === 1 ? " request" : " requests")),
+        make("span", [snapshot.browser, snapshot.mode, fmt(issuedAt) + " UTC"].filter(Boolean).join(" · ")));
+      $("comparisonSources").append(box);
+      const keys = make("div");
+      keys.append(make("strong",sourceName(side)), make("p","Fingerprint"), make("code", fingerprint),
+        make("p","Checkpoint"), make("code", checkpoint));
+      $("comparisonKeys").append(keys);
+    }
+
+    function showEvidence(container, button, entries, all, side) {
+      const old = $("comparisonEvidence");
+      if (old) old.remove();
+      const block = make("div");
+      block.id = "comparisonEvidence";
+      const heading = make("h4", sourceName(side) + " · " + entries[0].host);
+      heading.tabIndex = -1;
+      const back = make("button", "Close rows");
+      back.onclick = () => { block.remove(); button.focus(); };
+      const title = make("div", undefined, "line");
+      title.append(heading, back);
+      block.append(title, evidence(entries, all));
+      container.append(block);
+      heading.focus();
+    }
+
+    function groupCard(group, requests) {
+      const card = make("article", undefined, "comparisonGroup");
+      card.dataset.kind = group.kind;
+      const name = make("div");
+      const label = requests.Repeat ? withRepeat : labels;
+      name.append(make("span", label[group.kind], "changeLabel"), make("strong", group.host),
+        make("small", group.method + " · " + group.type.replaceAll("_", " ")));
+      if (requests.Repeat) {
+        const company = RequestInspector.company(group.host);
+        name.append(make("small", company ? "Associated company · " + company.name : "Company unknown"));
+      }
+      card.append(name);
+      for (const side of Object.keys(requests)) {
+        const entries = group[side.toLowerCase()];
+        const cell = make("div", undefined, "comparisonCount");
+        cell.append(make("strong", side + " · " + (entries.length || "None recorded")));
+        if (entries.length) {
+          const outcomes = new Map();
+          for (const entry of entries) {
+            const label = RequestInspector.outcome(entry);
+            outcomes.set(label, (outcomes.get(label) || 0) + 1);
+          }
+          const notes = [...outcomes].map(([label,n]) => (n > 1 ? n + " × " : "") + label);
+          cell.append(make("small", notes.join(" / ")));
+          const button = make("button", RequestEvidence.sourceRows(entries.map(e => e.row)));
+          button.dataset.side = side;
+          button.setAttribute("aria-label", sourceName(side) + " · " + group.host + " · " + button.textContent);
+          button.onclick = () => showEvidence(card, button, entries, requests[side], side);
+          cell.append(button);
+        }
+        card.append(cell);
+      }
+      return card;
+    }
+
+    function display({groups, warnings}, a, b, repeat) {
+      const records = repeat ? {A:a, Repeat:repeat, B:b} : {A:a, B:b};
+      const requests = {};
+      for (const [side, record] of Object.entries(records)) {
+        requests[side] = RequestInspector.summarise(record.snapshot).requests;
+        summary(record, side, requests[side].length);
+      }
+      result.classList.toggle("withRepeat", Boolean(repeat));
+      $("baselineGuide").hidden = !repeat;
+      const gaps = $("comparisonWarnings");
+      for (const warning of warnings) gaps.append(make("li", warning));
+      gaps.hidden = !warnings.length;
+      const count = kind => groups.filter(group => group.kind === kind).length;
+      $("comparisonSummary").textContent = repeat ?
+        (count("changed") + count("onlyA") + count("onlyB")) + " different in B · " +
+        count("varied") + " varied at baseline" :
+        count("changed") + " changed · " + count("onlyA") + " only in A · " + count("onlyB") + " only in B";
+      const include = $("includeSame");
+      include.parentElement.hidden = !count("same");
+      include.onchange = () => {
+        const visible = groups.filter(g => g.kind !== "same" || include.checked);
+        $("comparisonRows").replaceChildren(...visible.map(g => groupCard(g, requests)));
+        $("noChanges").hidden = visible.length > 0;
+        $("noChanges").textContent = groups.length ?
+          "The recorded groups match. Select Show unchanged to inspect them." : "No request rows were recorded.";
+      };
+      include.onchange();
+      result.hidden = false;
+      $("comparisonStatus").textContent = (repeat ? "All three" : "Both") +
+        " signatures match their included keys. Counts use the full receipts, regardless of filters.";
+      $("comparisonSummary").focus();
+    }
+
+    // Re-read every history selection on each comparison, including when
+    // adding or removing a repeat. Closing or replacing B drops the repeat.
+    async function compare(readB, readRepeat) {
+      if (!source || panel.hidden || (!readB && !second)) return;
+      const active = ++generation;
+      if (readB) resetSecond();
+      $("removeBaseline").hidden = !readRepeat;
+      clearResult();
+      $("comparisonStatus").textContent = readRepeat ? "Checking all three receipts…" : "Checking both receipts…";
+      try {
+        const id = Number(picker.value);
+        const [a,b,repeat] = await Promise.all([
+          sourceId ? SnapshotHistory.read(sourceId) : source,
+          readB ? readB() : id ? SnapshotHistory.read(id) : second.record,
+          readRepeat?.()
+        ]);
+        if (active !== generation) return;
+        if (source.checkpoint !== a.checkpoint || (!readB && second.checkpoint !== b.checkpoint)) throw new Error();
+        const data = await ReceiptComparison.compare(a,b,repeat);
+        if (active !== generation) return;
+        second = {checkpoint:b.checkpoint, record:id ? null : b};
+        updateBaselineChoices();
+        repeatPanel.hidden = false;
+        display(data, a, b, repeat);
+      } catch (err) {
+        if (active === generation) error(err instanceof ReceiptComparison.ComparisonError ? err.message :
+          "Could not check the receipts. Use an original signed JSON file up to 2 MB or reopen local history.");
+      }
+    }
+
+    toggle.onclick = open;
+    $("closeComparison").onclick = () => { close(); toggle.focus(); };
+    $("chooseComparison").onclick = () => $("compareFile").click();
+    $("compareFile").onchange = () => {
+      const file = $("compareFile").files[0];
+      $("compareFile").value = "";
+      if (!file) return;
+      picker.value = "";
+      $("useComparison").disabled = true;
+      compare(() => readFile(file));
+    };
+    picker.onchange = () => {
+      generation++;
+      resetSecond();
+      clearResult();
+      $("useComparison").disabled = !picker.value;
+    };
+    $("useComparison").onclick = () => {
+      const id = Number(picker.value);
+      if (inExtension && id) compare(() => SnapshotHistory.read(id));
+    };
+    $("chooseBaseline").onclick = () => $("baselineFile").click();
+    $("baselineFile").onchange = () => {
+      const file = $("baselineFile").files[0];
+      $("baselineFile").value = "";
+      if (!file) return;
+      baseline.value = "";
+      $("useBaseline").disabled = true;
+      compare(null, () => readFile(file));
+    };
+    baseline.onchange = () => {
+      generation++;
+      clearResult();
+      $("removeBaseline").hidden = false;
+      $("useBaseline").disabled = !baseline.value;
+    };
+    $("useBaseline").onclick = () => {
+      const id = Number(baseline.value);
+      if (inExtension && id) compare(null, () => SnapshotHistory.read(id));
+    };
+    $("removeBaseline").onclick = () => {
+      baseline.value = "";
+      $("useBaseline").disabled = true;
+      compare();
+    };
+    return {close, reset() { close(); source = sourceId = null; },
+      setSource(record,id) { source = record; sourceId = id; }};
+  }
+  globalThis.ComparisonView = Object.freeze({create});
+})();
+</script>
+  <script>(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const { summarise, count, outcomes } = RequestInspector;
+  const plural = (n, noun, suffix = "s") => n + " " + noun + (n === 1 ? "" : suffix);
+  const make = (tag, text, className) => {
+    const el = document.createElement(tag);
+    if (text !== undefined) el.textContent = text;
+    if (className) el.className = className;
+    return el;
+  };
+  const fmt = time => time.slice(0, 19).replace("T", " ");
+  let report, outcome = "", company = "";
+
+  // Only the installed directory can supply a company or a clickable source.
+  // A signed file can still contain arbitrary fields supplied by its author.
+  function reference(info) {
+    const link = make("a", info.source + "\u00a0↗");
+    link.href = info.url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    return link;
+  }
+
+  const companyLabel = name => name === "unknown" ? "No company match" : name;
+
+  function companies(groups) {
+    const list = $("companies");
+    list.replaceChildren();
+    $("companySection").hidden = !groups.length;
+    if (!groups.length) return;
+
+    // Each group is one normalised host. These totals cover the full snapshot,
+    // just like the outcome buttons, even while the user filters destinations.
+    const totals = new Map();
+    for (const group of groups) {
+      group.company = RequestInspector.company(group.host);
+      const key = group.company?.name ?? "unknown";
+      if (!totals.has(key)) totals.set(key, {hosts: 0, rows: 0});
+      const total = totals.get(key);
+      total.hosts++;
+      total.rows += group.events.length;
+    }
+    const unknown = totals.get("unknown");
+    totals.delete("unknown");
+    const linked = groups.length - (unknown?.hosts || 0);
+    const names = totals.size === 1 ? "1 company" : totals.size + " companies";
+    $("companySummary").textContent = (linked
+      ? "The local directory links " + linked + " of " + plural(groups.length, "host") + " to " + names + ". "
+      : "No host in this receipt has a reviewed company match. ") +
+      "Totals cover the full receipt, including failed attempts. A match cannot prove who received any data.";
+
+    function add(key, {hosts, rows}) {
+      const button = make("button");
+      button.value = key;
+      button.setAttribute("aria-controls", "groups");
+      button.append(make("strong", companyLabel(key)),
+        make("span", plural(hosts, "host") + " · " + plural(rows, "row")));
+      button.onclick = () => {
+        company = company === key ? "" : key;
+        filter();
+      };
+      list.append(button);
+    }
+    const ranked = [...totals].sort(([a, x], [b, y]) => y.rows - x.rows || a.localeCompare(b));
+    for (const [key, total] of ranked) add(key, total);
+    if (unknown) add("unknown", unknown);
+  }
+
+  function evidence(events, requests = report.requests) {
+    const table = make("table");
+    const row = table.createTHead().insertRow();
+    for (const field of ["Row · UTC", "Request and context", "Policy at time", "Outcome"]) {
+      row.append(make("th", field));
+    }
+    const body = table.createTBody();
+    const reasons = new Map([["tracker", "list"], ["once", "one use"], ["site", "site rule"],
+      ["tab", "tab block"], ["strict", "strict"], ["default", "default"]]);
+    for (const e of events) {
+      const tr = body.insertRow();
+      tr.dataset.row = e.row;
+      const cell = (text, ...lines) => {
+        const td = tr.insertCell();
+        td.textContent = text;
+        for (const line of lines) if (line) td.append(make("small", line));
+      };
+      const decision = ["allow", "block"].includes(e.action) ? e.action + " · " + (reasons.get(e.reason) || "other") : "";
+      const relationship = typeof e.thirdParty === "boolean" ? (e.thirdParty ? "Third party" : "Same party") : "";
+      const linked = RequestInspector.chain(e, requests);
+      const info = RequestInspector.describe(e);
+      cell("#" + e.row + " · " + fmt(e.time).slice(11), fmt(e.time).slice(0, 10));
+      cell(e.method + " " + e.type.replaceAll("_", " "), RequestInspector.context(e),
+        info.basis === "Endpoint match" ? info.name : "");
+      cell(e.mode || "—", decision, relationship);
+      cell(RequestInspector.outcome(e), ...RequestEvidence.stages(e),
+        linked && ("Chain " + e.chain + " · Step " + e.hop));
+    }
+    const wrap = make("div", undefined, "table");
+    wrap.tabIndex = 0;
+    wrap.setAttribute("role", "region");
+    wrap.setAttribute("aria-label", "Request details for " + events[0].host);
+    wrap.append(table);
+    return wrap;
+  }
+
+  function card(group, events) {
+    const container = make("details", undefined, "card");
+    const summary = make("summary");
+    const profiles = new Map();
+    for (const event of events) {
+      const info = RequestInspector.describe(event);
+      const key = [info.name, info.basis, info.note, info.possible].join("|");
+      if (!profiles.has(key)) profiles.set(key, { ...info, n: 0 });
+      profiles.get(key).n++;
+    }
+    const featured = profiles.size === 1 ? profiles.values().next().value : group;
+    const title = make("span");
+    title.append(make("span", featured.name, "name"), make("span", group.host, "host"), make("span", featured.area, "area"));
+    const description = make("span");
+    const stats = [...count(events, "outcome")].map(([key, n]) => n + " " + key);
+    const types = [...new Set(events.map(e => e.method + " " + e.type.replaceAll("_", " ")))];
+    if (types.length === 1) stats.unshift(types[0]);
+    const statuses = events.filter(e => Number.isInteger(e.status) && e.status > 0);
+    for (const [status, n] of count(statuses, "status")) {
+      stats.push((n === events.length ? "" : n + " × ") + "HTTP " + status);
+    }
+    const explanation = profiles.size === 1 ? featured.note : RequestInspector.explain(group, events);
+    const hits = [...profiles.values()].filter(info => info.basis === "Endpoint match");
+    if (profiles.size === 1) title.append(make("span", featured.basis, "hits"));
+    else if (hits.length) title.append(make("span", hits.map(info => info.name + " × " + info.n).join(" · "), "hits"));
+    title.append(make("span", group.company ? "Company · " + group.company.name : "No company match", "association"));
+    description.append(make("span", stats.join(" · "), "stat"), make("span", explanation, "note"));
+    summary.append(title, description);
+    const detail = make("div", undefined, "evidence");
+    if (group.company) {
+      const profile = make("div", undefined, "companyProfile");
+      const {organisation} = group.company;
+      profile.append(make("strong", "Associated company · " + group.company.name),
+        make("p", group.company.note + " " + organisation.text),
+        reference(group.company), " · ", reference(organisation),
+        make("span", " · Checked " + group.company.checked, "more"));
+      detail.append(profile);
+    }
+    if (types.length > 1) detail.append(make("p", types.join(" · ")));
+    detail.append(make("p", group.listed
+      ? "Covered by the seven-domain list. Mode, third-party status and exceptions affect the decision."
+      : "Outside the seven-domain list. Standard mode does not target this host by default.", "more"));
+    for (const info of profiles.values()) {
+      const why = make("div", undefined, "profile");
+      why.append(make("strong", [info.name, info.basis, plural(info.n, "row")].join(" · ")));
+      if (profiles.size > 1) why.append(make("p", info.note));
+      why.append(make("p", "Possible data · " + info.possible));
+      if (info.url) why.append(reference(info));
+      detail.append(why);
+    }
+    const paths = new Map();
+    for (const e of events) {
+      const line = RequestInspector.chain(e, report.requests);
+      if (line) paths.set(e.chain, line);
+    }
+    for (const [chain, line] of paths) detail.append(make("p", "Chain " + chain + " · " + line, "path"));
+    detail.append(make("p", "Scroll the table sideways for all four columns.", "scrollHint"), evidence(events));
+    container.append(summary, detail);
+    return container;
+  }
+
+  // The selection lasts for this render only. Changing any ordinary filter
+  // or loading a new receipt automatically returns to the full set of rows.
+  function filter(selected) {
+    if (!report) return;
+    const q = $("search").value.toLowerCase().trim();
+    const choice = $("filter").value;
+    const list = $("groups");
+    list.replaceChildren();
+    const visible = [];
+    for (const g of report.groups) {
+      if (company && company !== (g.company?.name ?? "unknown")) continue;
+      const rows = g.events.filter(e => {
+        if (selected && !selected.has(e.row)) return false;
+        if (outcome && e.outcome !== outcome) return false;
+        const description = RequestInspector.describe(e);
+        if (q && ![g.host, g.company?.name, g.company?.organisation.text, e.initiator, description.name, description.area, description.note, description.basis]
+          .join(" ").toLowerCase().includes(q)) return false;
+        switch (choice) {
+          case "matches": return description.basis === "Endpoint match";
+          case "prepared": return e.sendStage === true;
+          case "response": return e.responseStage === true;
+          case "chains": return Boolean(RequestInspector.chain(e, report.requests));
+          case "posted": return e.outcome === "completed" && e.method === "POST";
+          case "beacon": return e.type === "beacon" || e.type === "ping";
+          case "image": return e.type === "image" || e.type === "imageset";
+          case "script": return e.type === "script";
+          case "unlisted": return !g.listed;
+          case "unknown": return description.area === "Unresolved";
+          default: return true;
+        }
+      });
+      if (!rows.length) continue;
+      visible.push(...rows);
+      const details = card(g, rows);
+      if (selected) details.open = true;
+      list.append(details);
+    }
+    $("matches").textContent = (company ? companyLabel(company) + " · " : "") +
+      plural(list.childElementCount, "host") + " · " +
+      visible.length + " of " + report.requests.length + (report.requests.length === 1 ? " entry" : " entries") +
+      (selected ? " · Supporting rows only. Clear filters to return to all entries." :
+        list.childElementCount ? " · Expand a host for evidence and sources" : " · No matching entries");
+    const prepared = visible.filter(e => e.sendStage === true).length;
+    const responses = visible.filter(e => e.responseStage === true).length;
+    $("stageSummary").hidden = !visible.length;
+    $("stageSummary").textContent = prepared || responses
+      ? "Prepared to send · " + plural(prepared, "row") + ". Response started · " + plural(responses, "row") +
+        ". Rows can show both. Responses can come from cache. Missing signals cannot rule out a transfer."
+      : "These rows lack preparation and response signals. A transfer is still possible.";
+    $("reset").hidden = !selected && !outcome && !company && !q && choice === "all";
+    for (const button of $("outcomes").children) button.setAttribute("aria-pressed", String(button.value === outcome));
+    for (const button of $("companies").children) button.setAttribute("aria-pressed", String(button.value === company));
+  }
+
+  function clearFilters() {
+    outcome = "";
+    company = "";
+    $("search").value = "";
+    $("filter").value = "all";
+  }
+
+  function focusRows(rows) {
+    clearFilters();
+    filter(new Set(rows));
+    // Host order can differ from the order in the signed timeline.
+    const first = $("groups").querySelector('tr[data-row="' + rows[0] + '"]');
+    first.tabIndex = -1;
+    first.focus();
+  }
+
+  function discardReport() {
+    clearTimeout(openExpiry);
+    fresh = openedId = null;
+    $("keep").hidden = true;
+    comparison.reset();
+    report = null;
+    $("report").hidden = true;
+    clearFilters();
+    $("reset").hidden = true;
+    for (const id of ["site", "meta", "origin", "gaps", "story", "findings", "coverage",
+      "groups", "companies", "companySummary", "matches", "stageSummary", "bar", "outcomes"]) {
+      $(id).replaceChildren();
+    }
+  }
+
+  function display(snapshot, issuedAt) {
+    report = summarise(snapshot);
+    const browser = snapshot.browser || "Browser not recorded";
+    $("site").textContent = snapshot.site;
+    $("meta").textContent = browser + " · Extension v" + snapshot.version + " · " + snapshot.mode + " at export · " + fmt(issuedAt) + " UTC";
+    $("origin").textContent = "Signature matches the included key";
+    $("trust").textContent = "The JSON passed an integrity check against its own key. Compare your separately saved fingerprint and checkpoint with the project verifier to detect a substituted file. Explanations are generated locally from the signed fields.";
+    const { groups, counts, noStatus, signals } = report;
+    companies(groups);
+    const {warnings, overview, findings} = RequestEvidence.pageSummary(snapshot, report);
+    $("gaps").textContent = warnings.join(" ");
+    $("gaps").hidden = !warnings.length;
+    $("story").textContent = overview;
+    $("findings").hidden = !findings.length;
+    for (const {text, limit, rows} of findings) {
+      const item = make("li");
+      const button = make("button", "View " + RequestEvidence.sourceRows(rows).toLowerCase());
+      button.setAttribute("aria-controls", "groups");
+      button.onclick = () => focusRows(rows);
+      const observation = make("p");
+      observation.append(make("strong", text), " ", make("span", limit));
+      item.append(observation, " ", button);
+      $("findings").append(item);
+    }
+    $("coverage").textContent = (counts.has("redirected")
+      ? "Redirects without a recorded HTTP status code · " + noStatus + " of " + counts.get("redirected") + ". " : "") +
+      "A dash means the field was unavailable. Page signals are counted separately (" + signals + " entries).";
+    $("bar").replaceChildren();
+    $("outcomes").replaceChildren();
+    for (const [key, label] of outcomes) {
+      if (!counts.has(key)) continue;
+      const segment = make("span", undefined, key);
+      segment.style.flexGrow = counts.get(key);
+      $("bar").append(segment);
+      const btn = make("button", label + " · " + counts.get(key), key);
+      btn.prepend(make("span", "", "dot"));
+      btn.value = key;
+      btn.onclick = () => {
+        outcome = outcome === key ? "" : key;
+        filter();
+      };
+      $("outcomes").append(btn);
+    }
+    $("limits").open = false;
+    $("report").hidden = false;
+    $("notice").hidden = $("empty").hidden = true;
+    filter();
+  }
+
+  $("search").oninput = $("filter").onchange = () => filter();
+  $("reset").onclick = () => {
+    clearFilters();
+    filter();
+    $("search").focus();
+  };
+  $("open").onclick = () => $("file").click();
+  let fresh, openedId, expiryTimer, openExpiry, busy = false;
+  const comparison = ComparisonView.create({evidence, make, fmt, readFile, onOpen() {
+    if (!$("historyPanel").hidden) showHistory(false);
+    $("historyStatus").textContent = "";
+  }});
+
+  // Closing the history list must not suspend expiry of its open receipt
+  // or a derived comparison. Retention is fixed when the row is saved.
+  function expireOpenAt(expires) {
+    clearTimeout(openExpiry);
+    const remaining = expires - Date.now();
+    if (remaining > 0) {
+      openExpiry = setTimeout(() => expireOpenAt(expires), Math.min(86400000, remaining));
+      return;
+    }
+    discardReport();
+    $("empty").hidden = false;
+    $("historyStatus").textContent = "The displayed receipt expired. Its comparison has been cleared.";
+  }
+
+  function setBusy(value) {
+    busy = $("open").disabled = $("showHistory").disabled = $("saveHistory").disabled = value;
+    $("historyPanel").inert = value;
+    $("compareToggle").disabled = value;
+  }
+
+  async function load(read, live = false, historyId, expires) {
+    if (busy) return;
+    setBusy(true);
+    $("historyStatus").textContent = "";
+    discardReport();
+    $("empty").hidden = $("notice").hidden = true;
+    let verified = false;
+    try {
+      const record = await read();
+      if (!Array.isArray(record?.snapshot?.events) || record.snapshot.events.length > 200) throw new Error();
+      await Receipts.verify(record);
+      verified = true;
+      display(record.snapshot, record.issuedAt);
+      comparison.setSource(record, historyId);
+      if (live) {
+        fresh = record;
+        $("keep").hidden = false;
+      }
+      if (historyId) {
+        openedId = historyId;
+        $("origin").textContent = "Local history #" + historyId + " · Signature matches the included key";
+        $("site").focus();
+        expireOpenAt(expires);
+      }
+    } catch {
+      discardReport();
+      $("notice").textContent = verified
+        ? "The signature matches, but this inspector cannot display the receipt’s data format."
+        : "This preview has expired or the receipt could not be verified. Reopen the inspector from the extension or select the original signed JSON (up to 2 MB).";
+      $("notice").hidden = $("empty").hidden = false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function readFile(file) {
+    if (file.size > 2_000_000) throw new Error();
+    return JSON.parse(await file.text());
+  }
+
+  $("file").onchange = () => {
+    const file = $("file").files[0];
+    if (!file) return;
+    $("file").value = "";
+    load(() => readFile(file));
+  };
+
+  // No access from the standalone file viewer. An arbitrary signed upload
+  // can be inspected but never acquires the live session's save action.
+  if (!SnapshotHistory.extension(location.protocol)) return;
+
+  function showHistory(visible) {
+    $("showHistory").setAttribute("aria-expanded", String(visible));
+    $("historyPanel").hidden = !visible;
+    clearTimeout(expiryTimer);
+    if (visible) return;
+    $("historyList").replaceChildren();
+    $("historyCount").textContent = "";
+    $("clearHistory").hidden = true;
+    $("clearHistory").onclick = null;
+  }
+
+  function confirmRemoval(ids, title) {
+    $("deleteTitle").textContent = title;
+    $("confirmDelete").onclick = () => {
+      $("deleteDialog").close();
+      refresh(() => SnapshotHistory.remove(ids), "Removed from local history.");
+    };
+    $("deleteDialog").showModal();
+  }
+
+  function historyRow({id, site, expires, issuedAt, gaps}) {
+    const row = make("li", "", "line");
+    const label = make("div");
+    label.append(make("strong", "#" + id + " · " + (site || "Could not verify this snapshot")));
+    const expiry = new Date(expires).toLocaleString("en-AU");
+    label.append(make("small", (site ? "Signed " + new Date(issuedAt).toLocaleString("en-AU") + " · " : "") +
+      "Expires " + expiry));
+    if (gaps) label.append(make("small", gaps, "historyGap"));
+    const controls = make("div", "", "controls");
+    if (site) {
+      const open = make("button", "Open", "openHistory");
+      open.setAttribute("aria-label", "Open snapshot " + id + " for " + site);
+      open.onclick = () => load(() => SnapshotHistory.read(id), false, id, expires);
+      controls.append(open);
+    }
+    const remove = make("button", "Delete", "removeHistory");
+    remove.setAttribute("aria-label", "Delete snapshot " + id);
+    remove.onclick = () => confirmRemoval([id], "Delete snapshot #" + id + "?");
+    controls.append(remove);
+    row.append(label, controls);
+    return row;
+  }
+
+  async function refresh(change, message = "") {
+    if (busy) return;
+    comparison.close();
+    setBusy(true);
+    $("historyStatus").textContent = "";
+    showHistory(true);
+    try {
+      if (change) {
+        try { await change(); }
+        catch (error) {
+          if (!(error instanceof SnapshotHistory.HistoryError)) throw error;
+          // Even at capacity, show the list so the user can free up space.
+          message = error.message;
+        }
+      }
+      const rows = await SnapshotHistory.list();
+      $("historyCount").textContent = rows.length ? rows.length + " of 30 saved · Newest first" :
+        "No saved snapshots. Choose Inspect from the shield to save one.";
+      $("historyList").replaceChildren(...rows.map(historyRow));
+      if (openedId) {
+        const opened = rows.find(r => r.id === openedId && r.site);
+        if (opened) expireOpenAt(opened.expires);
+        else {
+          discardReport();
+          $("empty").hidden = false;
+        }
+      }
+      $("clearHistory").hidden = !rows.length;
+      $("clearHistory").onclick = null;
+      if (rows.length) {
+        $("clearHistory").onclick = () => confirmRemoval(rows.map(r => r.id), "Delete all listed snapshots?");
+        const next = Math.min(...rows.map(r => r.expires)) - Date.now();
+        const expire = () => {
+          if (busy || $("deleteDialog").open) expiryTimer = setTimeout(expire, 500);
+          else refresh();
+        };
+        expiryTimer = setTimeout(expire, Math.min(86400000, Math.max(100, next)));
+      }
+      $("historyStatus").textContent = message;
+    } catch (error) {
+      showHistory(false);
+      $("historyStatus").textContent = error instanceof SnapshotHistory.HistoryError ? error.message :
+        "Could not update local history. Check storage access and reopen history.";
+    } finally {
+      setBusy(false);
+      if (change && !$("historyPanel").hidden) $("historyTitle").focus();
+    }
+  }
+
+  $("showHistory").hidden = false;
+  $("showHistory").onclick = () => {
+    if (busy) return;
+    $("historyStatus").textContent = "";
+    if ($("historyPanel").hidden) refresh();
+    else showHistory(false);
+  };
+  $("cancelDelete").onclick = () => $("deleteDialog").close();
+  $("saveHistory").onclick = () => {
+    if (!fresh) return;
+    refresh(async () => {
+      openedId = await SnapshotHistory.save(fresh, Number($("retention").value));
+      comparison.setSource(fresh, openedId);
+      fresh = null;
+      $("keep").hidden = true;
+    }, "Saved this snapshot in this browser profile.");
+  };
+
+  const {protocol, hash} = location;
+  if (hash === "#history") refresh();
+  else if (hash) load(RequestInspector.takePreview, SnapshotHistory.live(protocol, hash));
+})();
+</script>
+<script>(function demo(first, second, unchanged) {
+  const $ = id => document.getElementById(id);
+  const select = (id, data) => {
+    const holder = new DataTransfer();
+    holder.items.add(new File([JSON.stringify(data)],"example.json",{type:"application/json"}));
+    $(id).files = holder.files;
+    $(id).dispatchEvent(new Event("change"));
+  };
+  const original = () => select("compareFile",second);
+  $("compareToggle").addEventListener("click",original);
+  $("addRepeat").onclick = () => {
+    $("repeatBaseline").open = true;
+    select("baselineFile",unchanged);
+  };
+  $("originalB").onclick = original;
+  $("editedB").onclick = () => {
+    const altered = structuredClone(second);
+    altered.snapshot.events[2].outcome = "completed";
+    select("compareFile",altered);
+  };
+  const observer = new MutationObserver(() => {
+    if ($("report").hidden || $("compareToggle").disabled) return;
+    observer.disconnect();
+    $("compareToggle").click();
+    window.scrollTo(0,0);
+  });
+  observer.observe($("report"),{attributes:true,subtree:true,attributeFilter:["hidden","disabled"]});
+  select("file",first);
+})({"format":"transparency-engine/receipt/v1","issuedAt":"2026-12-14T09:00:09.000Z","snapshot":{"site":"shop.test","browser":"Chrome","version":"0.10.0","mode":"standard","fullHostAccess":true,"instrumented":true,"partial":false,"identificationVersion":1,"dropped":0,"policyVersion":"chrome-1","scope":"Fictional, locally generated demonstration","events":[{"kind":"request","time":"2026-12-14T09:00:01.000Z","host":"shop.test","type":"main_frame","method":"GET","mode":"standard","outcome":"completed","status":200,"sendStage":true,"responseStage":true},{"kind":"request","time":"2026-12-14T09:00:02.000Z","host":"assets.test","type":"stylesheet","method":"GET","mode":"standard","initiator":"shop.test","initiatorSource":"initiator","outcome":"completed","status":200,"sendStage":true,"responseStage":true},{"kind":"canvas","time":"2026-12-14T09:00:02.000Z","host":"shop.test","api":"toBlob","count":1},{"kind":"request","time":"2026-12-14T09:00:03.000Z","host":"metrics.test","type":"image","method":"GET","mode":"standard","initiator":"shop.test","initiatorSource":"initiator","outcome":"completed","status":204,"sendStage":true,"responseStage":true},{"kind":"request","time":"2026-12-14T09:00:04.000Z","host":"media.test","type":"script","method":"GET","mode":"standard","initiator":"shop.test","initiatorSource":"initiator","outcome":"completed","status":200,"sendStage":true,"responseStage":true},{"kind":"request","time":"2026-12-14T09:00:05.000Z","host":"metrics.test","type":"image","method":"GET","mode":"standard","initiator":"shop.test","initiatorSource":"initiator","outcome":"completed","status":204,"sendStage":true,"responseStage":true}]},"publicKey":"04cf161c4ec0f4be7531b549bbeab1742559cd14f2fa61e12bbde273ce37dec8724638ef2fb964a92db5f9ed2ce2d58484655721c03c9d07a4450bd1c896178534","fingerprint":"a07929b6cd1756d16c81c9b8761273cbff8c7e36838dea241ff5422534d3d072","checkpoint":"6ad035c5686f9184b755c79d35724def857cdb7b7bd705c9723d70c25f42b38f","signature":"b34d3d2c43ae15255facff28acc100e02cbe3eccece98004b3ab873ee62178bf86c01cd5e9d69204b5424f9b6a31c66c7d256fed440b72129cba15fda867a252"},{"format":"transparency-engine/receipt/v1","issuedAt":"2026-12-16T09:00:09.000Z","snapshot":{"site":"shop.test","browser":"Chrome","version":"0.10.0","mode":"standard","fullHostAccess":true,"instrumented":true,"partial":false,"identificationVersion":1,"dropped":0,"policyVersion":"chrome-1","scope":"Fictional, locally generated demonstration","events":[{"kind":"request","time":"2026-12-16T09:00:01.000Z","host":"shop.test","type":"main_frame","method":"GET","mode":"standard","outcome":"completed","status":200,"sendStage":true,"responseStage":true},{"kind":"request","time":"2026-12-16T09:00:02.000Z","host":"assets.test","type":"stylesheet","method":"GET","mode":"standard","initiator":"shop.test","initiatorSource":"initiator","outcome":"completed","status":200,"sendStage":true,"responseStage":true},{"kind":"request","time":"2026-12-16T09:00:03.000Z","host":"metrics.test","type":"image","method":"GET","mode":"standard","initiator":"shop.test","initiatorSource":"initiator","outcome":"failed"},{"kind":"request","time":"2026-12-16T09:00:04.000Z","host":"offers.test","type":"script","method":"GET","mode":"standard","initiator":"shop.test","initiatorSource":"initiator","outcome":"completed","status":200,"sendStage":true,"responseStage":true},{"kind":"request","time":"2026-12-16T09:00:05.000Z","host":"metrics.test","type":"image","method":"GET","mode":"standard","initiator":"shop.test","initiatorSource":"initiator","outcome":"failed"}]},"publicKey":"04cf161c4ec0f4be7531b549bbeab1742559cd14f2fa61e12bbde273ce37dec8724638ef2fb964a92db5f9ed2ce2d58484655721c03c9d07a4450bd1c896178534","fingerprint":"a07929b6cd1756d16c81c9b8761273cbff8c7e36838dea241ff5422534d3d072","checkpoint":"2ca17b845086224b199741406e2839da392106d7ad68b7c75143485081f632ae","signature":"0d060a1be7d0920879a8f31d24756073334abadcd054bb4217236d765861e5de9222db8ff5cd1753858899c85a49b26ff8c606a73624cfdfa5dbe2153db8bb76"},{"format":"transparency-engine/receipt/v1","issuedAt":"2026-12-15T09:00:09.000Z","snapshot":{"site":"shop.test","browser":"Chrome","version":"0.10.0","mode":"standard","fullHostAccess":true,"instrumented":true,"partial":false,"identificationVersion":1,"dropped":0,"policyVersion":"chrome-1","scope":"Fictional, locally generated demonstration","events":[{"kind":"request","time":"2026-12-15T09:00:01.000Z","host":"shop.test","type":"main_frame","method":"GET","mode":"standard","outcome":"completed","status":200,"sendStage":true,"responseStage":true},{"kind":"request","time":"2026-12-15T09:00:02.000Z","host":"assets.test","type":"stylesheet","method":"GET","mode":"standard","initiator":"shop.test","initiatorSource":"initiator","outcome":"completed","status":200,"sendStage":true,"responseStage":true},{"kind":"canvas","time":"2026-12-15T09:00:02.000Z","host":"shop.test","api":"toBlob","count":1},{"kind":"request","time":"2026-12-15T09:00:03.000Z","host":"metrics.test","type":"image","method":"GET","mode":"standard","initiator":"shop.test","initiatorSource":"initiator","outcome":"completed","status":204,"sendStage":true,"responseStage":true},{"kind":"request","time":"2026-12-15T09:00:04.000Z","host":"media.test","type":"script","method":"GET","mode":"standard","initiator":"shop.test","initiatorSource":"initiator","outcome":"failed"},{"kind":"request","time":"2026-12-15T09:00:05.000Z","host":"metrics.test","type":"image","method":"GET","mode":"standard","initiator":"shop.test","initiatorSource":"initiator","outcome":"completed","status":204,"sendStage":true,"responseStage":true}]},"publicKey":"04cf161c4ec0f4be7531b549bbeab1742559cd14f2fa61e12bbde273ce37dec8724638ef2fb964a92db5f9ed2ce2d58484655721c03c9d07a4450bd1c896178534","fingerprint":"a07929b6cd1756d16c81c9b8761273cbff8c7e36838dea241ff5422534d3d072","checkpoint":"142822502ad7152809ee30359560cb566de3118720e2cc8abcf5eae2e106b04d","signature":"91d87b9fadffe7f9db6593d99254d932726551078fee79acb3ad67230e98c81176354007b9a383ab484454c5e841b08029bfa481142f54f9cb05cd4e1f7645de"});</script></body>
+</html>

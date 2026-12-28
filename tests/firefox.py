@@ -6,7 +6,9 @@ the unpacked extension temporarily and deletes the test profile on exit.
 
 import argparse
 import base64
-from contextlib import contextmanager
+import hashlib
+from contextlib import closing, contextmanager
+from http.client import HTTPConnection
 import json
 import os
 from pathlib import Path
@@ -14,6 +16,7 @@ import re
 import socket
 import subprocess
 import tempfile
+import threading
 import time
 import uuid
 from zipfile import ZipFile
@@ -48,7 +51,8 @@ class Driver:
         self.seq = 0
         assert self._read()["marionetteProtocol"] == 3
         info = self.call("WebDriver:NewSession", capabilities={"alwaysMatch": {}})
-        print("Firefox", info["capabilities"]["browserVersion"])
+        self.version = info["capabilities"]["browserVersion"]
+        print("Firefox", self.version)
 
     def _read(self):
         size = b""
@@ -66,7 +70,10 @@ class Driver:
         assert (kind, seq) == (1, self.seq)
         if error:
             exception = StaleElementError if error.get("error") == "stale element reference" else RuntimeError
-            raise exception(f"{method}: {error['message']}\n{error.get('stacktrace', '')}")
+            detail = f"{error['message']}\n{error.get('stacktrace', '')}"
+            # A Marionette stack can include the document key from the URL.
+            detail = re.sub(r"moz-extension://[^\s]+/trace\.html#[^\s]+", "Trace", detail)
+            raise exception(f"{method}: {detail}")
         return reply
 
     def js(self, script, *args):
@@ -94,9 +101,18 @@ class Driver:
         if not destination:
             return
         destination.mkdir(parents=True, exist_ok=True)
-        full = name in ("receipt", "inspector", "trace", "comparison", "aliases", "lab", "evidence")
+        full = name in ("receipt", "inspector", "trace", "comparison", "receipt-comparison", "aliases", "lab", "evidence",
+                        "baseline", "baseline-options", "baseline-varied")
         scope = {"full": True} if full else {"id": self.element("body")}
+        if name in ("inspect", "shield", "repeat"):
+            size = self.call("WebDriver:GetWindowRect")
+            width, height = self.js("return [outerWidth - innerWidth, outerHeight - innerHeight]")
+            self.call("WebDriver:SetWindowRect", width=1280+width, height=800+height)
+            self.js("window.scrollTo(0,0)")
+            scope = {"full":False}
         png = self.call("WebDriver:TakeScreenshot", **scope)["value"]
+        if name in ("inspect", "shield", "repeat"):
+            self.call("WebDriver:SetWindowRect", width=size["width"], height=size["height"])
         (destination / f"firefox-{name}.png").write_bytes(base64.b64decode(png))
 
 
@@ -281,6 +297,7 @@ def check_inspector(ff, screenshots):
         assert "HTTP " + status in row and "localhost" in row and f"Step {index + 1}" in row, row
     assert MARKER not in ff.js("return document.querySelector('#report').innerText")
     ff.screenshot(screenshots, "inspector")
+    ff.screenshot(screenshots, "inspect")
     assert ff.js("return document.querySelector('#saveHistory')?.getClientRects().length"), "No history option"
     ff.click("#saveHistory")
     ff.click("#historyList .openHistory")
@@ -312,6 +329,16 @@ def check_trace_tools(ff, screenshots, check_separation):
     assert matches() == ["Unchecked"] * 3
     ff.click("#checkBody")
     wait_for(lambda: matches() == ["A", "B", "A"], "synthetic POST body match")
+    ff.click("#baselineMode")
+    wait_for(lambda: matches() == ["A", "A", "B", "B", "A"], "five practice passes")
+    assert not ff.js("return document.querySelector('#checkBody').checked")
+    ff.click('[data-case="variable"]')
+    assert matches() == ["A", "Hash A", "B", "B", "A"]
+    assert ff.js("return document.querySelector('#finding').dataset.result") == "variable"
+    ff.click('[data-case="post"]')
+    assert ff.js("return document.querySelector('#finding').dataset.result") == "inconclusive"
+    assert ff.js("""return [...document.querySelectorAll('#matched td')]
+        .map(cell => cell.getAttribute('aria-label'))""") == ["Body unchecked"] * 5
     ff.call("WebDriver:CloseWindow")
     ff.switch(trace)
 
@@ -323,6 +350,8 @@ def check_trace_tools(ff, screenshots, check_separation):
     alias = "test-mask@relay.invalid"
     enter("#site", "shop.test")
     enter("#alias", alias)
+    assert ff.js("return document.getElementById('site').value === 'shop.test' && "
+                 "document.getElementById('alias').value === arguments[0]", alias), "Alias input mismatch"
     ff.click("#save")
     wait_for(lambda: ff.js("return document.querySelector('#records').textContent.includes('shop.test')"),
              "local alias registration")
@@ -360,7 +389,354 @@ def check_trace_tools(ff, screenshots, check_separation):
     print("Offline A/B/A tests and alias save, reload, lookup, note and deletion passed")
 
 
-def check_trace(ff, page, tab_id, command, screenshots):
+REVIEW_DRIVER = Path(__file__).with_name("stage17-review.js").read_text("utf8")
+DESTINATIONS_DRIVER = Path(__file__).with_name("stage18-review.js").read_text("utf8")
+MARKED_DRIVER = Path(__file__).with_name("stage19-review.js").read_text("utf8")
+EVICTION_DRIVER = Path(__file__).with_name("eviction.js").read_text("utf8")
+ACTIVITY_DRIVER = Path(__file__).with_name("stage20-review.js").read_text("utf8")
+REVIEW_SECRETS = set()
+REVIEW_PRIVATE = re.compile(r"te-[0-9a-f]{32}|example[.]invalid|trace-example|fixture-private|testHint|"
+                            r"queryHint|reviewOptions|traceReview|Test address matched|No exact query match|Review nearby requests|"
+                            r"markId|throughId|beforeMs|afterMs|comparisonGuide|reportRows|What to inspect first|Before the mark|After the mark|"
+                            r"hashTest|SHA-256 matched|Destinations in this watch|probe=|/hits\b|/review-(?:keep|strip|end|hash)", re.I)
+
+
+def remember_address(marker):
+    assert re.fullmatch(r"te-[0-9a-f]{32}@example[.]invalid", marker) and marker not in REVIEW_SECRETS, "Expected a fresh generated address"
+    REVIEW_SECRETS.add(marker)
+    REVIEW_SECRETS.add(hashlib.sha256(marker.encode()).hexdigest())
+    return marker
+
+
+def review_leak(text):
+    return REVIEW_PRIVATE.search(text) or any(token in text for token in REVIEW_SECRETS)
+
+
+def private_diagnostic(text):
+    # A diagnostic may predate registration of a generated or synthetic pair.
+    # Keep the receipt checks specific to avoid matching unrelated signatures.
+    return review_leak(text) or re.search(r"[0-9a-f]{64}", text, re.I)
+
+
+def destinations(ff, task):
+    return ff.js(DESTINATIONS_DRIVER + "\nreturn watchDestinations(arguments[0])",
+                 dict(task=task, secrets=list(REVIEW_SECRETS), legacyFirefox=int(ff.version.split(".")[0]) < 153))
+
+
+def review(ff, task):
+    legacy = int(ff.version.split(".")[0]) < 153
+    return ff.js("return (" + REVIEW_DRIVER + ")(arguments[0], arguments[1])", task, legacy)
+
+
+def check_review_record(ff, record):
+    assert not review_leak(json.dumps(record)), "Private review data in saved record"
+    assert ff.js(DESTINATIONS_DRIVER + "\nreturn watchDestinations(arguments[0])",
+                 dict(task="record", record=record, secrets=list(REVIEW_SECRETS)))
+
+
+def check_review_export(ff, popup, directory):
+    # Export while both steps are visible. Verify the actual file and both
+    # renderers. Fail without including the reviewed text or test addresses.
+    ff.switch(popup)
+    ff.navigate(ff.js("return location.href"))
+    previous = set(directory.glob("*.json"))
+    ff.click("#export")
+    destinations(ff, "audit")
+    ff.click("#save")
+    saved = wait_for(lambda: next((f for f in set(directory.glob("*.json")) - previous
+                                   if f.stat().st_size), None), "review-time receipt")
+    raw = saved.read_text("utf8")
+    assert not review_leak(raw)
+    check_review_record(ff, json.loads(raw))
+    open_panel(ff, "#print", "receipt.html", "main:not([hidden])")
+    assert not review_leak(ff.js("return document.querySelector('main').innerText"))
+    destinations(ff, "audit")
+    ff.call("WebDriver:CloseWindow")
+    ff.switch(popup)
+    ff.click("#back")
+    ff.click("#settings")
+    ff.call("WebDriver:ElementSendKeys", id=ff.element("#verify"), text=str(saved))
+    open_panel(ff, "#inspectSaved", "inspector.html", "#report #groups .card")
+    assert not review_leak(ff.js("return document.querySelector('#report').textContent"))
+    destinations(ff, "audit")
+    ff.call("WebDriver:CloseWindow")
+    ff.switch(popup)
+    ff.navigate(ff.js("return location.href"))
+
+
+def check_open_review(ff, popup, trace, directory, command, marked=None):
+    size = ff.call("WebDriver:GetWindowRect")
+    border = ff.js("return outerWidth - innerWidth")
+    # Firefox clamps narrow desktop windows. At 200% zoom, a 640 px
+    # content area gives the same 320 CSS pixel viewport as Chromium.
+    ff.call("WebDriver:SetWindowRect", width=640+border, height=820)
+    destinations(ff, "zoom")
+    destinations(ff, "narrow")
+    if marked:
+        marked("narrow")
+    destinations(ff, "restore")
+    ff.call("WebDriver:SetWindowRect", width=size["width"], height=size["height"])
+    assert ff.js("""
+        const root = document.querySelector('#traceReview')
+        return [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]).some(rule =>
+          rule.conditionText === 'print' && [...rule.cssRules].some(r =>
+            root.closest(r.selectorText) && r.style.display === 'none' && r.style.getPropertyPriority('display') === 'important'))
+    """), "Review visible in print"
+    ff.switch(popup)
+    check_review_record(ff, command("receipt"))
+    if marked:
+        open_panel(ff, "#inspect", "inspector.html", "#saveHistory")
+        ff.click("#saveHistory")
+        wait_for(lambda: ff.js("return !!document.querySelector('#historyList .openHistory')"), "history")
+        saved = ff.js("""
+            return SnapshotHistory.list().then(async ([{id}]) => {
+                const record = await SnapshotHistory.read(id)
+                await SnapshotHistory.remove([id])
+                return record
+            })
+        """)
+        assert saved.get("snapshot"), "Missing saved record"
+        check_review_record(ff, saved)
+        destinations(ff, "audit")
+        ff.call("WebDriver:CloseWindow")
+        ff.switch(popup)
+    check_review_export(ff, popup, directory)
+    ff.switch(trace)
+
+
+def check_destinations(ff, page, popup, trace, server, directory, command):
+    def fixture(marker, button, expected, output="#redirectResult"):
+        ff.switch(page)
+        ff.js("document.querySelector('#marker').value = arguments[0]", marker)
+        ff.click(button)
+        wait_for(lambda: ff.js("return document.querySelector(arguments[0]).textContent === arguments[1]",
+                               output, expected), "destination receiver")
+        ff.switch(trace)
+
+    assert server.review_hashed == 0
+    fixture(remember_address(destinations(ff, "reads")), "#readMarker",
+            "Requested the counter without the address.", "#markerResult")
+    destinations(ff, "counter")
+    destinations(ff, "stop")
+
+    cases = [
+        ("keep", "#keepMarker", "Image loaded for Keep. Check the counter in another tab.", 0),
+        ("stale", "#hashMarker", "Image loaded for Replace. Check the counter in another tab.", 1),
+        ("strip", "#stripMarker", "Image loaded for Remove. Check the counter in another tab.", 1),
+        ("off", "#hashMarker", "Image loaded for Replace. Check the counter in another tab.", 2),
+        ("replace", "#hashMarker", "Image loaded for Replace. Check the counter in another tab.", 3),
+    ]
+    for task, button, confirmation, total in cases:
+        # Clear after Keep so the stale address goes through Replace for
+        # the first time. A repeated image URL can reuse a decoded image.
+        if task == "stale":
+            remember_address(destinations(ff, "clear"))
+        else:
+            marker = remember_address(destinations(ff, "literal" if task == "off" else "start"))
+        destinations(ff, "audit")
+        fixture(marker, button, confirmation)
+        assert server.review_hashed == total, "Unexpected hash receiver count"
+        assert (server.review_marked, server.review_unmarked) == (2, 1 if task in ("keep", "stale") else 2)
+        destinations(ff, task)
+        if task != "replace":
+            if task != "keep":
+                destinations(ff, "stop")
+            continue
+        check_open_review(ff, popup, trace, directory, command)
+        destinations(ff, "audit")
+        destinations(ff, "stop")
+    destinations(ff, "synthetic")
+    assert server.review_hashed == 3
+
+
+def check_marked_requests(ff, page, popup, trace, server, directory, command):
+    def read(path):
+        with closing(HTTPConnection("localhost", server.server_port, timeout=5)) as client:
+            client.request("GET", path)
+            response = client.getresponse()
+            assert response.status == 200
+            return json.load(response)
+
+    def counts():
+        addresses = read("/review-counts")
+        return addresses["marked"], addresses["unmarked"], read("/review-hash-counts")["hashed"]
+
+    def delta(before):
+        return tuple(new - old for new, old in zip(counts(), before))
+
+    def send(marker, button, action):
+        ff.switch(page)
+        ff.js("document.querySelector('#marker').value = arguments[0]", marker)
+        before = counts()
+        ff.click(button)
+        wait_for(lambda: ff.js("return document.querySelector('#redirectResult').textContent.startsWith(arguments[0])",
+                               f"Image loaded for {action}."), "marked request image")
+        arrivals = delta(before)
+        ff.switch(trace)
+        return arrivals
+
+    start = counts()
+    for exercise in ("replace", "multi", "off"):
+        def run(task):
+            return ff.js(MARKED_DRIVER + "\nreturn markedRequests(arguments[0])",
+                         dict(task=task, exercise=exercise, secrets=list(REVIEW_SECRETS),
+                              legacyFirefox=int(ff.version.split(".")[0]) < 153))
+
+        marker = remember_address(destinations(ff, "literal" if exercise == "off" else "start"))
+        if exercise == "multi":
+            run("mark")
+        assert send(marker, "#keepMarker", "Keep") == (1, 0, 0)
+        if exercise == "multi":
+            assert send(marker, "#stripMarker", "Remove") == (0, 1, 0)
+        else:
+            run("mark")
+            assert send(marker, "#hashMarker", "Replace") == (0, 0, 1)
+        run("compare")
+        run("inspect")
+        if exercise == "replace":
+            check_open_review(ff, popup, trace, directory, command, run)
+        destinations(ff, "audit")
+        run("erased")
+        destinations(ff, "audit")
+    run("synthetic")
+    assert delta(start) == (3, 1, 2)
+    check_page_activity(ff, page, popup, trace, directory, command, send, counts, delta)
+
+
+def check_page_activity(ff, page, popup, trace, directory, command, send, counts, delta):
+    start = counts()
+    for exercise in ("reads", "address", "redirect", "quiet", "off"):
+        boundary = 0
+
+        def run(task):
+            return ff.js(ACTIVITY_DRIVER + "\nreturn pageActivity(arguments[0])",
+                         dict(task=task, exercise=exercise, boundary=boundary, secrets=list(REVIEW_SECRETS),
+                              legacyFirefox=int(ff.version.split(".")[0]) < 153))
+
+        run("start")
+        if exercise == "reads":
+            ff.switch(page)
+            ff.click("#read")
+            ff.switch(trace)
+            boundary = run("mark")
+            ff.switch(page)
+            ff.click("#readAudio")
+        elif exercise == "address":
+            marker = remember_address(ff.js("return document.querySelector('#testAddress').value"))
+            ff.switch(page)
+            ff.js("document.querySelector('#marker').value = arguments[0]", marker)
+            ff.click("#readMarker")
+            wait_for(lambda: ff.js("return document.querySelector('#markerResult').textContent") ==
+                     "Requested the counter without the address.", "counter response")
+            ff.switch(trace)
+            boundary = run("mark")
+            ff.switch(page)
+            ff.click("#sendMarker")
+            wait_for(lambda: ff.js("return document.querySelector('#markerResult').textContent") ==
+                     "Receiver confirmed this test address.", "marker response")
+        elif exercise == "redirect":
+            marker = remember_address(ff.js("return document.querySelector('#testAddress').value"))
+            assert send(marker, "#keepMarker", "Keep") == (1, 0, 0)
+            boundary = run("mark")
+            assert send(marker, "#stripMarker", "Remove") == (0, 1, 0)
+        else:
+            boundary = run("mark")
+        ff.switch(trace)
+        run("compare")
+        if exercise not in ("quiet", "off"):
+            if exercise == "reads":
+                opener = ff.element("#comparisonGuide [data-inspect=reports]")
+                ff.call("WebDriver:ElementSendKeys", id=opener, text="\ue007")
+                assert ff.js("return document.activeElement === document.querySelector('#reportRows th')")
+            run("inspect")
+            if exercise == "address":
+                check_open_review(ff, popup, trace, directory, command, run)
+        destinations(ff, "audit")
+        run("erased")
+        destinations(ff, "audit")
+    assert delta(start) == (1, 1, 0)
+
+
+def check_live_review(ff, page, popup, trace, server, directory, command):
+    def fixture(button, output, expected):
+        marker = remember_address(review(ff, "start"))
+        ff.switch(page)
+        ff.js("document.querySelector('#marker').value = arguments[0]", marker)
+        ff.click(button)
+        wait_for(lambda: ff.js("return document.querySelector(arguments[0]).textContent === arguments[1]",
+                               output, expected), "independent receiver")
+        ff.switch(trace)
+
+    fixture("#reviewPair", "#markerResult", "Receiver confirmed this test address.")
+    review(ff, "read")
+    ff.call("WebDriver:ElementSendKeys", id=ff.element("#details [data-review=nearby]"), text="\ue007")
+    review(ff, "pair")
+    size = ff.call("WebDriver:GetWindowRect")
+    width = ff.js("return outerWidth - innerWidth")
+    ff.call("WebDriver:SetWindowRect", width=320+width, height=640)
+    review(ff, "layout")
+    ff.call("WebDriver:SetWindowRect", width=size["width"], height=size["height"])
+    assert ff.js("""
+        const live = document.querySelector('#live')
+        return [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]).some(rule =>
+          rule.conditionText === 'print' && [...rule.cssRules].some(r =>
+            live.matches(r.selectorText) && r.style.display === 'none'))
+    """)
+
+    def burst(count):
+        ff.switch(page)
+        ff.js("""
+            const field = document.querySelector('#demoEmail')
+            for (let i = 0; i < arguments[0]; i++) void field.value
+        """, count)
+        ff.switch(trace)
+
+    ff.switch(page)
+    ff.click("#testEmail")
+    ff.switch(trace)
+    burst(review(ff, "refresh"))
+    review(ff, "discard")
+    burst(1000)
+    review(ff, "cap")
+    review(ff, "erased")
+
+    assert (server.review_marked, server.review_unmarked) == (0, 0)
+    fixture("#keepMarker", "#redirectResult", "Image loaded for Keep. Check the counter in another tab.")
+    assert (server.review_marked, server.review_unmarked) == (1, 0)
+    review(ff, "keep")
+    ff.click("#stop")
+    review(ff, "erased")
+    fixture("#stripMarker", "#redirectResult", "Image loaded for Remove. Check the counter in another tab.")
+    assert (server.review_marked, server.review_unmarked) == (1, 1)
+    review(ff, "strip")
+
+    check_review_export(ff, popup, directory)
+    ff.click("#trace.watching")
+    ff.switch(trace)
+    review(ff, "erased")
+    ff.click("#actionCheck")
+    wait_for(lambda: ff.js("return !document.querySelector('#actionBox').hidden"), "one action")
+    ff.switch(page)
+    ff.click("#testEmail")
+    ff.switch(trace)
+    review(ff, "action")
+    ff.click("#start")
+    wait_for(lambda: ff.js("return !document.querySelector('#live').hidden"), "expiry watch")
+    ff.switch(page)
+    ff.click("#testEmail")
+    ff.switch(trace)
+    review(ff, "open")
+    ff.js("window.beforeExpiry = window.Date.now; window.Date.now = () => window.beforeExpiry() + 301000")
+    review(ff, "erased")
+    ff.js("window.Date.now = window.beforeExpiry; delete window.beforeExpiry")
+    assert "elapsed" in ff.js("return document.querySelector('#message').textContent")
+    synthetic = Path(__file__).with_name("stage17-synthetic.js").read_text("utf8")
+    assert ff.js("return (" + synthetic + ")(false)")
+    check_destinations(ff, page, popup, trace, server, directory, command)
+    check_marked_requests(ff, page, popup, trace, server, directory, command)
+
+
+def check_trace(ff, page, tab_id, command, screenshots, server, directory):
     ff.navigate(f"{ff.popup_url}?tabId={tab_id}")
     popup = open_panel(ff, "#trace", "trace.html", "#start")
     trace = ff.call("WebDriver:GetWindowHandle")["value"]
@@ -396,6 +772,7 @@ def check_trace(ff, page, tab_id, command, screenshots):
     ff.screenshot(screenshots, "trace")
 
     # Compare all browser requests even when the timeline only shows page reads.
+    row_id = ff.js("return document.querySelector('#events button.request').dataset.id")
     ff.js("""
         const filter = document.querySelector('#filter')
         filter.value = 'read'
@@ -403,19 +780,31 @@ def check_trace(ff, page, tab_id, command, screenshots):
     """)
     assert not ff.js("return !!document.querySelector('#events button.request')")
     ff.click("#finish")
-    rows = ff.js("""
-        return [...document.querySelectorAll('#comparison tbody tr')].map(row =>
-            [...row.cells].map(cell => cell.innerText.trim()))
+    assert ff.js("""
+        const rows = document.querySelectorAll('#comparisonRows tr')
+        const [heading, before, after] = rows[0].cells
+        return rows.length === 1 && heading.innerText.includes('GET') && heading.innerText.includes('localhost') &&
+          before.innerText.trim() === '0' && !before.querySelector('button') &&
+          after.querySelector('button[data-first][data-period=after]')?.innerText.trim() === '1'
     """)
-    assert len(rows) == 1 and "GET" in rows[0][0] and "localhost" in rows[0][0], rows
-    assert rows[0][1:] == ["0", "1"], rows
-    assert all(value not in str(rows) for value in (MARKER, email, "/hits", "http://"))
-    ff.click("#comparison tbody td button")
-    assert ff.js("return document.querySelector('#filter').value") == "all"
-    details = ff.js("return document.querySelector('#details').innerText")
+    comparison = ff.js("return document.querySelector('#comparison').innerText")
+    assert all(value not in comparison for value in (MARKER, email, "/hits", "http://"))
+    after = ff.element("#comparisonRows [data-period=after]")
+    ff.call("WebDriver:ElementSendKeys", id=after, text="\ue007")
+    assert ff.js("return [...document.querySelectorAll('#traceReview [data-row]')].map(b => b.dataset.row)") == [row_id]
+    ff.call("WebDriver:ElementSendKeys", id=ff.element("#traceReview [data-row]"), text="\ue007")
+    details = ff.js("return document.querySelector('#traceReview .reviewDetail').innerText")
     assert "GET" in details and "localhost" in details and "Request contents unknown" in details
-    ff.screenshot(screenshots, "comparison")
     assert "No single query value" in details
+    ff.call("WebDriver:ElementSendKeys", id=ff.element("#traceReview [data-review=close]"), text="\ue007")
+    assert ff.js("return document.activeElement === document.querySelector('#comparisonRows [data-period=after]')")
+    assert ff.js("return document.querySelector('#filter').value") == "read"
+    ff.screenshot(screenshots, "comparison")
+    ff.js("""
+        const filter = document.querySelector('#filter')
+        filter.value = 'all'
+        filter.dispatchEvent(new Event('change'))
+    """)
     ff.switch(page)
     ff.click("#readAudio")
     ff.click("#sendExample")
@@ -451,7 +840,7 @@ def check_trace(ff, page, tab_id, command, screenshots):
     check_trace_tools(ff, screenshots, check_separation)
     ff.click("#clear")
     assert not ff.js("return document.querySelector('#events').childElementCount")
-    assert not ff.js("return !!document.querySelector('#comparison tbody tr')")
+    assert not ff.js("return !!document.querySelector('#comparisonRows tr,#reportRows tr')")
     assert ff.js("return !!document.querySelector('#mark').getClientRects().length")
     ff.switch(page)
     ff.click("#read")
@@ -497,6 +886,7 @@ def check_trace(ff, page, tab_id, command, screenshots):
     ff.click("#stop")
     assert ff.js("return !document.querySelector('#testAddress').value")
     print("Verified signed browser stages, inspector filters and isolated test-address tracing.")
+    check_live_review(ff, page, popup, trace, server, directory, command)
     ff.call("WebDriver:CloseWindow")
     ff.switch(popup)
 
@@ -514,17 +904,54 @@ def check_trace(ff, page, tab_id, command, screenshots):
     assert not ff.js("return document.querySelector('#events').textContent.includes('Email field read')")
     wait_for(lambda: ff.js("return !!document.querySelector('#events .request')"), "request after marker")
     ff.click("#finish")
-    assert ff.js("return !!document.querySelector('#comparison tbody tr')")
+    assert ff.js("return !!document.querySelector('#comparisonRows tr')")
+    review(ff, "open")
     ff.switch(page)
     ff.navigate(ff.js("return location.href"))
     ff.switch(trace)
     wait_for(lambda: ff.js("""
         return document.querySelector('#live').hidden && !document.querySelector('#events').childElementCount
     """), "watch erased after reloading the selected document")
-    assert not ff.js("return !!document.querySelector('#comparison tbody tr')")
+    review(ff, "erased")
+    assert not ff.js("return !!document.querySelector('#comparisonRows tr,#reportRows tr')")
     ff.call("WebDriver:CloseWindow")
     ff.switch(popup)
     print("Opt-in reads, request comparison, clear, stop, navigation and receipt separation passed")
+
+
+def check_tab_protections(ff, server, page, popup, tab_id, command):
+    ff.switch(page)
+    ff.navigate(server.url + "?controls")
+    before = server.hits
+    ff.click("#emptyPost")
+    wait_for(lambda: ff.js("return document.querySelector('#postResult').textContent.startsWith('Test finished')"),
+             "empty POST to the local test server")
+    assert server.hits == before + 1
+    ff.switch(popup)
+    command("mode", mode="strict")
+    ff.switch(page)
+    assert ff.js("return request(1)") == [False]
+    ff.switch(popup)
+    ff.navigate(f"{ff.popup_url}?tabId={tab_id}")
+    wait_for(lambda: any(e.get("type") == "image" and e["outcome"] == "cancelled"
+                         for e in command()["events"]), "image cancelled")
+    harness = Path(__file__).with_name("tab-protections.js").read_text("utf8")
+    other = ff.call("WebDriver:NewWindow", type="tab")["handle"]
+    try:
+        ff.switch(other)
+        second = server.url + "?second-tab"
+        ff.navigate(second)
+        assert ff.js("return request(1)") == [False]
+        ff.switch(popup)
+        args = {"tabId":tab_id, "firefox":True, "secondUrl":second}
+        assert ff.js("return (" + harness + ")(arguments[0])", args)
+    finally:
+        ff.switch(other)
+        ff.call("WebDriver:CloseWindow")
+        ff.switch(popup)
+    assert server.hits == before + 1
+    command("mode", mode="standard")
+    print("Verified Stage 16 firefox tab protections", flush=True)
 
 
 def check_stages_and_cleanup(ff, server, page, popup, tab_id, command):
@@ -605,6 +1032,496 @@ def check_stages_and_cleanup(ff, server, page, popup, tab_id, command):
     print("Streaming detail refreshed before completion. Closed previews and queued drawing cleared.")
 
 
+class EvictionFailure(AssertionError):
+    """Do not inspect the page or reuse a timed-out Marionette connection."""
+
+
+def eviction_burst(ff, page, trace, count):
+    # A per-read socket timeout does not bound a whole Marionette command.
+    # On expiry break the connection and fail the disposable run outright.
+    expired = False
+
+    def expire():
+        nonlocal expired
+        expired = True
+        ff.conn.shutdown(socket.SHUT_RDWR)
+
+    timer = threading.Timer(20, expire)
+    timer.start()
+    try:
+        ff.switch(page)
+        result = ff.js(EVICTION_DRIVER + "\nreturn evictionBurst(arguments[0])", count)
+        ff.switch(trace)
+    except Exception:
+        result = "driver"
+    finally:
+        timer.cancel()
+        timer.join()
+    if expired:
+        return "timeout"
+    return result if result in (None, "fetch", "status", "body", "timeout") else "driver"
+
+
+def check_repeat_eviction(ff, page, trace, links, verdict):
+    print("Testing request eviction")
+    reason = "driver"
+    try:
+        for count, retained, dropped in ((0, 3, 0), (197, 200, 0), (1, 200, 1), (1, 200, 2), (1, 200, 3)):
+            if count:
+                reason = eviction_burst(ff, page, trace, count)
+                if reason:
+                    raise EvictionFailure
+            reason = "discard"
+            wait_for(lambda: ff.js(EVICTION_DRIVER + "\nreturn retainedRows(arguments[0])",
+                                   dict(retained=retained, dropped=dropped)), "retained and discarded rows")
+            reason = "withdrawal"
+            assert ff.js(EVICTION_DRIVER + "\nreturn repeatEvidence(arguments[0])",
+                         dict(links=links, verdict=verdict, dropped=dropped))
+    except Exception:
+        print("Repeat eviction", reason, flush=True)
+        raise EvictionFailure("Repeat eviction " + reason) from None
+
+
+def check_repeated_address(ff, server, page, popup, tab_id, command, screenshots, baseline=False):
+    cases = json.loads(Path(__file__).with_name("repeat-cases.json").read_text("utf-8"))
+    sequence = "AABBA" if baseline else "ABA"
+    start = "#baseline" if baseline else "#repeat"
+    if baseline:
+        cases = {key: cases[key] for key in ["query", "digest", "independent", "post"]}
+        cases["variable"] = "Baseline varied"
+    # Firefox 153 introduced documentId on messaging and webRequest events.
+    # Still verify the rows, pass assignments, and receiver on older builds.
+    # There must be no claim of a change or fixed value without that identity.
+    legacy = int(ff.version.split(".")[0]) < 153
+    ff.switch(page)
+    ff.navigate(server.url + ("repeat?passes=5" if baseline else "repeat"))
+    ff.click("summary")
+    ff.switch(popup)
+    ff.navigate(f"{ff.popup_url}?tabId={tab_id}")
+    open_panel(ff, "#trace", "trace.html", "#options")
+    trace = ff.call("WebDriver:GetWindowHandle")["value"]
+    available = ff.js("return !!document.querySelector(arguments[0])?.getClientRects().length", start)
+    assert available, f"{sequence} test unavailable in Trace"
+    if baseline:
+        ff.screenshot(screenshots, "baseline-options")
+    ff.click(start)
+    secrets = set()
+
+    def sha(value):
+        return hashlib.sha256(value.encode("ascii")).hexdigest()
+
+    def clean(value, stored=False):
+        data = json.dumps(value)
+        if stored:
+            assert not re.search(r'classification|"pass":|"category":|followed the changes|Same value each time|Baseline varied|"AABBA"', data)
+        assert not re.search(r"te-[0-9a-f]{32}|example[.]invalid|repeatAddress|testHint|queryHint|trialMatch|passNumber|/probe[?]", data)
+        assert not any(token in data for token in secrets), "Generated marker or digest leaked"
+
+    def ready(number):
+        wait_for(lambda: ff.js("""
+            return document.querySelector("#passStatus").textContent.includes(arguments[0]) &&
+              !document.querySelector("#startPass").disabled
+        """, f"Pass {number} of {len(sequence)}"), f"Pass {number} ready")
+
+    def end_pass():
+        # Switching back to Trace and inserting rows can move the control.
+        # Wait for its centre to be hittable before the single WebDriver click.
+        wait_for(lambda: ff.js("""
+            const button = document.getElementById("endPass");
+            if (!button || button.disabled || !button.getClientRects().length) return false;
+            button.scrollIntoView({block:"center", behavior:"instant"});
+            const rect = button.getBoundingClientRect();
+            return button.contains(document.elementFromPoint(rect.x + rect.width/2, rect.y + rect.height/2));
+        """), "End pass ready for a click")
+        ff.click("#endPass")
+
+    for scenario, expected in cases.items():
+        print("Testing", sequence, scenario)
+        ff.switch(page)
+        ff.js("""
+            document.querySelector('#resetExample').click()
+            const example = document.querySelector('#example')
+            example.value = arguments[0]
+            example.dispatchEvent(new Event('change'))
+        """, "query" if scenario == "variable" else scenario)
+        assert ff.js("return !!document.getElementById('fixed').getClientRects().length") == (scenario == "noRead")
+        addresses = {}
+        actions = 0
+        for number, label in enumerate(sequence, 1):
+            ff.switch(trace)
+            ready(number)
+            current = ff.js("return document.querySelector('#repeatAddress').value")
+            assert re.fullmatch(r"te-[a-f0-9]{32}@example[.]invalid", current)
+            if label not in addresses:
+                assert current not in secrets, f"Expected a new test value for {label}"
+                addresses[label] = current
+            assert addresses[label] == current, f"Unexpected address on pass {number}"
+            if number == 1 and scenario == "noRead":
+                ff.switch(page)
+                ff.js("document.getElementById('fixed').value = arguments[0]", current)
+                ff.switch(trace)
+            secrets.update((current, sha(current)))
+            ff.call("WebDriver:ElementSendKeys", id=ff.element("#startPass"), text="\ue007")
+            # Omitting the second unchanged action rules out a stable baseline.
+            if scenario == "variable" and number == 2:
+                end_pass()
+                continue
+            actions += 1
+            ff.switch(page)
+            ff.js("document.getElementById('sample').value = arguments[0]", current)
+            ff.click("#perform")
+            wait_for(lambda: ff.js("""
+                const status = document.getElementById("feedback").dataset
+                return status.pass === arguments[0] && status.ok === 'true'
+            """, str(actions)), "local example completed")
+            if scenario != "readOnly":
+                sent = {"noRead": addresses["A"], "independent": addresses["A"],
+                        "digest": sha(current), "unrelated": "counter",
+                        "otherEncoding": base64.b64encode(current.encode()).decode()}.get(scenario, current)
+                assert ff.js("return document.getElementById('feedback').dataset.check") == sha(sent)
+            ff.switch(trace)
+            if scenario != "readOnly":
+                wait_for(lambda: ff.js("""
+                    return [...document.querySelectorAll('#events .request')].filter(el =>
+                      el.textContent.includes('HTTP 200')).length
+                """) == actions, "completed requests")
+            end_pass()
+        verdicts = wait_for(lambda: ff.js("""
+            return [...document.querySelectorAll('#repeatResults h3')].map(el => el.textContent)
+        """), "repeat verdict")
+        if legacy:
+            assert verdicts == ["Inconclusive"], (scenario, verdicts)
+            assert ff.js("return document.getElementById('repeatResults').innerText"
+                         ".includes('could not identify the document')")
+        else:
+            assert verdicts == [expected], (scenario, verdicts)
+        if scenario == "variable":
+            ff.screenshot(screenshots, "baseline-varied")
+        if scenario == "query":
+            assert not ff.js("return document.querySelector('#repeatAddress').value")
+            ff.screenshot(screenshots, "baseline" if baseline else "repeat")
+        assert not ff.js("return document.querySelectorAll('#events .read,#events .call').length")
+        assert ff.js("return document.querySelectorAll('#events .request').length") == (0 if scenario == "readOnly" else actions)
+        if scenario != "readOnly":
+            ids = ff.js("return [...document.querySelectorAll('#events .request')].map(el => el.dataset.id).reverse()")
+            links = [[f"View row {row}"] for row in ids]
+            if scenario == "variable":
+                links.insert(1, [])
+            assert len(links) == len(sequence)
+            assert ff.js("""
+                return [...document.querySelectorAll('#repeatResults article ol li')].map(item =>
+                    [...item.querySelectorAll('button')].map(el => el.textContent))
+            """) == links
+            if baseline:
+                assert "Company unknown" in ff.js("return document.querySelector('#repeatResults article').innerText")
+                assert "standard" in ff.js("return document.querySelector('#repeatResults').innerText").lower()
+            selected = 3 if baseline else 2
+            link = ff.element(f"#repeatResults li:nth-child({selected}) button")
+            ff.call("WebDriver:ElementSendKeys", id=link, text="\ue007")
+            wait_for(lambda: ff.js("return document.activeElement.id === 'details'"), "repeat row focus")
+            assert f"Pass {selected}" in ff.js("return document.querySelector('#details').innerText")
+            clean(ff.js("return document.querySelector('#details').innerText"))
+            assert not ff.js("return !!document.querySelector('#details [data-review], #traceReview:not([hidden])')")
+        clean(ff.js("return document.querySelector('#repeatResults').innerText"))
+        clean(ff.js("return Promise.all([browser.storage.local.get(null), browser.storage.session.get(null)])"), stored=True)
+        ff.switch(popup)
+        receipt = command("receipt")
+        clean(receipt, stored=True)
+        assert any(e.get("type") == "xmlhttprequest" for e in receipt["snapshot"]["events"])
+        if scenario == "digest":
+            open_panel(ff, "#inspect", "inspector.html", "#saveHistory")
+            ff.click("#saveHistory")
+            wait_for(lambda: ff.js("return !!document.querySelector('#historyList .openHistory')"), "history")
+            clean(ff.js("""
+                return SnapshotHistory.list().then(async ([{id}]) => {
+                  const record = await SnapshotHistory.read(id)
+                  await SnapshotHistory.remove([id])
+                  return record
+                })
+            """))
+            ff.call("WebDriver:CloseWindow")
+            ff.switch(popup)
+            ff.click("#export")
+            open_panel(ff, "#print", "receipt.html", "main:not([hidden])")
+            clean(ff.js("return document.querySelector('main').innerText"))
+            ff.call("WebDriver:CloseWindow")
+            ff.switch(popup)
+            ff.click("#back")
+        if scenario == "query" and not baseline:
+            ff.switch(trace)
+            check_repeat_eviction(ff, page, trace, [item[0] for item in links], verdicts[0])
+        ff.switch(trace)
+        ff.click("#clear")
+        ready(1)
+        assert not ff.js("return document.querySelectorAll('#repeatResults h3,#events .request').length")
+    # Clear collapses the result list below the fold. Wait for the layout
+    # and scroll position before sending a real pointer click to the header.
+    assert ff.js("""
+        const button = document.getElementById('stop')
+        button.scrollIntoView({behavior:'instant', block:'center'})
+        return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+            const rect = button.getBoundingClientRect()
+            resolve(document.elementFromPoint(rect.x + rect.width/2, rect.y + rect.height/2) === button)
+        })))
+    """), "Stop was not the pointer target"
+    # Observe the trusted event after the button handler runs. Do not retry
+    # the click or allow a delay for the live data to disappear.
+    ff.js("""
+        const stop = document.getElementById('stop')
+        stop.addEventListener('click', event => {
+            stop.dataset.clickSeen = String(event.isTrusted)
+            stop.dataset.cleared = String(document.getElementById('live').hidden &&
+                !document.getElementById('repeatAddress').value &&
+                !document.getElementById('events').childElementCount &&
+                !document.getElementById('repeatResults').textContent)
+        }, {once:true})
+    """)
+    ff.click("#stop")
+    assert ff.js("return document.getElementById('stop').dataset.clickSeen === 'true'"), "Stop missed the click"
+    assert ff.js("return document.getElementById('stop').dataset.cleared === 'true'"), "Stop did not erase on click"
+    assert ff.js("""
+        return document.getElementById('live').hidden && !document.getElementById('repeatAddress').value
+            && !document.getElementById('events').childElementCount
+            && !document.getElementById('repeatResults').textContent
+    """), "Trace stopped without erasing the live test"
+    ff.click(start)
+    ready(1)
+    ff.switch(page)
+    ff.navigate(server.url)
+    ff.switch(trace)
+    wait_for(lambda: ff.js("return document.querySelector('#repeatBox').hidden"), "navigation reset")
+    assert not ff.js("return document.querySelector('#repeatAddress').value")
+    ff.call("WebDriver:CloseWindow")
+    ff.switch(popup)
+    ff.navigate(f"{ff.popup_url}?tabId={tab_id}")
+    if legacy:
+        print(f"Document identity unavailable. All {len(cases)} comparisons required Inconclusive.")
+    if baseline:
+        print("Baseline passed 25 live passes, 24 receiver checks, signed evidence separation and erasure.")
+    else:
+        print("Repeat a test passed 24 live observations, 21 receiver checks, signed evidence separation and erasure.")
+
+
+def check_history_comparison(ff, original, screenshots):
+    """Compare two profile-signed snapshots with and without an unchanged visit."""
+    baseline_id = ff.js("""
+        const snapshot = arguments[0]
+        snapshot.events[2].status = 404
+        return Receipts.create(snapshot).then(record => SnapshotHistory.save(record, 1))
+    """, original["snapshot"])
+    # Add a second saved copy as another inspector tab would. Its rows are
+    # deliberately ordered differently, with no initial canvas observation.
+    other_id = ff.js("""
+        const snapshot = arguments[0]
+        const [, , analytics, image] = snapshot.events
+        const time = new Date().toISOString()
+        return Receipts.create({...snapshot, events:[
+          {...image, host:"b.test", time},
+          {...analytics, time},
+          {...image, host:"z.test", status:204, time}
+        ]}).then(record => SnapshotHistory.save(record, 1))
+    """, original["snapshot"])
+
+    def visible(selector):
+        return ff.js("return !!document.querySelector(arguments[0])?.getClientRects().length", selector)
+
+    def use_saved(snapshot_id, additional=None):
+        ff.click("#compareToggle")
+        wait_for(lambda: visible("#comparisonPanel"), "comparison panel")
+        options = wait_for(lambda: ff.js("""
+            return Array.from(document.getElementById("compareSaved").options, item => item.value).filter(Boolean)
+        """), "other saved snapshot")
+        expected = [str(snapshot_id)] + ([str(additional)] if additional else [])
+        assert options == expected, "Picker should exclude the displayed checkpoint"
+        ff.js("""
+            const picker = document.querySelector("#compareSaved")
+            picker.value = arguments[0]
+            picker.dispatchEvent(new Event("change", {bubbles:true}))
+        """, str(snapshot_id))
+        ff.click("#useComparison")
+        wait_for(lambda: visible("#comparisonResult"), "verified history comparison")
+        assert not visible("#comparisonError")
+
+    use_saved(other_id, baseline_id)
+    assert "partial" in ff.js("return document.querySelector('#comparisonWarnings').innerText").lower()
+    group = '#comparisonRows .comparisonGroup[data-kind="{}"]'
+    for kind, host in (("onlyA", "a.test"), ("onlyB", "b.test"), ("changed", "z.test")):
+        assert host in ff.js("return document.querySelector(arguments[0]).innerText", group.format(kind))
+    assert not visible(group.format("same"))
+    ff.click("#includeSame")
+    assert "analytics.google.com" in ff.js("return document.querySelector(arguments[0]).innerText",
+                                           group.format("same"))
+    for side, row in (("A", 2), ("B", 3)):
+        button = group.format("changed") + f' button[data-side="{side}"]'
+        ff.call("WebDriver:ElementSendKeys", id=ff.element(button), text="\ue007")
+        wait_for(lambda: visible(f'#comparisonEvidence tr[data-row="{row}"]'), "original " + side + " row")
+        assert visible("#comparisonResult")
+        assert ff.js("""return Array.from(document.querySelectorAll('#comparisonEvidence tr[data-row]'),
+            tr => Number(tr.dataset.row))""") == [row]
+        detail = ff.js("return document.querySelector('#comparisonEvidence').innerText")
+        assert "Receipt " + side in detail and ("Cancelled" if side == "A" else "HTTP 204") in detail
+    ff.screenshot(screenshots, "receipt-comparison")
+    ff.click("#repeatBaseline summary")
+    ff.js("""
+        const menu = document.querySelector("#baselineSaved")
+        menu.value = arguments[0]
+        menu.dispatchEvent(new Event("change"))
+    """, str(baseline_id))
+    ff.click("#useBaseline")
+    wait_for(lambda: visible(group.format("varied")), "variable baseline")
+    assert "analytics.google.com" in ff.js("return document.querySelector(arguments[0]).innerText",
+                                         group.format("varied"))
+    assert visible(group.format("changed"))
+    ff.click(group.format("varied") + ' button[data-side="Repeat"]')
+    assert visible('#comparisonEvidence tr[data-row="3"]')
+    assert "HTTP 404" in ff.js("return document.querySelector('#comparisonEvidence').innerText")
+    ff.screenshot(screenshots, "three-visits")
+    ff.click("#removeBaseline")
+    wait_for(lambda: visible("#comparisonResult"), "recovered pair")
+    assert not visible(group.format("varied"))
+    assert ff.js("return document.querySelector('#comparisonSources').childElementCount") == 2
+    ff.click("#closeComparison")
+    assert not visible("#comparisonPanel")
+    assert not ff.js("return !!document.querySelector('#comparisonRows .comparisonGroup, #comparisonEvidence tr[data-row]')")
+    assert ff.js("return document.querySelector('#site').innerText") == original["snapshot"]["site"]
+    ff.js("return SnapshotHistory.remove(arguments[0])", [other_id, baseline_id])
+
+    # Distinct checkpoints with identical observations are valid inputs.
+    repeated_id = ff.js("""return Receipts.create(arguments[0])
+        .then(copy => SnapshotHistory.save(copy, 1))""", original["snapshot"])
+    use_saved(repeated_id)
+    if not ff.js("return document.getElementById('includeSame').checked"):
+        ff.click("#includeSame")
+    assert ff.js("""return [...document.querySelectorAll('#comparisonRows .comparisonGroup')]
+        .map(item => item.dataset.kind)""") == ["same"] * 3
+    ff.click("#closeComparison")
+    ff.js("return SnapshotHistory.remove([arguments[0]])", repeated_id)
+    print("Verified signed history comparison, original row numbers and cleared comparison.")
+
+
+def check_page_summary(ff, directory, screenshots):
+    """Signed local fixture with a canvas batch before the first request and reversed host order."""
+    record = ff.js("""
+        const time = new Date().toISOString();
+        const image = {kind:"request", time, method:"GET", type:"image", mode:"standard", outcome:"completed"};
+        return Receipts.create({site:"summary.test", browser:"Firefox", version:browser.runtime.getManifest().version,
+          identificationVersion:1, partial:true, mode:"standard", events:[
+            {kind:"canvas", time, host:"summary.test", api:"toBlob", count:5},
+            {...image, id:99, host:"z.test", outcome:"cancelled", reason:"tab", action:"block"},
+            {...image, host:"analytics.google.com", endpoint:"ga4-collect"},
+            {...image, host:"a.test"}
+          ]});
+    """)
+    popup = ff.call("WebDriver:GetWindowHandle")["value"]
+
+    def preview(view, selector):
+        known = set(ff.call("WebDriver:GetWindowHandles"))
+        assert ff.js("return RequestInspector.open(arguments[0], true, arguments[1])", record, view)
+        new = wait_for(lambda: set(ff.call("WebDriver:GetWindowHandles")) - known, view)
+        ff.switch(new.pop())
+        wait_for(lambda: ff.js("return document.querySelector(arguments[0])?.getClientRects().length", selector), view)
+        return ff.call("WebDriver:GetWindowHandle")["value"]
+
+    def labels():
+        return ff.js("""return [...document.querySelectorAll('#findings li')].map(el =>
+            el.textContent.replace('View row', 'Row'))""")
+
+    def count(selector="tbody tr"):
+        return ff.js("return document.querySelectorAll(arguments[0]).length", selector)
+
+    def enter(selector):
+        ff.call("WebDriver:ElementSendKeys", id=ff.element(selector), text="\ue007")
+
+    inspect = preview("inspector", "#report")
+    expected = labels()
+    assert len(expected) == 3, expected
+    assert "tab block" in expected[0] and "Row 2" in expected[0]
+    assert "Row 3" in expected[1] and "Rows 2 and 4" in expected[2]
+    assert not re.search(r"test address|SHA-256|pass [AB]", " ".join(expected), re.I)
+    story = ff.js("return document.querySelector('#story').innerText")
+    ff.switch(popup)
+    preview("receipt", "main:not([hidden])")
+    assert labels() == expected and ff.js("return document.querySelector('#story').innerText") == story
+    line = ff.js("return document.querySelectorAll('tbody tr')[1].innerText")
+    assert "Row 2" in line and "z.test" in line
+    ff.call("WebDriver:CloseWindow")
+    ff.switch(inspect)
+
+    ff.js("return browser.tabs.getCurrent().then(tab => browser.tabs.setZoom(tab.id, 2))")
+    jump = "#findings li:first-child button"
+    assert ff.js("return document.querySelector(arguments[0]).textContent", jump) == "View row 2"
+    ff.click('#companies button[value="Google"]')
+    ff.call("WebDriver:ElementSendKeys", id=ff.element("#search"), text="analytics.google.com")
+    ff.js("""const filter = document.querySelector('#filter')
+        filter.value = 'matches'
+        filter.dispatchEvent(new Event('change'))""")
+    ff.click("#outcomes .completed")
+    assert count() == 1
+    enter(jump)
+    assert count() == 1 and ff.js("""return document.activeElement.matches('details[open] tbody tr[tabindex="-1"]')
+        && document.activeElement.innerText.startsWith('#2 ')""")
+    assert ff.js("return document.documentElement.scrollWidth <= innerWidth")
+    ff.screenshot(screenshots, "summary-row")
+    enter("#reset")
+    assert count() == 3
+    enter("#findings li:last-child button")
+    assert count("details[open] tbody tr") == 2
+    assert ff.js("return document.activeElement.innerText.startsWith('#2 ')")
+    ff.call("WebDriver:ElementSendKeys", id=ff.element("#search"), text="analytics.google.com")
+    assert count() == 1 and ff.js("return document.querySelector('tbody tr').textContent.startsWith('#3 ')")
+    ff.js("return browser.tabs.getCurrent().then(tab => browser.tabs.setZoom(tab.id, 1))")
+
+    ff.click("#saveHistory")
+    try:
+        wait_for(lambda: ff.js("return !document.querySelector('#showHistory').disabled"), "history save completion")
+        ff.click("#historyList .openHistory")
+    except Exception:
+        # Report only fixed states. A failed click and a failed write need different fixes.
+        try:
+            phase = ff.js("""
+                if (document.querySelector('#showHistory').disabled) return 'busy';
+                if (document.querySelector('#historyList .openHistory')) return 'ready';
+                const status = document.querySelector('#historyStatus').textContent;
+                if (/could not|unavailable/i.test(status)) return 'error';
+                return SnapshotHistory.list().then(rows => rows.length ? 'stored' : 'empty');
+            """)
+        except Exception:
+            phase = "unknown"
+        print("History save", phase, flush=True)
+        raise
+    wait_for(lambda: ff.js("return document.querySelector('#origin').textContent.includes('Local history')"),
+             "saved summary")
+    assert labels() == expected and count() == 3
+    check_history_comparison(ff, record, screenshots)
+    assert labels() == expected and count() == 3
+    enter(jump)
+    path = directory / "summary.json"
+
+    def upload():
+        path.write_text(json.dumps(record), "utf-8")
+        ff.call("WebDriver:ElementSendKeys", id=ff.element("#file"), text=str(path))
+
+    upload()
+    wait_for(lambda: ff.js("return document.querySelector('#origin').textContent.startsWith('Signature')"),
+             "imported summary")
+    assert labels() == expected and count() == 3
+    enter(jump)
+    record["snapshot"]["events"][1]["host"] = "edited.test"
+    upload()
+    wait_for(lambda: ff.js("return !document.querySelector('#notice').hidden"), "rejected summary")
+    assert ff.js("return document.querySelector('#report').hidden && !document.querySelector('#story').textContent")
+    assert not count("#groups tr, #findings li")
+    if ff.js("return document.getElementById('historyPanel').hidden"):
+        ff.click("#showHistory")
+    ff.click("#historyList .removeHistory")
+    ff.click("#confirmDelete")
+    wait_for(lambda: ff.js("return document.querySelector('#historyCount').innerText.includes('No saved snapshots')"),
+             "summary history deleted")
+    ff.call("WebDriver:CloseWindow")
+    ff.switch(popup)
+    print("Verified summary row focus, filters, print, history, import and rejection of edited JSON.")
+
+
 def check_navigation(ff, server, page, popup, command):
     # The usual popup tab automatically polls state on changes and could fix
     # stale site attribution before the next request. Detach it from this tab.
@@ -666,7 +1583,7 @@ def check_navigation(ff, server, page, popup, command):
     print("Tab block and signed attribution verified after HTTP 204 and cached Back and Forward.")
 
 
-def exercise(ff, server, directory, rounds, screenshots):
+def exercise(ff, server, directory, rounds, screenshots, repeat=False, baseline=False, review_only=False):
     page = ff.call("WebDriver:GetWindowHandle")["value"]
     ff.navigate(server.url)
     assert ff.js("return document.title") == "Transparency Engine test page"
@@ -682,6 +1599,19 @@ def exercise(ff, server, directory, rounds, screenshots):
     def command(name="state", **values):
         return ff.js("return browser.runtime.sendMessage(arguments[0])",
                      dict(type=name, tabId=tab_id, site="localhost") | values)
+
+    print("Firefox", ff.version, "extension", ff.js("return browser.runtime.getManifest().version"), flush=True)
+    if review_only:
+        open_panel(ff, "#trace", "trace.html", "#start")
+        trace = ff.call("WebDriver:GetWindowHandle")["value"]
+        check_live_review(ff, page, popup, trace, server, directory, command)
+        return
+    if repeat or baseline:
+        if repeat:
+            check_repeated_address(ff, server, page, popup, tab_id, command, screenshots)
+        if baseline:
+            check_repeated_address(ff, server, page, popup, tab_id, command, screenshots, baseline=True)
+        return
 
     def load_image(selector):
         ff.switch(page)
@@ -703,14 +1633,17 @@ def exercise(ff, server, directory, rounds, screenshots):
 
     def attempt(expected_hits, reason):
         before = server.hits
+        prior = max((e["id"] for e in command()["events"]), default=0)
         result = load_image("#request")
         assert server.hits - before == expected_hits, (before, server.hits, result)
         assert result.endswith("image received" if expected_hits else "image unavailable")
         # Firefox can deliver the terminal webRequest event after the
         # image's DOM event. The extension marks unsettled events unconfirmed.
         def settled():
-            last = command()["events"][-1]
-            return last if last["outcome"] != "unconfirmed" else None
+            # A delayed canvas batch can follow the image in the same snapshot.
+            return next((e for e in command()["events"] if e["id"] > prior and
+                         e.get("type") == "image" and e["host"] == "127.0.0.1" and
+                         e.get("outcome") in ("completed", "cancelled", "failed", "cached")), None)
         latest = wait_for(settled, "terminal browser outcome", 2)
         assert latest["reason"] == reason and latest["host"] == "127.0.0.1", latest
         assert latest["thirdParty"] and latest["type"] == "image"
@@ -729,6 +1662,8 @@ def exercise(ff, server, directory, rounds, screenshots):
         mode.value = 'strict'
         mode.dispatchEvent(new Event('change', {bubbles: true}))
     """)
+    assert command()["mode"] == "standard"
+    ff.click("#confirmMode")
     wait_for(lambda: command()["mode"] == "strict", "Strict mode")
     attempt(0, "strict")
     row = '#activity .event[data-host="127.0.0.1"]'
@@ -745,6 +1680,7 @@ def exercise(ff, server, directory, rounds, screenshots):
     assert ff.js("return document.querySelector('#activity').innerText.includes('Canvas')")
     ff.screenshot(screenshots, "activity")
     check_receipt(ff, directory, screenshots)
+    check_page_summary(ff, directory, screenshots)
     ff.navigate(f"{ff.popup_url}?tabId={tab_id}")
     ff.click("#clear")
     ff.click("#confirmClear")
@@ -827,13 +1763,14 @@ def exercise(ff, server, directory, rounds, screenshots):
             ff.call("WebDriver:CloseWindow")
             ff.switch(popup)
     print("Inspector and signed 307 → 200 chains verified with two cold and zero warm server hits")
-    check_trace(ff, page, tab_id, command, screenshots)
+    check_trace(ff, page, tab_id, command, screenshots, server, directory)
     ff.switch(popup)
     ff.navigate(f"{ff.popup_url}?tabId={tab_id}")
     event_id = attempt(1, "default")
     ff.click(row + f'[data-id="{event_id}"]')
     ff.click("#blockMatch")
     ff.screenshot(screenshots, "block-confirm")
+    ff.screenshot(screenshots, "shield")
     ff.click("#confirmBlockMatch")
     wait_for(lambda: command()["blocks"], "tab block")
     attempt(0, "tab")
@@ -848,29 +1785,69 @@ def exercise(ff, server, directory, rounds, screenshots):
     wait_for(lambda: not command()["blocks"], "remove tab block")
     attempt(1, "default")
     print("Verified opt-in URL and audio signals, history, alias review and tab block at the receiver.")
+    check_tab_protections(ff, server, page, popup, tab_id, command)
     check_stages_and_cleanup(ff, server, page, popup, tab_id, command)
+    check_repeated_address(ff, server, page, popup, tab_id, command, screenshots)
+    check_repeated_address(ff, server, page, popup, tab_id, command, screenshots, baseline=True)
     check_navigation(ff, server, page, popup, command)
+    ff.switch(popup)
+    ff.navigate(f"{ff.popup_url}?tabId={tab_id}")
+    open_panel(ff, "#trace", "trace.html", "#start")
+    trace = ff.call("WebDriver:GetWindowHandle")["value"]
+    ff.click("#start")
+    wait_for(lambda: ff.js("return !document.querySelector('#live').hidden"), "tab closure watch")
+    ff.switch(page)
+    ff.click("#read")
+    ff.switch(trace)
+    ff.click("#events .read")
+    ff.click("#details [data-review=nearby]")
+    assert ff.js("return !document.querySelector('#traceReview').hidden")
+    ff.switch(page)
+    ff.call("WebDriver:CloseWindow")
+    ff.switch(trace)
+    review(ff, "erased")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--addon", type=Path, default=EXTENSION, help="Unpacked extension directory or ZIP")
+    parser.add_argument("--review", action="store_true", help="Only the Stage 17–20 live reviews")
+    parser.add_argument("--repeat", action="store_true", help="Only the three-pass test cases")
+    parser.add_argument("--baseline", action="store_true", help="Only the five-pass baseline cases")
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--screenshots", type=Path, help="Directory for PNGs and the A4 test PDF")
     args = parser.parse_args()
+    if args.review and (args.repeat or args.baseline or args.rounds != 1):
+        parser.error("Run --review separately from the comparison and protection exercises.")
     if args.rounds < 1 or not __debug__:
         parser.error("Use at least one round and run Python with assertions enabled")
     with tempfile.TemporaryDirectory(prefix="te-test-") as td, serve() as server:
         directory = Path(td)
         with browser(directory, args.addon) as driver:
             try:
-                exercise(driver, server, directory, args.rounds, args.screenshots)
-            except Exception:
-                print(driver.js("return document.body?.innerText"))
+                exercise(driver, server, directory, args.rounds, args.screenshots, args.repeat, args.baseline, args.review)
+            except EvictionFailure:
                 raise
-        errors = [line for line in (directory / "firefox.log").read_text(errors="replace").splitlines()
+            except Exception as error:
+                if private_diagnostic(str(error)):
+                    raise AssertionError("Private watch data in driver diagnostics") from None
+                if not os.environ.get("CI"):
+                    body = driver.js("return document.querySelector('#live') ? '' : document.body?.innerText")
+                    if body and not private_diagnostic(body):
+                        print(body)
+                raise
+        log = (directory / "firefox.log").read_text(errors="replace")
+        assert not private_diagnostic(log), "Private review data in Firefox log"
+        errors = [line for line in log.splitlines()
                   if "JavaScript error:" in line and "moz-extension:" in line]
         assert not errors, errors
+        if args.review:
+            print("Focused live review passed.", flush=True)
+        elif not args.repeat and not args.baseline:
+            print("Verified Stage 17 firefox live trace review", flush=True)
+            print("Verified Stage 18 firefox watch destinations", flush=True)
+            print("Verified Stage 19 firefox marked requests", flush=True)
+            print("Verified Stage 20 firefox page activity", flush=True)
 
 
 if __name__ == "__main__":

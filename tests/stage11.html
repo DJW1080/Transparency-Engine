@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en-AU" data-mode="guided">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Check stock · Fictional shop</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; color: #173048; background: #f3f6fa; font: 17px/1.5 system-ui, sans-serif }
+  main { max-width: 40rem; margin: 6vh auto; padding: 0 1rem }
+  small { color: #15685f; font-weight: 700; letter-spacing: .08em }
+  h1 { font-size: 1.9rem; margin: .25rem 0; line-height: 1.2 }
+  li { margin: .6rem 0 }
+  section { margin-top: 1.5rem; padding: 1.25rem; border: 1px solid #cfdae4; border-radius: 1rem; background: white }
+  button { font: inherit; font-weight: 650; padding: .65rem 1rem; background: #116458; border: 0; border-radius: .5rem; color: white }
+  button:enabled { cursor: pointer }
+  button:disabled { background: #586877 }
+  button:focus-visible { outline: 3px solid #004ecc; outline-offset: 3px }
+  table { width: 100%; text-align: left; border-collapse: collapse; margin-top: 1rem; font-size: .9rem }
+  th, td { padding: .5rem .25rem; border-bottom: 1px solid #cfdae4 }
+  #status { min-height: 1.5em; margin-bottom: 0 }
+  #reveal { margin-top: 1rem }
+</style>
+<main>
+  <header id="shop" hidden>
+    <small>FICTIONAL SHOP · LOCAL EXERCISE</small>
+    <h1>Blue desk lamp</h1>
+  </header>
+  <header id="guide" hidden>
+    <small>TRANSPARENCY ENGINE · LOCAL EXERCISE</small>
+    <h1>Can the stock check still work?</h1>
+    <p>This fictional shop checks stock on <b>localhost</b>. It also requests an optional image from <b>127.0.0.1</b>. Both services run on this computer.</p>
+    <ol>
+      <li>Use Standard mode in a fresh profile. Check stock once.</li>
+      <li>Open the shield. Choose the <b>127.0.0.1</b> image and confirm <b>Block in this tab</b>. Check stock again.</li>
+      <li>Reopen the shield. Review the matching row, return and undo the block. Check stock a third time.</li>
+    </ol>
+  </header>
+  <section aria-label="Stock check">
+    <button id="check" disabled>Check stock</button>
+    <p id="status" role="status"></p>
+    <button id="reveal" hidden>Reveal results</button>
+    <table hidden>
+      <thead><tr><th>Try</th><th>Stock</th><th>Image</th><th>Image arrivals</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+  <p id="explanation" hidden>The last column comes from the test server. Compare it with what the browser reported. A failed request alone cannot tell you what reached a server.</p>
+</main>
+<script>
+  const button = document.querySelector("#check");
+  const reveal = document.querySelector("#reveal");
+  const statusLine = document.querySelector("#status");
+  const table = document.querySelector("table");
+  const explanation = document.querySelector("#explanation");
+  const pilot = document.documentElement.dataset.mode === "pilot";
+  const options = { cache: "no-store", credentials: "omit" };
+  const checks = [];
+  let attempt = 0;
+  document.querySelector(pilot ? "#shop" : "#guide").hidden = false;
+  table.hidden = explanation.hidden = pilot;
+  if (/^http:\/\/localhost:\d+\/[a-f0-9]{32}\/$/.test(location.href)) {
+    button.disabled = false;
+    statusLine.textContent = "Ready to check.";
+  } else {
+    statusLine.textContent = "Run python3 -B tests/stage11.py --serve and open its local link.";
+  }
+  function addRow(check, arrivals) {
+    const row = table.tBodies[0].insertRow();
+    for (const value of [check.attempt, check.stock, check.loaded ? "Loaded" : "Failed", arrivals]) {
+      row.insertCell().textContent = value;
+    }
+    row.dataset.attempt = check.attempt;
+  }
+  button.onclick = async () => {
+    button.disabled = true;
+    statusLine.textContent = "Checking…";
+    attempt++;
+    try {
+      const loaded = await new Promise(resolve => {
+        const image = new Image();
+        image.onload = () => resolve(true);
+        image.onerror = () => resolve(false);
+        const url = new URL("optional/" + attempt, location.href);
+        url.hostname = "127.0.0.1";
+        image.src = url;
+      });
+      const response = await fetch("stock/" + attempt, options);
+      const { stock, arrivals } = await response.json();
+      checks.push({ attempt, stock, loaded });
+      if (!pilot) addRow(checks.at(-1), arrivals);
+      statusLine.textContent = "Check " + attempt + " · " + stock + (pilot ? "" : " · Image arrivals " + arrivals);
+      if (attempt < 3) button.disabled = false;
+      else if (pilot) reveal.hidden = false;
+      else button.textContent = "Exercise complete";
+    } catch {
+      statusLine.textContent = "Stock check unavailable. Close this tab and restart the exercise.";
+    }
+  };
+  reveal.onclick = async () => {
+    if (!pilot || checks.length !== 3) return;
+    reveal.disabled = true;
+    try {
+      const response = await fetch("results", options);
+      if (!response.ok) throw new Error();
+      const counts = await response.json();
+      checks.forEach((check, index) => addRow(check, counts[index]));
+      table.hidden = explanation.hidden = false;
+      statusLine.textContent = "Image arrivals for checks 1 to 3 were " + counts.join(", ") + ".";
+    } catch {
+      statusLine.textContent = "Results unavailable. Restart the exercise in a fresh tab.";
+    }
+  };
+</script>
+</html>

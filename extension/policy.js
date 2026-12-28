@@ -61,6 +61,49 @@
       (site === block.site || (subdomains && site.endsWith("." + block.site)));
   }
 
+  // Keep just a cursor in the bounded page session. A late response to an
+  // earlier request must never count as a new observation. A separate token
+  // prevents a stale Undo from removing a later, identical rule.
+  function startCheck(page, source) {
+    if (!page.events.includes(source)) return;
+    page.check = {source:source.id, from:page.next, token:crypto.randomUUID()};
+  }
+
+  function checkScope(page) {
+    if (!page?.check) return null;
+    const source = page.events.find(e => e.id === page.check.source);
+    return blockScope(page.site, source);
+  }
+
+  // A second rule can leave the first active without its original Undo.
+  // Require the popup to have disclosed that exact pending comparison.
+  function confirmReplacement(page, msg) {
+    if (!page.check?.undo && checkScope(page) && page.check.token !== msg.replaceCheck) {
+      throw new Error("A tab check is active. Reopen the shield and review it before replacing it.");
+    }
+  }
+
+  function guidedImage(page, target) {
+    if (!page?.pageId || page.pageId !== target?.pageId || page.site !== target.site || checkScope(page)) return null;
+    const event = page.events.find(e => e.id === target.eventId);
+    return event?.kind === "request" && event.method === "GET" && event.type === "image" ? event : null;
+  }
+
+  function undoScope(page, msg) {
+    const scope = checkScope(page);
+    if (!scope || page.pageId !== msg.pageId || page.check.token !== msg.token || page.check.undo) {
+      throw new Error("The check changed. Reopen the shield to review your tab blocks.");
+    }
+    return scope;
+  }
+
+  function endCheck(page, block) {
+    const scope = checkScope(page);
+    if (scope && !page.check.undo && matchesBlock(block, page.site, scope)) {
+      page.check.undo = page.next;
+    }
+  }
+
   // The caller resolves rules for this exact site and destination, and consumes
   // the matching one-use grant. Firefox supplies thirdParty, including for frames.
   function decide({ host, thirdParty, mode, rule, once, tabBlock }) {
@@ -74,5 +117,6 @@
     return { action: "allow", reason: "default" };
   }
 
-  globalThis.Policy = Object.freeze({ host, canonicalHost, classify, decide, blockScope, matchesBlock });
+  globalThis.Policy = Object.freeze({ host, canonicalHost, classify, decide, blockScope, matchesBlock,
+    startCheck, checkScope, confirmReplacement, guidedImage, undoScope, endCheck });
 })();

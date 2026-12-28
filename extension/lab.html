@@ -23,17 +23,24 @@
   <main class="wrap">
     <section aria-labelledby="heading">
       <div class="label">Flow lab · Synthetic data only</div>
-      <h1 id="heading">Did the request use the field?</h1>
-      <p id="intro">We change a test email from <strong>A</strong> to <strong>B</strong> and back to <strong>A</strong>. Which requests change with it?</p>
-      <p class="subtle">The lab builds requests in memory. Nothing is sent or added to your receipts. Your pages and real form fields stay outside the lab.</p>
+      <h1 id="heading">Does the request follow the field?</h1>
+      <p id="intro"></p>
+      <p class="subtle">The lab builds requests in memory with two fictional addresses. Nothing is sent, read from your pages or added to receipts.</p>
     </section>
     <div class="line toolbar">
-      <p id="status" role="status">Preparing test cases…</p>
-      <button type="button" id="run">Run again</button>
+      <div id="modes" role="group" aria-label="Choose a test sequence">
+        <label><input type="radio" id="quickMode" name="sequence" autocomplete="off" checked><span>Quick test <small>3 passes</small></span></label>
+        <label><input type="radio" id="baselineMode" name="sequence" autocomplete="off"><span>Controlled test <small>5 passes</small></span></label>
+      </div>
+      <div class="line">
+        <p id="status" role="status">Preparing test cases…</p>
+        <button type="button" id="run">Run again</button>
+      </div>
     </div>
     <div id="experiment" hidden>
       <div id="cases" role="group" aria-label="Choose a test case">
         <button type="button" data-case="query">Field in URL</button>
+        <button type="button" data-case="variable" hidden>Varying baseline</button>
         <button type="button" data-case="independent">Independent copy</button>
         <button type="button" data-case="digest">SHA-256 hash</button>
         <button type="button" data-case="post">POST body</button>
@@ -48,15 +55,15 @@
         <label id="bodyOption" hidden><input type="checkbox" id="checkBody" autocomplete="off">
           Check the synthetic POST body in this lab
         </label>
-        <table aria-label="Field reads and request matches across three trials">
+        <table aria-label="Field reads and request matches by pass">
           <thead>
-            <tr><th scope="col">Test</th><th scope="col">Trial 1</th><th scope="col">Trial 2</th><th scope="col">Trial 3</th></tr>
+            <tr id="passHead"><th scope="col">Pass</th></tr>
           </thead>
           <tbody>
-            <tr id="inputRow"><th scope="row">Test field</th><td>A</td><td>B</td><td>A</td></tr>
-            <tr id="reads"><th scope="row">Field read</th><td></td><td></td><td></td></tr>
-            <tr id="method"><th scope="row">Request built</th><td></td><td></td><td></td></tr>
-            <tr id="matched"><th scope="row">Match</th><td></td><td></td><td></td></tr>
+            <tr id="inputRow"><th scope="row">Test field</th></tr>
+            <tr id="reads"><th scope="row">Field read</th></tr>
+            <tr id="method"><th scope="row">Method</th></tr>
+            <tr id="matched"><th scope="row">Match</th></tr>
           </tbody>
         </table>
         <div id="finding" role="status" aria-atomic="true">
@@ -73,6 +80,7 @@
       </details>
     </footer>
   </main>
+  <script src="repeat-test.js"></script>
   <script src="lab-engine.js"></script>
   <script src="lab.js"></script>
 </body>

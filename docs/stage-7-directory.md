@@ -1,6 +1,6 @@
 # Which company is associated with this request?
 
-Firefox, Chrome and Edge use the same [local directory](../extension/identify.js). Stage 7 recognises 20 request patterns, including [the 10 earlier patterns](receipts.md#endpoint-rules-in-version-1). The directory associates selected hosts with 12 service providers. Reference links open external sites only when selected.
+Firefox, Chrome and Edge use the same [local directory](../extension/identify.js). Stage 7 recognises 20 request patterns, including [the 10 earlier patterns](receipts.md#endpoint-rules-in-version-1). Stage 7 associated selected hosts with 12 service providers. See the [Stage 14 additions](#stage-14-provider-additions). Reference links open external sites only when selected.
 
 ## Reading the evidence
 
@@ -57,3 +57,13 @@ Each company profile has a name, an explanation, separate host and organisation 
 Lookups ignore case and a single terminal DNS dot. There is no company lookup by arbitrary domain suffix, IP address or text supplied in a receipt. An observed destination and a fixed endpoint code can enter a signed record. Company labels and links are local interpretations. The directory keeps no request paths or query values. Custom proxies, changed routes, other regional hosts and non-default ports can miss an endpoint match.
 
 To check changes offline, run `node --test tests/stage7-directory.test.mjs`. The tests use synthetic addresses and make no requests to these services.
+
+## Stage 14 provider additions
+
+These exact host associations were checked on 21 December 2026. They extend the original 12 providers to 15. They add no endpoint codes or blocking rules. Loading a resource cannot prove that code ran, data arrived or a specific organisation handled a transaction.
+
+| Host | Documented use | Separate organisational source |
+| --- | --- | --- |
+| js.stripe.com | [Stripe pricing tables](https://docs.stripe.com/payments/checkout/pricing-table) use scripts on this host. A match does not establish a payment. | [Stripe agreement](https://stripe.com/legal/ssa) lists its Australian entity. |
+| cdn.segment.com | [Twilio Segment](https://www.twilio.com/docs/segment/connections/sources/catalog/libraries/website/javascript/custom-proxy) documents its library and CDN separately from tracking calls. | [Twilio reported the Segment acquisition](https://www.twilio.com/en-us/press/releases/twilio-announces-fourth-quarter-and-full-year-2020-results0). |
+| connect.facebook.net | [Facebook SDK setup](https://developers.facebook.com/docs/javascript/quickstart/v2.2) uses this host. The hostname alone cannot establish a login or tracking event. | [Meta explains its company brand](https://about.fb.com/news/2021/10/facebook-company-is-now-meta/). |

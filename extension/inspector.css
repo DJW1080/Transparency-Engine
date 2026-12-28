@@ -22,6 +22,15 @@ h2 {font-size:24px}
 p {margin:.5em 0; max-width:84ch}
 #story,#empty p {font-size:17px; max-width:83ch}
 #gaps,#notice {background:#fff5e1; color:#793c0b; padding:9px 14px; border-radius:6px}
+#findings {list-style:none; padding:0; margin:12px 0; border-bottom:1px solid var(--line)}
+#findings li {display:flex; align-items:center; justify-content:space-between; gap:10px 20px;
+  border-top:1px solid var(--line); padding:13px 0; break-inside:avoid; overflow-wrap:anywhere}
+#findings p {margin:0}
+#findings span,.interpretation {color:var(--muted); font-size:14px}
+#findings span {display:block; margin-top:2px}
+#findings button {flex:none; max-width:36%; font-weight:600; color:var(--blue)}
+#findings button:hover,tr:focus {background:var(--soft)}
+tr:focus {outline:3px solid var(--blue); outline-offset:-3px}
 #bar {margin:24px 0 10px; display:flex; height:11px; border-radius:4px; overflow:hidden; gap:2px}
 .completed {--tone:#1264c6}
 .redirected {--tone:#7759bd}
@@ -73,6 +82,8 @@ td,th {border-top:1px solid var(--line); padding:8px 10px}
 th {color:#415b77; background:var(--soft)}
 footer {padding:22px 0; margin-top:34px; border-top:1px solid var(--line)}
 @media(max-width:700px) {
+  #findings li {flex-direction:column; align-items:start}
+  #findings button {max-width:100%}
   .brand span {display:none}
   .brand {gap:6px; font-size:14px}
   .card summary {grid-template-columns:minmax(0,1fr) 16px; gap:12px; padding:16px}
@@ -124,4 +135,153 @@ table {min-width:580px}
 }
 @media print {
   #historyStatus,#keep,#historyPanel,#deleteDialog {display:none}
+}
+
+#receiptOverview {margin-top:0}
+#compareToggle,#chooseComparison {color:var(--blue);font-weight:650}
+#compareToggle:hover,#chooseComparison:hover {background:var(--soft)}
+#comparisonPanel {margin-top:16px;border-top:1px solid var(--line);padding-top:20px;overflow-wrap:anywhere}
+#comparisonPanel [hidden] {display:none}
+.comparisonIntro,#comparisonStatus,#comparisonRefs {color:var(--muted);font-size:14px;max-width:none}
+.compareControls {margin:16px 0}
+#useComparison:enabled,#useBaseline:enabled {background:var(--blue);color:white;border-color:var(--blue)}
+#useComparison:disabled,#useBaseline:disabled {color:var(--muted);cursor:default}
+#repeatBaseline {border:1px solid var(--line);border-radius:9px;padding:12px 16px;margin-bottom:16px}
+#repeatBaseline summary {color:var(--blue);font-weight:650}
+#repeatBaseline p {margin-bottom:12px}
+#removeBaseline {color:var(--muted)}
+#comparisonError,#comparisonWarnings {background:#fff5e1;color:#793c0b;border-radius:7px;padding:10px 16px}
+#comparisonWarnings {padding-left:32px;font-size:14px}
+#comparisonSources,#comparisonKeys {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.withRepeat #comparisonSources,.withRepeat #comparisonKeys {grid-template-columns:repeat(3,minmax(0,1fr))}
+#comparisonSources>div {background:var(--soft);border-radius:9px;padding:14px 18px}
+#comparisonSources span,.comparisonGroup small {display:block;font-size:13px;color:var(--muted);margin-top:3px}
+.comparisonTools {margin-top:20px}
+#comparisonSummary,#comparisonEvidence h4 {margin:0}
+.comparisonTools label {display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer}
+.comparisonTools input {accent-color:var(--blue);width:17px;height:17px}
+#comparisonRows {margin-top:16px;border-top:1px solid var(--line)}
+.comparisonGroup {padding:16px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1.25fr) repeat(2,minmax(0,1fr));gap:12px}
+.withRepeat .comparisonGroup {grid-template-columns:minmax(0,1.25fr) repeat(3,minmax(0,1fr))}
+.changeLabel {display:table;color:#405c78;background:var(--soft);border-radius:4px;padding:2px 7px;font-weight:650;font-size:12px;margin-bottom:5px}
+[data-kind=changed] .changeLabel {color:#744300;background:#fff2cb}
+[data-kind=onlyA] .changeLabel {color:#64408b;background:#f3edfc}
+[data-kind=onlyB] .changeLabel {color:#096050;background:#dff6ef}
+[data-kind=varied] .changeLabel {color:#41566d;background:#e7edf3}
+.comparisonCount button {color:var(--blue);font-size:13px;font-weight:600;padding:5px 10px;margin-top:7px}
+#comparisonEvidence {grid-column:1/-1;min-width:0}
+#comparisonEvidence button {border:0;color:var(--blue);font-size:13px}
+#comparisonRefs {margin:20px 0 10px}
+#comparisonRefs summary {font-weight:600;color:var(--blue)}
+#comparisonKeys {color:var(--ink)}
+@media(max-width:700px) {
+  #comparisonSources,#comparisonKeys,.withRepeat #comparisonSources,.withRepeat #comparisonKeys {grid-template-columns:minmax(0,1fr)}
+  .comparisonGroup {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .withRepeat .comparisonGroup {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .comparisonGroup>div:first-child {grid-column:1/-1}
+  #compareHistory,#baselineHistory {flex:1 1 100%}
+}
+@media(max-width:480px) {
+  .withRepeat .comparisonGroup {grid-template-columns:minmax(0,1fr)}
+  .withRepeat .comparisonCount {display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px}
+  .withRepeat .comparisonCount small {grid-area:2/1}
+  .withRepeat .comparisonCount button {grid-area:1/2/3/3;align-self:center;margin-top:0}
+}
+@media print {
+  #compareToggle,#closeComparison,#comparisonEvidence button,.comparisonTools label,#repeatBaseline {display:none}
+  .comparisonGroup {break-inside:avoid}
+  .comparisonCount button {padding:0;border:none;color:inherit;text-align:left}
+}
+
+.destinationAction {margin:16px 0; padding:12px 16px; background:var(--soft); border-radius:8px}
+.destinationAction span {flex:1 1 350px; color:var(--muted)}
+.destinationAction button,#destinationHistory :is(button,summary) {color:var(--blue); font-weight:600}
+.destinationAction button:hover,#destinationHistory button:hover {border-color:var(--blue); background:var(--soft)}
+#destinationHistory {margin-top:16px; padding-top:20px; border-top:1px solid var(--line); overflow-wrap:anywhere}
+#destinationTitle {margin:4px 0}
+#destinationStatus {margin:12px 0; font-weight:600}
+.destinationWarnings {padding:10px 14px 10px 32px; color:#793c0b; background:#fff5e1; border-radius:7px; font-size:14px}
+.destinationCounts {display:flex; flex-wrap:wrap; gap:8px; margin:16px 0 10px}
+.destinationCounts div {flex:1 1 170px; padding:12px 16px; border-radius:8px; background:var(--soft); font-weight:550}
+.destinationCounts strong {font-size:22px; color:var(--blue); margin-right:4px}
+#destinationHistory p {max-width:none}
+#destinationHistory h3 {margin:20px 0 6px}
+.destinationMatch {padding:12px 0; border-top:1px solid var(--line)}
+.destinationMatch div {flex:1 1 420px}
+#destinationHistory small {display:block; color:var(--muted); margin-top:3px; font-size:13px}
+#destinationDetail details {font-size:14px; margin:12px 0}
+.destinationRows {display:flex; flex-wrap:wrap; gap:6px 16px; margin:16px 0 8px}
+.destinationRows a {padding:3px 0}
+.card summary:focus-visible {outline-offset:-4px}
+@media print {
+  #destinationHistory,.destinationAction {display:none}
+}
+
+/* The history overview is independent of any receipt behind it. */
+.discovering #historyPanel,.discovering #report,.discovering #empty {display:none}
+#discover {margin:18px 0; padding:16px; border-radius:10px; background:white}
+#findRecurring {background:var(--blue); color:white; font-weight:650; border-color:var(--blue)}
+#recurringPrivacy {font-size:14px; margin-bottom:0}
+.recurringItem {padding:14px 0; border-bottom:1px solid var(--line)}
+.recurringHost {color:var(--blue); font-weight:650; overflow-wrap:anywhere; text-align:left}
+.recurringItem span {color:var(--muted); font-size:14px}
+.recurringPage {margin-top:18px}
+#destinationHistory #reviewEvidence {
+  margin-top:10px; background:var(--blue); color:white; border-color:var(--blue)
+}
+#destinationHistory #reviewEvidence:hover {background:#004b99}
+#destinationHistory #reviewEvidence[aria-expanded=true] {color:var(--blue); background:white}
+#evidenceReview {margin-bottom:24px}
+#evidenceReview .evidenceTotal {font-size:17px; font-weight:600}
+.evidenceGroup {border:1px solid var(--line); border-radius:10px; margin-top:14px; padding:14px 16px}
+.evidenceGroup .line {border-bottom:1px solid var(--line); padding-bottom:12px; gap:6px}
+.evidenceGroup h4,#evidenceLinks h5 {margin:0; font-size:16px}
+.evidenceGroup .line span {
+  padding:3px 9px; border-radius:5px; background:var(--soft); font-size:13px; font-weight:600
+}
+.evidenceCounts {margin-top:12px; gap:8px}
+.evidenceCounts > span,.evidencePages span {font-size:14px; color:var(--muted)}
+.evidenceCounts > span {flex:0 0 148px}
+.evidenceCounts button {padding:7px 10px; text-align:left; font-variant-numeric:tabular-nums}
+.evidenceCounts strong {padding:1px 6px; margin-left:8px; background:var(--soft); color:var(--ink); border-radius:5px}
+#destinationHistory .evidenceCounts button[aria-expanded=true] {background:var(--blue); border-color:var(--blue); color:white}
+#evidenceLinks,#pairLinks {margin:14px -16px -14px; border-radius:0 0 10px 10px; padding:14px 16px; background:var(--soft)}
+#evidenceLinks p,#pairLinks p {margin:4px 0 12px; font-size:14px}
+.evidencePages {margin-top:14px}
+.evidencePages span {margin-right:auto}
+#destinationHistory .evidencePages button:disabled {color:var(--muted); opacity:.7; cursor:default}
+@media(max-width:600px) {
+  .evidenceCounts > span,.evidencePages span {flex-basis:100%}
+  .evidenceCounts button,.evidencePages button {overflow-wrap:anywhere}
+}
+#destinationHistory .provider,#destinationHistory .guide {border-radius:9px; background:var(--soft); padding:16px; margin:16px 0; overflow-wrap:anywhere}
+#destinationHistory .provider h3 {margin:0}
+#destinationHistory .guide summary {font-weight:650; color:var(--blue)}
+#destinationHistory .guide li {margin:6px 0}
+.destinationHeading {margin:24px 0 10px}
+#destinationHistory .destinationHeading h3 {margin:0}
+.saveComparison {flex:1 1 100%; min-width:0; padding:14px; background:var(--soft); border-radius:9px}
+.saveComparison > p:first-child {margin-top:0}
+.pairSides {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px}
+.pairSides label {font-weight:650}
+.pairSides small {font-weight:400}
+.pairSides select {display:block; width:100%; margin:4px 0; text-overflow:ellipsis}
+#destinationHistory #compareSelected:enabled {color:white; background:var(--blue); border-color:var(--blue)}
+#destinationHistory #compareSelected:disabled {color:var(--muted); cursor:default}
+#pairResults h4 {font-size:19px; margin:18px 0 8px}
+.pairGroup {border:1px solid var(--line); border-radius:10px; margin-top:14px; padding:14px 16px; background:white}
+.pairGroup h5,.pairGroup h6 {font-size:16px; margin:0}
+.pairGroup .changeLabel {margin:0}
+.pairGroup .observationChange {color:#744300; font-size:14px}
+.pairGroup .pairSides > div {border-top:1px solid var(--line); padding:10px 0 0}
+.pairGroup .evidenceCounts {display:grid; grid-template-columns:minmax(0,1fr); margin-top:8px}
+.pairGroup .evidenceCounts button {display:flex; align-items:center; justify-content:space-between; gap:6px}
+.pairGroup .evidenceCounts span {margin-top:4px}
+.rowExplanation {display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:12px; font-size:14px}
+.rowExplanation dt {font-weight:650}
+.rowExplanation dd {margin:0}
+@media(max-width:700px) {
+  .pairSides,.rowExplanation {grid-template-columns:minmax(0,1fr)}
+  .rowExplanation {gap:4px}
+  .rowExplanation dd {margin-bottom:8px}
 }

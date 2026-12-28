@@ -14,6 +14,12 @@
   // A host reference supports a service association. The second source
   // documents an organisation, separately from any network observation.
   const organisations = new Map([
+    ["Stripe", ["Stripe’s agreement lists Stripe Payments Australia Pty Ltd for Australia.",
+      "Stripe services agreement", "https://stripe.com/legal/ssa"]],
+    ["Twilio Segment", ["Twilio reported completing its acquisition of Segment in 2020.",
+      "Twilio annual results", "https://www.twilio.com/en-us/press/releases/twilio-announces-fourth-quarter-and-full-year-2020-results0"]],
+    ["Meta", ["Meta describes Facebook as one of the products under its company brand.",
+      "Meta company announcement", "https://about.fb.com/news/2021/10/facebook-company-is-now-meta/"]],
     ["Google", ["Alphabet Inc. lists Google LLC as a subsidiary in its 2025 filing.",
       "Alphabet subsidiary list", "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000018/googexhibit2101q42025.htm"]],
     ["LinkedIn", ["LinkedIn Corporation names Microsoft Corporation as its parent.",
@@ -40,15 +46,42 @@
       "PayPal corporate announcement", "https://investor.pypl.com/news-and-events/news-details/2026/PayPal-Announces-Strategic-Reorganization-to-Accelerate-Growth/default.aspx"]]
   ]);
 
-  function associate(hosts, name, note, source, url) {
+  function associate(hosts, name, note, source, url, checked = "2026-12-16") {
     const [text, title, link] = organisations.get(name);
     const organisation = Object.freeze({ text, source:title, url:link });
-    const profile = Object.freeze({ name, note, source, url, organisation, checked: "2026-12-16" });
+    const profile = Object.freeze({ name, note, source, url, organisation, checked });
     for (const host of hosts) companies.set(host, profile);
   }
 
   function company(host) {
     return companies.get(Policy.canonicalHost(host)) || null;
+  }
+
+  // Keep page comparison, an exact provider reference and a broader blocking
+  // rule independent. None identifies the party handling an individual request.
+  function destinationContext(host, site) {
+    const name = Policy.canonicalHost(host);
+    const page = Policy.canonicalHost(site);
+    const relation = !name || !page ? "unknown" : name === page ? "same" : "different";
+    const provider = companies.get(name)?.name || null;
+    const label = provider ? "Possible company match · " + provider : "Company unknown";
+    const result = (basis, explanation) => Object.freeze({company:provider, label, explanation, relation, basis});
+    if (!name) return result("unsupported", "This hostname cannot be checked in the local directory.");
+    const same = relation === "same" ? "This is the page’s hostname. " : "";
+    if (provider) {
+      const shared = relation === "different" && companies.get(page)?.name === provider;
+      const match = shared ? "Both hostnames match the same provider in the local directory." :
+        "The local directory links this exact hostname to a provider.";
+      return result("reviewed", same + match + " The recipient is unknown.");
+    }
+    if (directory.has(name)) {
+      return result("service", same + "The local directory suggests a service here. Its operator is unverified.");
+    }
+    if (Policy.classify(name)) {
+      return result("listed", same + "Only a broader domain rule matches. It cannot identify this host’s operator.");
+    }
+    return result("unknown", same + "No local company match." +
+      (relation === "different" ? " Different hostnames can belong to one company." : ""));
   }
 
   function add(hosts, name, area, note, source, url) {
@@ -112,6 +145,16 @@
 
   // Identify the organisation documenting the service. Neither the customer
   // using it nor the legal recipient of a particular request is identified.
+  associate(["js.stripe.com"], "Stripe",
+    "Stripe documents scripts here for embedded pricing tables. This request cannot establish a purchase or payment.",
+    "Stripe pricing tables", "https://docs.stripe.com/payments/checkout/pricing-table", "2026-12-21");
+  associate(["cdn.segment.com"], "Twilio Segment",
+    "Segment distributes its analytics library here. Loading a library cannot establish which events were reported.",
+    "Segment delivery documentation", "https://www.twilio.com/docs/segment/connections/sources/catalog/libraries/website/javascript/custom-proxy", "2026-12-21");
+  associate(["connect.facebook.net"], "Meta",
+    "Meta documents the Facebook JavaScript SDK here. The hostname alone cannot establish a login or a tracking event.",
+    "Facebook SDK quickstart", "https://developers.facebook.com/docs/javascript/quickstart/v2.2", "2026-12-21");
+
   associate(["analytics.google.com", "www.googletagmanager.com", "google-analytics.com",
     "googleadservices.com", "googlesyndication.com", "doubleclick.net"], "Google",
     "Google lists these domains for its measurement or advertising tools. The customer is unknown.",
@@ -307,6 +350,38 @@
       rule.methods.includes(request.method);
   }
 
+  // Only a compatible captured route supports advice about a specific feature.
+  // A host can serve unrelated features, even under the same provider.
+  const featureChecks = new Map([
+    ["Identity matching", "A reused identifier could link visits. Check each redirect for a change of destination."],
+    ["Measurement", "A service may measure visits or actions. Compare requests before and after changing a privacy setting."],
+    ["Advertising", "An ad tag could associate actions with a visit. Look for a separate event request after the script."],
+    ["Tag loading", "Tags can load more scripts. Look for later requests, keeping in mind that timing alone cannot link them."],
+    ["Sign-in tools", "Blocking this script could hide sign-in options. Check whether the prompt appeared before you chose to sign in."],
+    ["Payments", "Blocking this script could interrupt checkout. Check whether it appeared before you chose a payment method."],
+    ["Bot checks", "Blocking the challenge script could prevent a form from working. Avoid resubmitting the form to test."],
+    ["Media", "Check whether the player was requested before you pressed play. Blocking it could disable video controls."],
+    ["Diagnostics", "Look for a later error report. The script request alone cannot establish that an error was reported."],
+    ["Page resources", "Check for later font requests. Blocking the stylesheet could change how text appears."]
+  ]);
+
+  function reviewGuidance(event) {
+    if (event.type === "main_frame") return "Check the navigation and any redirect steps before judging the final destination.";
+    const rule = endpoints.get(event.endpoint);
+    if (applicable(rule, event.host, event) && featureChecks.has(rule.area)) return featureChecks.get(rule.area);
+    if (event.type === "beacon" || event.type === "ping") {
+      return "Compare when background reports appear with and without a harmless action. Timing alone cannot establish a cause.";
+    }
+    if (["POST", "PUT", "PATCH", "DELETE"].includes(event.method)) {
+      return "This method can change site data. Compare saved activity without submitting a form again.";
+    }
+    if (event.type === "script") return "Check for later requests. Blocking a script can also disable a page feature.";
+    if (event.type === "image" || event.type === "imageset") {
+      return "A visible image and a tracking pixel can look alike here. Check whether the request repeats on other pages.";
+    }
+    return "Compare saved visits for this hostname. Repetition alone cannot establish tracking.";
+  }
+
   function matchEndpoint(request, host) {
     for (const [code, rule] of endpoints) {
       if (!applicable(rule, host, request)) continue;
@@ -500,9 +575,10 @@
 
   function context(event) {
     if (event.type === "main_frame") return "Top-level navigation";
-    if (!event.initiator) return "Initiator unavailable";
-    return event.initiatorSource === "documentUrl" ? "Document · " + event.initiator :
-      "Initiator · " + event.initiator;
+    const host = observedHost(event.initiator);
+    if (!host) return "Initiator unavailable";
+    return event.initiatorSource === "documentUrl" ? "Document · " + host :
+      "Initiator · " + host;
   }
 
   function outcome(event) {
@@ -599,6 +675,7 @@
       }
       const host = observedHost(event?.host);
       if (event?.kind !== "request" || !outcomes.has(event.outcome) || !host ||
+          (event.initiator !== undefined && (event.initiator?.length > 255 || !observedHost(event.initiator))) ||
           ![event.method, event.type, event.time].every(s => typeof s === "string" && s.length <= 64)) {
         throw new Error("Unsupported request entry.");
       }
@@ -623,6 +700,6 @@
   }
   globalThis.RequestInspector = Object.freeze({
     version: 1, navigation, capture, matchesStep, recordStage, finish, summarise, coverage, outcomes, count, explain,
-    describe, company, context, outcome, chain, open, takePreview
+    describe, company, destinationContext, reviewGuidance, context, outcome, chain, open, takePreview
   });
 })();

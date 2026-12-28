@@ -1,0 +1,665 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="x-dns-prefetch-control" content="off">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-7cwws9GjVcvzXRsi1Z7s6jaSWSBHeVm6RxLjfDCD/AI=' 'sha256-SmxHtAkF2f1Yz5gXydG9yzasYDgNHfjws/RLY5zJbz8=' 'sha256-8tX6MunK/AzQmho8UkVSc2xudyK0a1bZReVIYBsDymo='; style-src 'sha256-tKB2zd2puMTjjAyviEnxLC4u7Ryi1Wm/S13G404Vd18=' 'sha256-Z8taJaHac5vYmuyw/oLn+gikJGp8N2kjWVL6DF53+us='; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Flow lab · Transparency Engine</title>
+  <style>:root {color-scheme:light; --ink:#10253d; --muted:#50657b; --line:#d7e1ec; --blue:#075bbd; --soft:#f1f6fc}
+* {box-sizing:border-box}
+body {margin:0; font:15px/1.5 system-ui,sans-serif; color:var(--ink)}
+.wrap {max-width:1050px; margin:auto; padding:0 clamp(16px,4vw,46px)}
+header {border-bottom:1px solid var(--line); padding:17px 0}
+.line,.brand,.controls,#outcomes {display:flex; flex-wrap:wrap; gap:10px; align-items:center}
+.line {justify-content:space-between}
+.brand {font-size:16px; font-weight:720; letter-spacing:-.3px}
+.brand span {font-weight:450; color:var(--muted); border-left:1px solid var(--line); padding-left:12px; margin-left:3px}
+svg {width:25px; color:var(--blue)}
+input,select,button {font:inherit; font-size:14px; background:white; color:inherit; border:1px solid #b5c6d9; padding:9px 12px; border-radius:7px; max-width:100%}
+button,summary,select {cursor:pointer}
+:focus-visible {outline:3px solid #1a7cf0; outline-offset:3px}
+#open {background:var(--blue); color:white; border:0; font-weight:600; padding-inline:16px}
+#open:hover {background:#004b99}
+section {margin-top:36px}
+.label,#origin,footer,.results {font-size:13px; color:var(--muted)}
+.label {font-weight:650; color:var(--blue)}
+h1,h2 {margin:0; line-height:1.2; letter-spacing:-.03em; overflow-wrap:anywhere}
+h1 {font-size:clamp(29px,5vw,43px); margin:8px 0 12px}
+h2 {font-size:24px}
+p {margin:.5em 0; max-width:84ch}
+#story,#empty p {font-size:17px; max-width:83ch}
+#gaps,#notice {background:#fff5e1; color:#793c0b; padding:9px 14px; border-radius:6px}
+#findings {list-style:none; padding:0; margin:12px 0; border-bottom:1px solid var(--line)}
+#findings li {display:flex; align-items:center; justify-content:space-between; gap:10px 20px;
+  border-top:1px solid var(--line); padding:13px 0; break-inside:avoid; overflow-wrap:anywhere}
+#findings p {margin:0}
+#findings span,.interpretation {color:var(--muted); font-size:14px}
+#findings span {display:block; margin-top:2px}
+#findings button {flex:none; max-width:36%; font-weight:600; color:var(--blue)}
+#findings button:hover,tr:focus {background:var(--soft)}
+tr:focus {outline:3px solid var(--blue); outline-offset:-3px}
+#bar {margin:24px 0 10px; display:flex; height:11px; border-radius:4px; overflow:hidden; gap:2px}
+.completed {--tone:#1264c6}
+.redirected {--tone:#7759bd}
+.cached {--tone:#218172}
+.cancelled,.failed {--tone:#bf4824}
+.unconfirmed {--tone:#697785}
+#bar span, .dot {background:var(--tone)}
+.dot {display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:7px}
+#outcomes {gap:4px; margin-inline:-8px}
+#outcomes button {border:1px solid transparent; padding:6px 8px}
+#outcomes button[aria-pressed=true] {border-color:var(--blue); background:var(--soft)}
+#outcomes button:hover, .card summary:hover {background:var(--soft)}
+#limits {font-size:14px; margin-top:12px; color:var(--muted)}
+#limits summary,a,#reset {color:var(--blue); font-weight:550}
+#reset {border:none; padding:0; font-size:13px}
+#companySection {margin-top:24px}
+#companySummary,#stageSummary {max-width:none; color:var(--muted); font-size:14px}
+#companies {display:flex; flex-wrap:wrap; gap:8px; margin-top:12px}
+#companies button {text-align:left; border-color:var(--line); padding:9px 14px}
+#companies strong,#companies span,.association {display:block; overflow-wrap:anywhere}
+#companies span,.association {color:var(--muted); font-size:13px; margin-top:3px}
+#companies button:hover {background:var(--soft)}
+#companies button[aria-pressed=true] {color:var(--blue); border-color:var(--blue); background:var(--soft)}
+#companies strong::after {content:" ✓"; visibility:hidden}
+#companies button[aria-pressed=true] strong::after {visibility:visible}
+.companyProfile {background:var(--soft); border-radius:6px; padding:12px 14px; overflow-wrap:anywhere}
+.companyProfile p {margin:4px 0}
+#stageSummary {margin:0 0 14px}
+.scrollHint {display:none}
+#explorer {margin-top:28px; padding-top:26px; border-top:1px solid var(--line)}
+.results {margin:12px 0}
+.card {border:1px solid var(--line); border-radius:10px; margin:0 0 12px; overflow:hidden}
+.card summary {display:grid; grid-template-columns:minmax(210px,1fr) minmax(0,1.9fr) 16px; gap:20px; align-items:start; padding:18px 20px; list-style:none}
+.card summary::-webkit-details-marker {display:none}
+.card summary::after {content:"+"; font-size:21px; color:var(--blue); line-height:1.2}
+.card[open] summary::after {content:"−"}
+.name,.host,.area,.stat {display:block}
+.name {font-size:17px; font-weight:680; line-height:1.25}
+.host {color:var(--muted); margin:4px 0 10px; font:13px/1.4 ui-monospace,monospace; overflow-wrap:anywhere}
+.area {display:inline-block; color:#234d81; background:#eaf2fc; font-size:12px; font-weight:650; padding:3px 8px; border-radius:5px}
+.stat {font-size:14px; font-weight:640; margin-bottom:6px}
+.note {color:#334d68; font-size:14px}
+.evidence {padding:0 20px 18px; font-size:14px}
+.evidence p {max-width:none}
+.more {color:var(--muted)}
+.table {overflow:auto; margin-top:14px}
+table {border-collapse:collapse; font:13px/1.45 system-ui,sans-serif; width:100%; white-space:nowrap; text-align:left; font-variant-numeric:tabular-nums}
+td,th {border-top:1px solid var(--line); padding:8px 10px}
+th {color:#415b77; background:var(--soft)}
+footer {padding:22px 0; margin-top:34px; border-top:1px solid var(--line)}
+@media(max-width:700px) {
+  #findings li {flex-direction:column; align-items:start}
+  #findings button {max-width:100%}
+  .brand span {display:none}
+  .brand {gap:6px; font-size:14px}
+  .card summary {grid-template-columns:minmax(0,1fr) 16px; gap:12px; padding:16px}
+  .card summary::after {grid-area:1/2}
+  .evidence {padding:0 16px 16px}
+  .controls {width:100%}
+  .controls>* {flex:1 1 155px; min-width:0}
+  .host {margin-bottom:5px}
+  #companies button {flex:1 1 132px; padding:8px 10px}
+  .scrollHint {display:block; color:var(--muted); font-size:13px}
+  #outcomes {gap:0}
+  section {margin-top:24px}
+}
+@media print {
+  button#open,#reset,.controls,#bar,.scrollHint {display:none}
+  .card {break-inside:avoid}
+  .card summary::after {display:none}
+  .wrap {max-width:none; padding:0}
+  .table {overflow:visible}
+  table {white-space:normal; font-size:10px}
+}
+.hits {display:block; color:#166358; font-size:13px; margin-top:7px; font-weight:600}
+.profile {margin:14px 0; padding-left:14px; border-left:3px solid #bcd6f7}
+.profile p {margin:4px 0}
+.path {background:var(--soft); border-radius:5px; padding:10px}
+td {vertical-align:top; white-space:normal; overflow-wrap:anywhere}
+td small {display:block; font-size:12px; color:var(--muted); margin-top:2px}
+table {min-width:580px}
+.path,.profile,.stat,.hits,.note {overflow-wrap:anywhere}
+#keep,#historyPanel {margin-top:20px; padding:16px 20px; background:var(--soft); border:1px solid var(--line); border-radius:10px}
+#historyPanel p,#historyPrivacy,#historyList small {max-width:none; color:var(--muted); font-size:14px}
+#historyPrivacy {margin:10px 0 0}
+#saveHistory,#showHistory[aria-expanded=true] {background:var(--blue); color:white; font-weight:600; border-color:transparent}
+#historyStatus {margin:18px 0; color:#284d74; font-weight:600}
+#historyStatus:empty {display:none}
+#historyList {margin:0; padding:0; list-style:none}
+#historyList li {padding:14px 0; border-top:1px solid var(--line); overflow-wrap:anywhere}
+#historyList li:last-child {padding-bottom:0}
+#historyList small {display:block}
+#historyList .historyGap {color:#853d09}
+#clearHistory,.removeHistory {color:#9f331b}
+#confirmDelete {background:#9f331b; color:white; border-color:transparent}
+#deleteDialog {max-width:min(420px,92vw); padding:24px; border:1px solid var(--line); border-radius:12px; color:var(--ink)}
+#deleteDialog p {margin:14px 0 20px}
+#deleteDialog::backdrop {background:#0c263672}
+@media(max-width:700px) {
+  #keep,#historyPanel {padding:14px}
+  #keep .controls label {flex:0 0 auto}
+}
+@media print {
+  #historyStatus,#keep,#historyPanel,#deleteDialog {display:none}
+}
+
+#receiptOverview {margin-top:0}
+#compareToggle,#chooseComparison {color:var(--blue);font-weight:650}
+#compareToggle:hover,#chooseComparison:hover {background:var(--soft)}
+#comparisonPanel {margin-top:16px;border-top:1px solid var(--line);padding-top:20px;overflow-wrap:anywhere}
+#comparisonPanel [hidden] {display:none}
+.comparisonIntro,#comparisonStatus,#comparisonRefs {color:var(--muted);font-size:14px;max-width:none}
+.compareControls {margin:16px 0}
+#useComparison:enabled,#useBaseline:enabled {background:var(--blue);color:white;border-color:var(--blue)}
+#useComparison:disabled,#useBaseline:disabled {color:var(--muted);cursor:default}
+#repeatBaseline {border:1px solid var(--line);border-radius:9px;padding:12px 16px;margin-bottom:16px}
+#repeatBaseline summary {color:var(--blue);font-weight:650}
+#repeatBaseline p {margin-bottom:12px}
+#removeBaseline {color:var(--muted)}
+#comparisonError,#comparisonWarnings {background:#fff5e1;color:#793c0b;border-radius:7px;padding:10px 16px}
+#comparisonWarnings {padding-left:32px;font-size:14px}
+#comparisonSources,#comparisonKeys {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.withRepeat #comparisonSources,.withRepeat #comparisonKeys {grid-template-columns:repeat(3,minmax(0,1fr))}
+#comparisonSources>div {background:var(--soft);border-radius:9px;padding:14px 18px}
+#comparisonSources span,.comparisonGroup small {display:block;font-size:13px;color:var(--muted);margin-top:3px}
+.comparisonTools {margin-top:20px}
+#comparisonSummary,#comparisonEvidence h4 {margin:0}
+.comparisonTools label {display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer}
+.comparisonTools input {accent-color:var(--blue);width:17px;height:17px}
+#comparisonRows {margin-top:16px;border-top:1px solid var(--line)}
+.comparisonGroup {padding:16px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1.25fr) repeat(2,minmax(0,1fr));gap:12px}
+.withRepeat .comparisonGroup {grid-template-columns:minmax(0,1.25fr) repeat(3,minmax(0,1fr))}
+.changeLabel {display:table;color:#405c78;background:var(--soft);border-radius:4px;padding:2px 7px;font-weight:650;font-size:12px;margin-bottom:5px}
+[data-kind=changed] .changeLabel {color:#744300;background:#fff2cb}
+[data-kind=onlyA] .changeLabel {color:#64408b;background:#f3edfc}
+[data-kind=onlyB] .changeLabel {color:#096050;background:#dff6ef}
+[data-kind=varied] .changeLabel {color:#41566d;background:#e7edf3}
+.comparisonCount button {color:var(--blue);font-size:13px;font-weight:600;padding:5px 10px;margin-top:7px}
+#comparisonEvidence {grid-column:1/-1;min-width:0}
+#comparisonEvidence button {border:0;color:var(--blue);font-size:13px}
+#comparisonRefs {margin:20px 0 10px}
+#comparisonRefs summary {font-weight:600;color:var(--blue)}
+#comparisonKeys {color:var(--ink)}
+@media(max-width:700px) {
+  #comparisonSources,#comparisonKeys,.withRepeat #comparisonSources,.withRepeat #comparisonKeys {grid-template-columns:minmax(0,1fr)}
+  .comparisonGroup {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .withRepeat .comparisonGroup {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .comparisonGroup>div:first-child {grid-column:1/-1}
+  #compareHistory,#baselineHistory {flex:1 1 100%}
+}
+@media(max-width:480px) {
+  .withRepeat .comparisonGroup {grid-template-columns:minmax(0,1fr)}
+  .withRepeat .comparisonCount {display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px}
+  .withRepeat .comparisonCount small {grid-area:2/1}
+  .withRepeat .comparisonCount button {grid-area:1/2/3/3;align-self:center;margin-top:0}
+}
+@media print {
+  #compareToggle,#closeComparison,#comparisonEvidence button,.comparisonTools label,#repeatBaseline {display:none}
+  .comparisonGroup {break-inside:avoid}
+  .comparisonCount button {padding:0;border:none;color:inherit;text-align:left}
+}
+</style>
+  <style>[hidden] {display:none !important}
+.local {font-size:13px; color:#116456; background:#e4f6f0; padding:5px 10px; border-radius:6px}
+#intro {font-size:17px}
+.subtle,#status {color:var(--muted); font-size:14px}
+.subtle {max-width:none}
+.toolbar {margin:27px 0 16px; padding-top:15px; border-top:1px solid var(--line); flex-wrap:nowrap}
+.toolbar .line {flex-wrap:nowrap}
+#modes {display:flex; flex-shrink:0; padding:3px; gap:2px; border:1px solid var(--line); border-radius:10px; background:var(--soft)}
+#modes label {display:flex; align-items:center; gap:8px; cursor:pointer; padding:8px 12px; font-size:14px; font-weight:630; color:#36526d; border:1px solid transparent; border-radius:7px}
+#modes small {display:block; font-size:12px; font-weight:450}
+#modes input {margin:0; accent-color:var(--blue); width:15px; height:15px}
+#modes label:has(:checked) {background:white; color:#034c9d; border-color:#9ec6f7; box-shadow:0 1px 3px #07326812}
+#modes label:hover {color:var(--blue)}
+#run {border:0; padding-inline:17px; background:var(--blue); color:#fff; font-weight:650; flex-shrink:0}
+#run:hover {background:#004b99}
+#run:disabled {opacity:.6; cursor:wait}
+#experiment {display:grid; grid-template-columns:minmax(190px,1fr) minmax(0,3fr); align-items:start; gap:24px}
+#cases {display:grid; gap:6px}
+#cases button {text-align:left; font-weight:560; border-color:transparent; padding:10px 14px}
+#cases button:hover {background:var(--soft)}
+#cases button[aria-pressed=true] {color:#034c9d; background:#e9f3ff; border-color:#9ec6f7}
+article {border:1px solid var(--line); padding:23px; border-radius:12px}
+#action {color:#354f69; font-size:15px; margin:.5em 0 1em}
+#bodyOption {display:flex; align-items:center; gap:8px; color:var(--blue); cursor:pointer; margin:13px 0; font-weight:600; font-size:14px}
+#checkBody {accent-color:var(--blue); width:17px; height:17px; margin:0; flex-shrink:0}
+table {min-width:0; table-layout:fixed; font-size:14px; white-space:normal}
+td,th {vertical-align:middle; padding:10px 8px; text-align:center; overflow-wrap:anywhere}
+th:first-child {width:31%; text-align:left}
+th {font-weight:600}
+tbody th {background:white; font-weight:500}
+tbody tr:last-child {border-bottom:1px solid var(--line)}
+#inputRow td,td.found {font-weight:700; color:#0655ad; font-size:16px}
+#experiment:not(.baseline) tbody td:nth-child(3),
+.baseline tbody td:is(:nth-child(4),:nth-child(5)) {background:#f6faff}
+.baseline th:first-child {width:24%}
+.baseline #passHead th:is(:nth-child(4),:nth-child(5)) {background:#dfedff; color:#034c9d}
+.baseline #passHead th:not(:first-child)::before {content:"Pass "; font-weight:450}
+.baseline:has(#finding[data-result=variable]) #matched td:nth-child(3) {background:#fff5e1; color:#773f12}
+#finding {background:var(--soft); color:#284e79; border-radius:8px; margin-top:19px; padding:14px 17px}
+#finding:is([data-result=follows],[data-result=literal],[data-result=sha256]) {background:#eaf8f4; color:#105949}
+#finding:is([data-result=unknown],[data-result=inconclusive],[data-result=variable]) {background:#fff5e1; color:#773f12}
+#explanation {font-size:14px; margin:4px 0 0}
+footer {margin-top:26px; font-size:14px}
+summary {color:var(--blue); font-weight:600}
+code {overflow-wrap:anywhere}
+@media(min-width:741px) and (max-height:800px){
+  section {margin-top:20px}
+  .toolbar {margin:15px 0 10px; padding-top:10px}
+  article {padding:17px}
+  td,th {padding-block:8px}
+  #finding {margin-top:12px; padding:11px 14px}
+}
+@media(max-width:740px){
+  #experiment {grid-template-columns:minmax(0,1fr); gap:16px}
+  #cases {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #cases button {border-color:var(--line); font-size:13px; padding:8px}
+  article {padding:16px}
+  td,th {font-size:13px; padding:8px 3px}
+  .local {display:none}
+  #status {font-size:13px}
+}
+@media(max-width:640px) {
+  .toolbar {flex-wrap:wrap; margin:18px 0 12px}
+  .toolbar .line,#modes {width:100%}
+  #modes label {flex:auto; font-size:13px; padding:6px; gap:6px; justify-content:center}
+  #intro {font-size:16px}
+  section {margin-top:20px}
+  #run {padding-inline:12px}
+}
+@media(max-width:500px) {
+  .baseline #passHead th:not(:first-child)::before {content:none}
+  .baseline th:first-child {width:25%}
+}
+@media(max-width:380px){
+  article {padding:12px}
+  td,th {font-size:12px; padding:8px 1px}
+  #matched td {font-size:11px}
+  #matched td.found {font-size:14px}
+}
+</style>
+</head>
+<body>
+  <header>
+    <div class="wrap line">
+      <div class="brand">
+        <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMDU2MGNmIiBzdHJva2Utd2lkdGg9IjIuMSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj4KICA8cGF0aCBkPSJNMTIgMS42IDIxIDV2Ni42YzAgNS00LjEgOC42LTkgMTAuOC00LjktMi4yLTktNS44LTktMTAuOFY1WiIvPgogIDxwYXRoIGQ9Im03LjYgMTEuNiAzLjEgMy4xIDUuOS02Ii8+Cjwvc3ZnPgo=" alt="" width="25" height="25">
+        Transparency Engine <span>Flow lab</span>
+      </div>
+      <strong class="local">Offline simulation</strong>
+    </div>
+  </header>
+  <main class="wrap">
+    <section aria-labelledby="heading">
+      <div class="label">Flow lab · Synthetic data only</div>
+      <h1 id="heading">Does the request follow the field?</h1>
+      <p id="intro"></p>
+      <p class="subtle">The lab builds requests in memory with two fictional addresses. Nothing is sent, read from your pages or added to receipts.</p>
+    </section>
+    <div class="line toolbar">
+      <div id="modes" role="group" aria-label="Choose a test sequence">
+        <label><input type="radio" id="quickMode" name="sequence" autocomplete="off"><span>Quick test <small>3 passes</small></span></label>
+        <label><input type="radio" id="baselineMode" name="sequence" autocomplete="off" checked><span>Controlled test <small>5 passes</small></span></label>
+      </div>
+      <div class="line">
+        <p id="status" role="status">Preparing test cases…</p>
+        <button type="button" id="run">Run again</button>
+      </div>
+    </div>
+    <div id="experiment" hidden>
+      <div id="cases" role="group" aria-label="Choose a test case">
+        <button type="button" data-case="query">Field in URL</button>
+        <button type="button" data-case="variable" hidden>Varying baseline</button>
+        <button type="button" data-case="independent">Independent copy</button>
+        <button type="button" data-case="digest">SHA-256 hash</button>
+        <button type="button" data-case="post">POST body</button>
+        <button type="button" data-case="noRead">Copy without a read</button>
+        <button type="button" data-case="readOnly">Read only</button>
+        <button type="button" data-case="unrelated">Unrelated request</button>
+        <button type="button" data-case="otherEncoding">Unknown encoding</button>
+      </div>
+      <article aria-labelledby="title">
+        <h2 id="title"></h2>
+        <p id="action"></p>
+        <label id="bodyOption" hidden><input type="checkbox" id="checkBody" autocomplete="off">
+          Check the synthetic POST body in this lab
+        </label>
+        <table aria-label="Field reads and request matches by pass">
+          <thead>
+            <tr id="passHead"><th scope="col">Pass</th></tr>
+          </thead>
+          <tbody>
+            <tr id="inputRow"><th scope="row">Test field</th></tr>
+            <tr id="reads"><th scope="row">Field read</th></tr>
+            <tr id="method"><th scope="row">Method</th></tr>
+            <tr id="matched"><th scope="row">Match</th></tr>
+          </tbody>
+        </table>
+        <div id="finding" role="status" aria-atomic="true">
+          <strong id="result"></strong>
+          <p id="explanation"></p>
+        </div>
+      </article>
+    </div>
+    <footer>
+      <details>
+        <summary>What can this test establish?</summary>
+        <p>Each run generates two random test addresses. The lab compares a URL parameter or an optional test body with those addresses and their SHA-256 hashes. A match alone cannot identify the source. A missed match can hide a transformation the lab does not recognise.</p>
+        <p>These controlled cases demonstrate how to investigate a possible connection. They cannot confirm delivery, storage or later use. For a separate browser test with a local receiving server, see <code>tests/flow_probe.py</code> in the project repository.</p>
+      </details>
+    </footer>
+  </main>
+  <script>// Trace and the offline lab generate independent, short-lived values.
+// No input from a page or the network is ever hashed here.
+(() => {
+  "use strict";
+  const generate = () => "te-" + crypto.randomUUID().replaceAll("-", "") + "@example.invalid";
+  async function hash(address) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(address));
+    return Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
+  }
+
+  async function prepare(baseline = false) {
+    const sequence = baseline ? "AABBA" : "ABA";
+    let a = generate(), b = generate();
+    while (b === a) b = generate();
+    let [ha, hb] = await Promise.all([hash(a), hash(b)]);
+    function address(pass) {
+      const label = sequence[pass - 1];
+      return label === "A" ? a : label === "B" ? b : "";
+    }
+    function check(url) {
+      if (!a || url.length > 8192) return "skipped";
+      let match = "none";
+      for (const value of new URL(url).searchParams.values()) {
+        const category = value === a ? "A" : value === b ? "B" :
+          value === ha ? "hA" : value === hb ? "hB" : null;
+        if (!category) continue;
+        if (match !== "none") return "mixed";
+        match = category;
+      }
+      return match;
+    }
+    return {sequence, address, check, classify:baseline ? classifyBaseline : classify,
+      erase() { a = b = ha = hb = ""; }};
+  }
+
+  function classify(passes, gap) {
+    if (gap || passes.length !== 3 || !passes.every(p => p.length === 1)) return "inconclusive";
+    const [[first], [middle], [last]] = passes;
+    if (first !== last) return "inconclusive";
+    if (first === "A" && middle === "B") return "literal";
+    if (first === "hA" && middle === "hB") return "sha256";
+    return first === middle && ["A","B","hA","hB"].includes(first) ? "fixed" : "inconclusive";
+  }
+
+  // A repeated baseline can expose variation even when the first, third
+  // and last pass alone would suggest a match. Never choose among duplicates.
+  function classifyBaseline(passes, gap = false) {
+    if (gap || passes.length !== 5) return "inconclusive";
+    const [first, repeat, changed, again, last] = passes;
+    if (first.length !== repeat.length) return "variable";
+    if (first.length !== 1 || [first[0],repeat[0]].some(v => v === "mixed" || v === "skipped")) {
+      return "inconclusive";
+    }
+    if (first[0] !== repeat[0]) return "variable";
+    if (again.length !== 1 || again[0] !== changed[0]) return "inconclusive";
+    return classify([first, changed, last], false);
+  }
+
+  globalThis.RepeatTest = Object.freeze({prepare, classify, classifyBaseline});
+})();
+</script>
+  <script>// Local experiment only. The source and requests are synthetic. No page context,
+// network transport or storage is available to the lab through this interface.
+(() => {
+  "use strict";
+  const target = "https://lab.invalid/example";
+  const hash = async value => {
+    const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+    return Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2, "0")).join("");
+  };
+  function query(value) {
+    const url = new URL(target);
+    url.searchParams.set("test", value);
+    return new Request(url);
+  }
+
+  function commonCases(a) {
+    return {
+      query: field => query(field.value),
+      independent: field => { void field.value; return query(a); },
+      digest: async field => query(await hash(field.value)),
+      post: field => new Request(target, { method: "POST", body: field.value })
+    };
+  }
+
+  async function build(marker, prepare, pass) {
+    let reads = 0;
+    const field = Object.freeze({ get value() { reads++; return marker; } });
+    const request = await prepare(field, pass);
+    return { reads, request };
+  }
+
+  // The analyser sees the observed reads and request, without knowing which
+  // branch built it. A miss cannot distinguish unrelated data from an encoding
+  // outside its dictionary.
+  async function trial(marker, prepare, known, checkBody) {
+    const {reads, request} = await build(marker, prepare);
+    let value;
+    if (request?.method === "GET") value = new URL(request.url).searchParams.get("test");
+    if (request?.method === "POST" && checkBody) value = await request.text();
+    const [match, encoding] = known.get(value) || [null, null];
+    return { reads, method: request?.method ?? null, match, encoding };
+  }
+
+  function compare(trials) {
+    if (!trials.some(t => t.method)) return "absent";
+    if (trials.every((t, i) => t.match === "ABA"[i])) return "follows";
+    if (trials.every(t => t.match && t.match === trials[0].match)) return "fixed";
+    return "unknown";
+  }
+
+  async function baseline(checkBody) {
+    const control = await RepeatTest.prepare(true);
+    try {
+      const cases = commonCases(control.address(1));
+      cases.variable = (field, pass) => pass === 2 ? cases.digest(field) : cases.query(field);
+      const rows = {};
+      for (const [id, prepare] of Object.entries(cases)) {
+        const trials = [], passes = [];
+        for (let pass = 1; pass <= control.sequence.length; pass++) {
+          const {reads, request} = await build(control.address(pass), prepare, pass);
+          let category = control.check(request.url);
+          // Only this lab can reveal the contents of its own synthetic POST.
+          if (checkBody && request.method === "POST") {
+            const body = await request.text();
+            category = body === control.address(1) ? "A" : body === control.address(3) ? "B" : "none";
+          }
+          passes.push([category]);
+          const match = {A:"A", B:"B", hA:"A", hB:"B"}[category] ?? null;
+          const encoding = !match ? null : category === match ? "literal" : "SHA-256";
+          trials.push({input:control.sequence[pass - 1], reads, method:request.method, match, encoding});
+        }
+        rows[id] = {trials, result:control.classify(passes)};
+      }
+      return rows;
+    } finally {
+      control.erase();
+    }
+  }
+
+  async function run(checkBody = false, mode = "quick") {
+    if (mode === "baseline") return baseline(checkBody === true);
+    const a = crypto.randomUUID() + "@lab.invalid";
+    const b = crypto.randomUUID() + "@lab.invalid";
+    const known = new Map([
+      [a, ["A", "literal"]], [b, ["B", "literal"]],
+      [await hash(a), ["A", "SHA-256"]], [await hash(b), ["B", "SHA-256"]]
+    ]);
+    const cases = {
+      ...commonCases(a),
+      noRead: () => query(a),
+      readOnly: field => { void field.value; },
+      unrelated: field => { void field.value; return query("unrelated"); },
+      otherEncoding: field => query(btoa(field.value))
+    };
+    const rows = {};
+    for (const [id, prepare] of Object.entries(cases)) {
+      const trials = [];
+      for (const marker of [a, b, a]) trials.push(await trial(marker, prepare, known, checkBody === true));
+      rows[id] = { trials, result: compare(trials) };
+    }
+    // Only categories leave the experiment. Never return identifiers or requests.
+    return rows;
+  }
+  globalThis.FlowLab = Object.freeze({ run });
+})();
+</script>
+  <script>(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const buttons = document.querySelectorAll("#cases button");
+  const labels = {
+    follows: "The match follows the field",
+    fixed: "The match stays at A",
+    absent: "No request was built",
+    unknown: "Connection unknown",
+    literal: "Address followed the changes",
+    sha256: "SHA-256 followed the changes",
+    variable: "Baseline varied",
+    inconclusive: "Inconclusive"
+  };
+  const examples = {
+    query: [
+      "The script reads the field and puts its value in a URL parameter.",
+      "The request changed to B and returned to A. Try Independent copy to see why a single match can mislead."
+    ],
+    independent: [
+      "The script reads the field, then builds the URL from a separate copy of A.",
+      "Even when the field changes to B, the request still uses A. Seeing the field read alone would miss this distinction."
+    ],
+    variable: [
+      "The script hashes the address on the second pass only.",
+      "The first two inputs are identical, yet the second match is a hash. Passes 1, 3 and 5 alone would hide this variation. Check the baseline before linking a change to the field."
+    ],
+    digest: [
+      "The script hashes the field with SHA-256 and puts the hash in the URL.",
+      "The lab recognised the hashes by calculating them from both test addresses. Even when the original address is absent, a repeatable hash can link requests."
+    ],
+    post: [
+      "The script puts the field in a plain-text POST body. The URL contains no marker.",
+      "The lab can inspect the POST bodies it built. Live Trace skips request bodies, so it would miss these matches."
+    ],
+    noRead: [
+      "The script puts a separate copy of A in each URL without reading the field.",
+      "Trials 1 and 3 happen to match the field. Here the value came from elsewhere, even though the address was identical."
+    ],
+    readOnly: [
+      "The script reads the field and stops.",
+      "A field read can be local. It gives no evidence of a transfer by itself."
+    ],
+    unrelated: [
+      "The script reads the field, then puts unrelated text in each URL.",
+      "We know the text was unrelated because we built this example. The matcher can only say it found no known marker. Try Unknown encoding for the same result with a different cause."
+    ],
+    otherEncoding: [
+      "The script encodes the field as Base64. The lab deliberately checks only plain values and SHA-256 hashes.",
+      "The URLs contain a transformed version of the field in all three trials. The matcher misses it every time. An unknown result leaves that possibility open."
+    ]
+  };
+  let selected = "query", rows, runCount = 0, generation = 0;
+
+  function show() {
+    const { trials, result } = rows[selected];
+    const [action, explanation] = examples[selected];
+    const bodyHidden = selected === "post" && !$("checkBody").checked;
+    for (const button of buttons) {
+      button.hidden = !Object.hasOwn(rows, button.dataset.case);
+      const active = button.dataset.case === selected;
+      button.setAttribute("aria-pressed", String(active));
+      if (active) $("title").textContent = button.textContent;
+    }
+    $("action").textContent = action;
+    $("bodyOption").hidden = selected !== "post";
+    for (const id of ["passHead", "inputRow", "reads", "method", "matched"]) {
+      const row = $(id);
+      row.replaceChildren(row.cells[0]);
+    }
+    trials.forEach((trial, index) => {
+      const header = document.createElement("th");
+      header.scope = "col";
+      header.textContent = index + 1;
+      $("passHead").append(header);
+      $("inputRow").insertCell().textContent = trial.input ?? "ABA"[index];
+      $("reads").insertCell().textContent = trial.reads ? "Yes" : "No";
+      $("method").insertCell().textContent = trial.method ?? "None";
+      const cell = $("matched").insertCell();
+      if (bodyHidden && trial.input) {
+        cell.textContent = "—";
+        cell.setAttribute("aria-label", "Body unchecked");
+        return;
+      }
+      const text = trial.encoding === "SHA-256" ? "Hash " + trial.match : trial.match;
+      cell.textContent = text || (bodyHidden ? "Unchecked" : trial.method ? "Unknown" : "N/A");
+      cell.classList.toggle("found", Boolean(trial.match));
+    });
+    $("finding").dataset.result = result;
+    $("result").textContent = labels[result];
+    const controlledQuery = selected === "query" && result === "literal";
+    $("explanation").textContent = bodyHidden ?
+      "Live Trace skips request bodies. Enable the lab check to reveal what the synthetic requests contain." :
+      controlledQuery ?
+        "Both baseline requests matched A. The next two matched B and the last returned to A. Try Varying baseline to see how three passes could miss a change." :
+        explanation;
+  }
+
+  async function run() {
+    const current = ++generation;
+    const baseline = $("baselineMode").checked;
+    $("run").disabled = $("checkBody").disabled = true;
+    try {
+      const next = await FlowLab.run($("checkBody").checked, baseline ? "baseline" : "quick");
+      if (current !== generation) return;
+      rows = next;
+      $("experiment").classList.toggle("baseline", baseline);
+      $("intro").textContent = baseline ?
+        "Use A twice to check the baseline, switch to B twice, then return to A." :
+        "Change a test email from A to B and back to A. Which requests change with it?";
+      show();
+      $("experiment").hidden = false;
+      const count = Object.keys(rows).length;
+      $("status").textContent = "Run " + ++runCount + " · " + count + " cases · " +
+        count * rows.query.trials.length + " trials · 0 requests sent";
+    } catch {
+      if (current !== generation) return;
+      $("experiment").hidden = true;
+      $("status").textContent = "The lab could not complete the test. Try running it again from the extension.";
+    } finally {
+      if (current === generation) $("run").disabled = $("checkBody").disabled = false;
+    }
+  }
+  for (const button of buttons) {
+    button.onclick = () => {
+      selected = button.dataset.case;
+      show();
+    };
+  }
+  $("run").onclick = $("checkBody").onchange = run;
+  $("quickMode").onchange = $("baselineMode").onchange = () => {
+    $("experiment").hidden = true;
+    selected = "query";
+    $("checkBody").checked = false;
+    run();
+  };
+  $("baselineMode").checked = $("baselineMode").defaultChecked;
+  $("checkBody").checked = false;
+  run();
+})();
+</script>
+</body>
+</html>

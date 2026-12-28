@@ -164,3 +164,18 @@ test("company facts use a separate local corporate source, including operators, 
   assert.match(profiles.get("Plausible").text,/Plausible Insights/);
   assert.match(profiles.get("LiveRamp").text,/November 2026/);
 });
+
+test("Stage 14 provider references never inherit subdomains or imply an endpoint", () => {
+  for (const [host,name] of [["js.stripe.com","Stripe"],["cdn.segment.com","Twilio Segment"],["connect.facebook.net","Meta"]]) {
+    const info = company(host);
+    assert.equal(info?.name,name);
+    assert.equal(info.checked,"2026-12-21");
+    assert.equal(company("tenant."+host),null);
+    assert.equal(company(host+".test"),null);
+    assert.equal(company(host.toUpperCase()+"."),info);
+    assert.match(info.url,/^https:\/\//);
+    assert.match(info.organisation.url,/^https:\/\//);
+    assert.notEqual(info.organisation.url,info.url);
+    assert.notEqual(describe({kind:"request",host,method:"GET",type:"script",endpoint:"gtm-loader"}).basis,"Endpoint match");
+  }
+});

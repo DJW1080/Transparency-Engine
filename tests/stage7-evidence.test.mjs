@@ -96,3 +96,53 @@ test("only explicit true flags on request rows count as stages, including partia
   assert.match(RequestEvidence.delivery({...old,outcome:"failed",sendStage:true}),/may already/);
   assert.match(RequestEvidence.delivery({...old,outcome:"cancelled"}),/cancelled/);
 });
+
+const explain = fields => RequestEvidence.explain({
+  kind:"request", host:"objects.test", type:"xmlhttprequest", method:"POST", ...fields
+});
+
+test("a failed POST after a response is still uncertain", () => {
+  const result = explain({outcome:"failed", sendStage:true, responseStage:true, body:"private-body"});
+  assert.match(result.observed, /POST.*objects\.test.*Prepared to send.*Response started.*Failed/i);
+  assert.match(result.possible, /form fields/i);
+  assert.match(result.unknown, /data may have passed/i);
+  assert.match(result.unknown, /contents.*unknown/i);
+  assert.match(result.next, /shield/i);
+  assert.doesNotMatch(JSON.stringify(result), /private-body|nothing left|prevented/i);
+});
+
+test("cache, HTTP errors and missing stage information retain their own limits", () => {
+  const hop = explain({outcome:"redirected", method:"GET", status:307, fromCache:true});
+  assert.match(hop.observed, /Redirected.*cached.*307/);
+  assert.match(hop.unknown, /no new transfer/);
+  assert.match(hop.next, /redirect/i);
+  const pending = explain({outcome:"unconfirmed", fromCache:true, responseStage:true});
+  assert.match(pending.observed, /Cache reported/i);
+  assert.match(pending.unknown, /final outcome is unknown/i);
+  const old = explain({outcome:"completed", status:404, sendStage:"yes"});
+  assert.match(old.observed, /Completed.*404/);
+  assert.doesNotMatch(old.observed, /Prepared to send/);
+  assert.match(old.unknown, /HTTP error/);
+  assert.match(old.unknown, /send or response signal/i);
+  assert.equal(RequestEvidence.explain({kind:"canvas"}), null);
+});
+
+test("an identified loader and a measurement request have separate possible uses", () => {
+  const loader = explain({host:"www.googletagmanager.com", method:"GET",
+    type:"script", endpoint:"gtm-loader", outcome:"completed"});
+  const report = explain({host:"analytics.google.com", endpoint:"ga4-collect", outcome:"completed"});
+  assert.match(loader.possible, /container ID/i);
+  assert.match(loader.unknown, /whether.*ran/i);
+  assert.match(report.possible, /event name/i);
+  assert.doesNotMatch(report.unknown, /whether.*ran/i);
+});
+
+test("a cached HTTP error keeps both the status explanation and the cache limit", () => {
+  for (const flags of [{outcome:"cached"}, {outcome:"cached", fromCache:true},
+                       {outcome:"completed", fromCache:true}]) {
+    const result = explain({...flags, status:404, method:"GET"});
+    assert.match(result.observed, /HTTP 404/);
+    assert.match(result.unknown, /HTTP error/);
+    assert.match(result.unknown, /no new transfer/);
+  }
+});

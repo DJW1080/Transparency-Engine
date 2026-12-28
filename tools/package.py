@@ -23,9 +23,12 @@ def source(path):
 # Every packaged asset is named explicitly. Test data and scratch files must
 # never enter an archive simply because they have a recognised extension.
 SHARED = ("policy.js", "canvas.js", "receipts.js", "shield.svg", "identify.js", "evidence.js", "previews.js", "navigation.js", "signals.js",
-              "inspector.html", "inspector.css", "inspector.js", "history.js", "receipt-insights.js",
-              "popup-insights.js", "popup-insights.css",
+              "inspector.html", "inspector.css", "inspector.js", "history.js", "compare.js", "comparison-view.js",
+              "destination-history.js", "destination-history-view.js",
+              "receipt-insights.js",
+              "popup-insights.js", "popup-insights.css", "map-model.js", "live-map.js", "live-map.css",
               "trace.html", "trace.css", "trace.js", "trace-bridge.js", "trace-page.js", "trace-log.js",
+              "trace-review.js", "trace-review-view.js", "repeat-test.js", "action-check.js",
               "aliases.html", "aliases.css", "aliases.js", "alias-store.js",
               "lab.html", "lab.css", "lab.js", "lab-engine.js")
 FIREFOX_FILES = SHARED + ("manifest.json", "background.js", "engine.js",
@@ -90,6 +93,7 @@ def package(browser="firefox"):
         files = chromium_files(browser)
     else:
         files = {name: source(FIREFOX / name) for name in FIREFOX_FILES}
+    files["LICENSE"] = source(ROOT / "LICENSE")
     manifest = json.loads(files["manifest.json"])
     required = {manifest["action"]["default_popup"], *manifest["icons"].values()}
     if browser in CHROMIUM:

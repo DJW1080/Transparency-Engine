@@ -2,6 +2,172 @@
 
 Open the shield to see a page's network activity and canvas signals, change protection and save a signed receipt. The Firefox, Chrome and Microsoft Edge desktop pilots run locally without an account. Each browser profile has its own settings and signing key.
 
+## 1.0.0 · Stages 23–27
+
+[Firefox](output/transparency-engine-1.0.0-firefox.zip) · [Chrome](output/transparency-engine-1.0.0-chrome.zip) · [Edge](output/transparency-engine-1.0.0-edge.zip) · [Installation and local test](docs/store/reviewer-guide.md) · [Checks and hashes](docs/stage-27.md) · [Privacy](docs/privacy.md)
+
+[Install Firefox 1.0.0 from Mozilla](https://addons.mozilla.org/en-US/firefox/addon/transparency-engine/). The ZIPs above are unsigned desktop builds. Open the shield and choose **Expand**. [Filter the live map](docs/stage-23.md) by hostname, possible company, redirect or failure. Pick a request to see the browser response, [why a provider might match](docs/stage-25.md) and what to check next. [Open details follow the reviewed page](docs/stage-26.md).
+
+**Trace** offers two new [optional checks](docs/stage-24.md) for device capabilities and element layout. Both start off. Reports identify the API and time. Ordinary layout code can trigger these calls, so a read alone cannot establish fingerprinting.
+
+![The map shows the selected image request, a separate canvas report and what remains unknown.](docs/screenshots/stage-27-evidence.png)
+
+## Stage 22 · Live trace map
+
+**0.22.0 unsigned desktop test builds** · [Firefox](output/transparency-engine-0.22.0-firefox.zip) · [Chrome](output/transparency-engine-0.22.0-chrome.zip) · [Edge](output/transparency-engine-0.22.0-edge.zip)
+
+Open the shield to see the current tab’s requests grouped by destination. Choose **Expand** to keep watching the original tab while you use the site. Select a hostname and a request to see the evidence, follow a recorded redirect or review a tab block. **Replay** steps through retained events without repeating an action.
+
+The map separates page reports from browser requests. A nearby request cannot establish that a page sent a drawing or a field value.
+
+[Install and try the local example](docs/stage-22.md) · [Checks and hashes](docs/stage-22-validation.md) · [Windows results](docs/stage-22-validation.md#windows) · [Privacy](docs/privacy.md)
+
+![The live trace map groups browser requests and shows the selected image request’s evidence.](docs/screenshots/stage-22-map.png)
+
+## Stage 21 · What happened on this page?
+
+**0.21.0 unsigned desktop test builds** · [Firefox](output/transparency-engine-0.21.0-firefox.zip) · [Chrome](output/transparency-engine-0.21.0-chrome.zip) · [Edge](output/transparency-engine-0.21.0-edge.zip)
+
+Open the shield and choose **Page summary**. See what the page reported reading and which hosts appeared in browser requests. Choose a destination to check the original rows, possible company matches and available tab controls.
+
+In the local example, the page reported reading a drawing. The browser recorded one page load and two image requests. Nothing in those counts shows that the drawing was sent.
+
+In **Trace → Check one action**, a request that appears to start after its receipt stops the check. You can inspect the [timing warning](docs/stage-21-timing.md) and the unassigned request before choosing **Clear rows and restart**. Trace never repeats your action.
+
+[Try the example](docs/stage-21.md) · [Checks and hashes](docs/stage-21-validation.md) · [Windows results](docs/stage-21-validation.md#windows-verification) · [Usability pilot](docs/stage-21-pilot.md) · [Privacy](docs/privacy.md)
+
+![The page summary separates a drawing read from three requests across two hosts.](docs/screenshots/stage-21-summary.png)
+
+## Stage 20 · What did the page do around my action?
+
+**0.20.0 unsigned desktop test builds** · [Firefox](output/transparency-engine-0.20.0-firefox.zip) · [Chrome](output/transparency-engine-0.20.0-chrome.zip) · [Edge](output/transparency-engine-0.20.0-edge.zip)
+
+In **Trace**, enable a read option and start a watch. Choose **Mark & go to tab**, try one action, then choose **Compare activity**. Page reports and browser requests appear separately. **Inspect first** points to a change worth checking. Open any nonzero count to see its original rows and nearby activity.
+
+This local example shows a field read and a fetch call on both sides of the mark. The browser saw one request each time. Only the second matched the generated test address. Timing cannot identify the source field or prove delivery.
+
+[Try both examples](docs/stage-20.md) · [Checks and hashes](docs/stage-20-validation.md) · [Windows results](docs/stage-20-validation.md#windows-verification) · [Pilot guide](docs/stage-20-pilot.md) · [Privacy](docs/privacy.md)
+
+![One request on each side of the mark. The generated test address matches only after the mark.](docs/screenshots/stage-20-comparison.png)
+
+## Stage 19 · What changed after the mark?
+
+**0.19.0 unsigned desktop test builds** · [Firefox](output/transparency-engine-0.19.0-firefox.zip) · [Chrome](output/transparency-engine-0.19.0-chrome.zip) · [Edge](output/transparency-engine-0.19.0-edge.zip)
+
+In **Trace**, choose **Mark & go to tab**, do one thing on the page, then choose **Compare requests**. Select a nonzero count to inspect every contributing request and its redirect steps. The comparison includes rows hidden by the timeline filter.
+
+In this local example the browser reported one request to `127.0.0.1` in each period. Before the mark, a query value matched a fictional address. After the mark, a query value matched its SHA-256 hash. The counts alone would have hidden that difference. Only the local receiver can confirm what arrived.
+
+[Try the example](docs/stage-19.md) · [Checks and hashes](docs/stage-19-validation.md) · [Windows results](docs/stage-19-validation.md#windows-verification) · [Pilot guide](docs/stage-19-pilot.md) · [Privacy](docs/privacy.md)
+
+![Two destinations each have one request before and after the mark. At the second destination an address match changes to a SHA-256 match.](docs/screenshots/stage-19-comparison.png)
+
+## Stage 18 · Where did my test address appear?
+
+**0.18.0 unsigned desktop test builds** · [Firefox](output/transparency-engine-0.18.0-firefox.zip) · [Chrome](output/transparency-engine-0.18.0-chrome.zip) · [Edge](output/transparency-engine-0.18.0-edge.zip)
+
+Start a five-minute **Trace** and choose **Review destinations** to see every retained request grouped by hostname, even when the timeline is filtered. Select a destination to open its original rows and follow redirects.
+
+On a test page you control, turn on **Follow a generated test address** and **Also check its SHA-256 hash** before starting. In this fictional example, one request contained the address and the next contained its hash. Only the separate local receiver can confirm what arrived in the exercise.
+
+[Try the local example](docs/stage-18.md) · [Test results and checksums](docs/stage-18-validation.md) · [Windows results](docs/stage-18-validation.md#windows-verification) · [Pilot guide](docs/stage-18-pilot.md) · [Privacy](docs/privacy.md)
+
+![Fictional Trace watch with an address match at media.test and a SHA-256 match at cdn.test](docs/screenshots/stage-18-destinations.png)
+
+## Stage 17 · What happened around this read?
+
+**0.17.0 unsigned desktop test builds** · [Firefox](output/transparency-engine-0.17.0-firefox.zip) · [Chrome](output/transparency-engine-0.17.0-chrome.zip) · [Edge](output/transparency-engine-0.17.0-edge.zip)
+
+Open **Trace** and start an ordinary five-minute watch. Select a reported read, choose **Review nearby requests** and open a destination. Or select a request to review nearby reads and script calls. **Review redirect steps** shows each browser-linked request with its own query result. A match can locate a generated test address in a URL. It cannot establish the source field or confirm delivery.
+
+[Try the two local examples](docs/stage-17.md) · [Verification and limits](docs/stage-17-validation.md) · [Windows results](docs/stage-17-validation.md#windows-verification) · [Pilot guide](docs/stage-17-pilot.md)
+
+![Fictional example with one exact match at the first redirect step only](docs/screenshots/stage-17-redirect.png)
+
+## Stage 16 · What changed at this destination?
+
+[Install Firefox 0.16.0 from Mozilla](https://addons.mozilla.org/en-US/firefox/addon/transparency-engine/) · [GitHub prerelease](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.16.0) · [Windows results](docs/stage-16-validation.md#windows-verification)
+
+**0.16.0 unsigned desktop builds** · [Firefox](output/transparency-engine-0.16.0-firefox.zip) · [Chrome](output/transparency-engine-0.16.0-chrome.zip) · [Edge](output/transparency-engine-0.16.0-edge.zip)
+
+Choose a destination in **Inspect → Find in saved receipts**, then **Compare two saves** for one page hostname. Follow a difference back to its signed rows. Each explanation separates what the browser recorded, what the request could reveal and what remains unknown.
+
+To check a live page, open **Tab protections** in the shield. Review its blocks and temporary allowance together. Choosing a saved receipt never changes a rule.
+
+[Try the local example](docs/stage-16.md) · [Validation](docs/stage-16-validation.md) · [Pilot guide](docs/stage-16-pilot.md) · [Privacy](docs/privacy.md)
+
+![Comparing media.test on shop.test. Save 9 has two image rows and save 12 has one. The time ranges overlap and save 9 is partial.](docs/screenshots/stage-16-comparison.png)
+
+## Stage 15 · Check what happened to a request
+
+**0.15.0 unsigned desktop candidates** · [Firefox](output/transparency-engine-0.15.0-firefox.zip) · [Chrome](output/transparency-engine-0.15.0-chrome.zip) · [Edge](output/transparency-engine-0.15.0-edge.zip)
+
+In **Inspect → Local history → Find recurring destinations**, choose a hostname and select **Review request evidence**. You can also start from **Find in saved receipts** on a destination you recognise.
+
+In this example, the browser recorded three completions on one page and a failure on another. Choose **Failed 1 → Receipt 7 · Row 5** to see the original observation. A request can fail after data leaves the browser. Completion alone cannot establish who received it.
+
+[Install and try it](docs/stage-15.md) · [Checks and hashes](docs/stage-15-validation.md) · [Pilot guide](docs/stage-15-pilot.md) · [Privacy](docs/privacy.md)
+
+[Windows results](docs/stage-15-validation.md#windows-verification) · All eight Firefox, Chrome and Edge configurations passed the full 0.15.0 suite on the first attempt. The earlier Edge 159 timing and Chrome 159 observer failures did not recur. Their causes remain open.
+
+![Request evidence for media.test with one failure on other.test and three completions on shop.test](docs/screenshots/stage-15-evidence.png)
+
+## Stage 14 · Investigate a recurring destination
+
+**0.14.0 unsigned desktop builds** · [Firefox](output/transparency-engine-0.14.0-firefox.zip) · [Chrome](output/transparency-engine-0.14.0-chrome.zip) · [Edge](output/transparency-engine-0.14.0-edge.zip)
+
+Choose **Inspect → Local history → Find recurring destinations** to see which exact hosts appear under more than one saved page hostname. Check the original rows and the source for any provider association. Repeated requests alone cannot prove tracking or delivery.
+
+On your own test page, choose **Find on this page** in the shield to select a current GET image, try a tab block and undo it. The extension never applies a rule from a saved receipt.
+
+[Install and try the fictional shop](docs/stage-14.md) · [Checks and hashes](docs/stage-14-validation.md) · [Pilot guide](docs/stage-14-pilot.md) · [Privacy](docs/privacy.md)
+
+[Windows results](docs/stage-14-validation.md#windows-verification) · All eight configurations passed the Stage 14 checks on the first attempt. The full suite passed after retries on Chrome 159 and Edge 159. The observer and timing failures remain under investigation.
+
+![Two recurring destinations in four verified receipts](docs/screenshots/stage-14-recurring.png)
+
+## Stage 13 · Where else did I see this destination?
+
+**0.13.0 unsigned desktop builds** · [Firefox](output/transparency-engine-0.13.0-firefox.zip) · [Chrome](output/transparency-engine-0.13.0-chrome.zip) · [Edge](output/transparency-engine-0.13.0-edge.zip)
+
+Open **Inspect**, expand a destination and choose **Find in saved receipts**. See which pages in this profile’s saved history made requests to the exact same hostname. Select a receipt and a row number to check what the browser observed. You decide which snapshots to save. Searching changes no protection settings.
+
+In this fictional example four rows match across three receipts from two page hostnames. Two saves can contain the same request. The result cannot tell you how many times you visited, whether a server received data or whether anyone linked the activity.
+
+[Install and try two local pages](docs/stage-13.md) · [Validation and checksums](docs/stage-13-validation.md) · [Pilot guide](docs/stage-13-pilot.md) · [Privacy](docs/privacy.md)
+
+[Windows results](docs/stage-13-validation.md#windows-verification) · All eight configurations passed the new search on the first attempt. The full suite passed after retries on Firefox 162 and Edge 159.
+
+![Saved destination search for media.test showing a partial receipt and an excluded save](docs/screenshots/stage-13-destination.png)
+
+## Stage 12 · What changed during one action?
+
+**0.12.0 unsigned desktop builds** · [Firefox](output/transparency-engine-0.12.0-firefox.zip) · [Chrome](output/transparency-engine-0.12.0-chrome.zip) · [Edge](output/transparency-engine-0.12.0-edge.zip)
+
+[Load the matching ZIP](docs/stage-12.md#install-for-testing) in a separate test profile. Use Firefox 153+ for the full comparison, or Chrome or Edge 145+. Firefox 140 can show observations with an inconclusive result.
+
+Choose **Trace → Check one action**. Watch two quiet periods, then try one harmless action on the same page. Select a count to inspect the original requests. The comparison separates patterns that were already varying from changes during your action. A difference in timing cannot prove cause or delivery.
+
+[Try the fictional shop](docs/tracing.md#check-one-action) · [Read the results](docs/stage-12.md#how-to-decide-what-changed) · [Validation and checksums](docs/stage-12-validation.md) · [Pilot guide](docs/stage-12-pilot.md) · [Privacy](docs/privacy.md)
+
+[Windows results](docs/stage-12-validation.md#windows-verification) · All eight configurations passed on Windows Server 2025. Edge 145 passed on retry after timing warnings in the five-pass address test.
+
+![The local shop showed a single image and a single stock request only during the action period.](docs/screenshots/stage-12-check.png)
+
+## Stage 11 · Try a tab block and check the result
+
+[Download v0.11.0](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.11.0) for [Firefox](https://github.com/DJW1080/Transparency-Engine/releases/download/v0.11.0/transparency-engine-0.11.0-firefox.zip), [Chrome](https://github.com/DJW1080/Transparency-Engine/releases/download/v0.11.0/transparency-engine-0.11.0-chrome.zip) or [Edge](https://github.com/DJW1080/Transparency-Engine/releases/download/v0.11.0/transparency-engine-0.11.0-edge.zip). These unsigned desktop builds are for separate test profiles.
+
+[Install and try the local exercise](docs/stage-11.md) · [Screenshots](docs/stage-11.md#reading-the-shield) · [ZIP checksums](docs/stage-11.md#package-checks)
+
+Before entering details, choose a request in the shield and review its destination. **Block in this tab** lets you limit future matches. Try a harmless action again and reopen the shield. Open the matching rows, then choose **Undo block** to remove the rule. The extension never replays a request for you.
+
+In our fictional shop the image arrived once before the block, zero times during it and once after undo. The shop could still check stock each time. Only the local test server could confirm those counts. **A failed request can still reach a server.**
+
+[Advanced Trace checks](docs/tracing.md) now flag route changes. [Check an alias](docs/tracing.md#check-an-alias) can draft a private follow-up for you to review. The [signed receiver experiment](docs/receiver-lab.md) runs separately. [Test results](docs/stage-11-validation.md) · [Pilot guide](docs/stage-11-pilot.md) · [Privacy](docs/privacy.md)
+
+[Windows results](docs/stage-11-validation.md#windows-verification) · All eight configurations passed on Windows Server 2025. The two Edge 159 jobs needed a retry after timing warnings.
+
 ## Stage 10 in action
 
 [Download v0.10.0](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.10.0) for Firefox, Chrome and Microsoft Edge. Choose the ZIP for your browser under **Assets**. These unsigned desktop builds are for separate test profiles.
@@ -21,18 +187,44 @@ Open the shield to see a page's network activity and canvas signals, change prot
 
 See how to [follow an image redirect in Edge](docs/screenshots.md#edge) or [find differences between three signed receipts](docs/screenshots.md#compare-receipts).
 
-These screenshots use the [v0.10.0 test builds](https://github.com/DJW1080/Transparency-Engine/blob/v0.10.0/docs/stage-10.md#install-in-an-isolated-desktop-profile). The extension source on `main` is still v0.7.1.
+## Stage 10 · Does the change repeat?
+
+[Installation and examples](docs/stage-10.md) · [ZIP checksums](docs/stage-10.md#local-verification) · [Windows results](docs/stage-10.md#windows-verification) · [Privacy](docs/privacy.md)
+
+- **Trace → Start controlled test** checks five passes on a page you control. Repeat fictional address A twice, try B twice and return to A. See which request patterns follow the value or its SHA-256 digest, which vary at baseline and which remain unclear. Open a row for its destination, outcome and available company evidence.
+- **Inspect → Compare receipts → Check an unchanged visit** adds a second unchanged visit between A and B. The inspector verifies each signature locally and separates ordinary variation from changes in B.
+- [Practise offline](output/Controlled-test-demo.html) or [compare three fictional receipts](output/Compare-receipts-demo.html). Open these HTML files locally. The simulations make no external requests.
+
+## Stage 9 · Compare two signed receipts
+
+**0.9.0 previous candidate** · [Stage 9 ZIPs and instructions](docs/stage-9.md). The previous GitHub release was [v0.7.1](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.7.1).
+
+Choose **Inspect → Compare receipts** to see how two records for the same site differ. Select a count on either side to open the original signed rows. Matching totals can hide a new destination or a changed outcome. The comparison cannot establish cause, consent or delivery.
+
+- [Walkthrough, scope and test results](docs/stage-9.md) · [Original brief and product research](docs/stage-9-research.md)
+- Run `node tools/receipt-demo.mjs` and open `output/Compare-receipts-demo.html` for a self-contained example with fictional data. The demo works offline without installation.
+- To examine your own signed JSON files offline, open [the Inspector](extension/inspector.html) directly from your local copy.
+
+## Stage 8 · Does the request change with the address?
+
+**0.8.0 test candidate** for [Firefox](#firefox-080), [Chrome](#chrome-080) and [Microsoft Edge](#microsoft-edge-080). These unsigned builds are for desktop test profiles. For the full repeat comparison use Firefox 153+, Chrome 145+ or Edge 145+.
+
+- **Shield → Trace ↗ → Repeat a test** compares three passes using fictional addresses A, B and A again. It can distinguish a changing query value or SHA-256 digest from an unchanged copy. [Try the local exercise](docs/tracing.md#repeat-a-test-with-two-fictional-addresses).
+- **Shield → Inspect** shows missing coverage, totals and up to three findings. **View rows** opens the original evidence, even after filtering or sorting. The same numbers appear in print and verified saved receipts.
+- A browser match cannot establish delivery or later use. The local exercise has a separate receiver for confirmation. Live test values and matches stay out of signed receipts.
+
+![Example result from the local exercise](docs/store/images/chrome-repeat.png)
+
+[Validation and ZIP checksums](docs/stage-8-validation.md) · [Privacy](docs/privacy.md) · [Australian pilot](docs/stage-8-pilot.md) · [Implementation plan](docs/stage-8.md)
 
 ## Stage 7 · Which company and what evidence?
-
-**[Download 0.7.1 on GitHub](https://github.com/DJW1080/Transparency-Engine/releases/tag/v0.7.1)** for [Firefox](#firefox-071), [Chrome](#chrome-071) or [Microsoft Edge](#microsoft-edge-071). Choose the ZIP named for your browser under **Assets**. These unsigned desktop test builds share an on-device directory and keep the permissions from 0.6.0.
 
 - **Inspect → Company matches** groups destinations by reviewed provider. Select a company or **No company match**, filter the results by browser stage, then expand a host to check the sources. Search also covers documented parent companies. A host association cannot identify who received the data.
 - **Prepared to send** and **Response started** are separate browser observations. When available, these now appear in ordinary signed snapshots, independently of Trace. Older JSON files still verify. Neither signal confirms the contents or server use.
 - **Trace ↗ → Follow a generated test address** looks for an exact match in a URL query on a page you control. This separate opt-in keeps the generated address and match results out of signed snapshots. [Try the two local cases](docs/stage-7.md#follow-a-test-address).
 - The [directory](docs/stage-7-directory.md) covers 20 endpoint patterns and 12 providers. The [seven Standard blocking rules](docs/trackers.md) are unchanged.
 
-See the [Stage 7 guide](docs/stage-7.md) for privacy limits and an explanation of the evidence. The [0.7.1 retest](docs/stage-7-retest.md) covers the twelve [0.7.0 audit findings](docs/code-audit-0.7.0.md). Use the 0.7.1 packages below for testing.
+See the [Stage 7 guide](docs/stage-7.md) for privacy limits and an explanation of the evidence. The [0.7.1 retest](docs/stage-7-retest.md) covers the twelve [0.7.0 audit findings](docs/code-audit-0.7.0.md).
 
 ## Stage 6 · What left the page?
 
@@ -69,15 +261,15 @@ Select **Inspect** to sign a snapshot on this device and open it in a new tab. E
 
 To try a redirect safely, run `python3 tests/fixture.py`, open [the local test page](http://localhost:8765/) in Standard mode and click **Load a cacheable image through a redirect**. Choose **Inspect → Redirect chains**. The image should show HTTP 307 followed by HTTP 200 with a shared chain number. Browser caching can change what appears on a repeat visit.
 
-## Microsoft Edge 0.7.1
+## Microsoft Edge 0.8.0
 
-Extract the [Edge test ZIP](output/transparency-engine-0.7.1-edge.zip) or use the generated `output/edge` folder. In a separate desktop Edge profile, open `edge://extensions`, enable **Developer mode** and choose **Load unpacked**. Select the folder containing `manifest.json`. Reload an ordinary website and open the shield.
+Extract the [Edge test ZIP](output/transparency-engine-0.8.0-edge.zip) or use the generated `output/edge` folder. In a separate desktop Edge profile, open `edge://extensions`, enable **Developer mode** and choose **Load unpacked**. Select the folder containing `manifest.json`. Reload an ordinary website and open the shield.
 
 Edge shares Chrome’s **Allow in this tab** behaviour. Matching GET requests may repeat until you revoke the exception. Use the Edge package for receipts labelled **Microsoft Edge**. See the [Edge testing guide](docs/edge.md).
 
-## Chrome 0.7.1
+## Chrome 0.8.0
 
-Use the [Chrome test ZIP](output/transparency-engine-0.7.1-chrome.zip) for desktop Chrome 145 or later in a separate test profile. This local pilot requires Developer mode.
+Use the [Chrome test ZIP](output/transparency-engine-0.8.0-chrome.zip) for desktop Chrome 145 or later in a separate test profile. This local pilot requires Developer mode.
 
 1. Extract the Chrome ZIP into a folder you can leave in place. If you built the project locally, the ready-to-load folder is `output/chrome`.
 2. Go to `chrome://extensions`, turn on **Developer mode** and click **Load unpacked**. Select the folder containing the extracted `manifest.json`.
@@ -85,22 +277,24 @@ Use the [Chrome test ZIP](output/transparency-engine-0.7.1-chrome.zip) for deskt
 
 Standard blocks listed third-party destinations. Strict expands protection across all sites. **Allow in this tab** can let multiple matching requests through until you revoke it. See the [Chrome guide](docs/chrome.md) for the exact scope, the local test, build steps, and how to interpret failures.
 
-## Firefox 0.7.1
+## Firefox 0.8.0
 
-Version 0.7.1 is a local pilot for Firefox desktop 140 or later. Open the toolbar shield to see the current page’s network requests, inspect possible canvas fingerprinting signals, set blocking rules and save a signed activity receipt. No build, account or external service is required.
+Use **Firefox 153 or newer** for the full three-pass result. Firefox 140–152 can show matching rows but must report **Inconclusive** because the browser cannot supply the document identity this test requires. [Mozilla introduced this in Firefox 153](https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/153).
+
+Version 0.8.0 is a local pilot for Firefox desktop 140 or later. Open the toolbar shield to see the current page’s network requests, inspect possible canvas fingerprinting signals, set blocking rules and save a signed activity receipt. No build, account or external service is required.
 
 ### Load the Firefox pilot
 
-Use the [Firefox test ZIP](output/transparency-engine-0.7.1-firefox.zip) and leave it compressed. Use a separate test profile to keep the pilot apart from an installed release.
+Use the [Firefox test ZIP](output/transparency-engine-0.8.0-firefox.zip) and leave it compressed. Use a separate test profile to keep the pilot apart from an installed release.
 
 1. Open Firefox and enter `about:debugging#/runtime/this-firefox` in the address bar.
-2. Choose **Load Temporary Add-on**. Select `transparency-engine-0.7.1-firefox.zip`. For development, select [extension/manifest.json](extension/manifest.json) instead.
+2. Choose **Load Temporary Add-on**. Select `transparency-engine-0.8.0-firefox.zip`. For development, select [extension/manifest.json](extension/manifest.json) instead.
 3. Open a regular website in a normal window, or reload a tab that was already open. Use Firefox’s Extensions menu to open **Transparency Engine**. Pin it to the toolbar for easier access.
 4. If the panel reports limited coverage, use **Grant website access** to restore the requested permissions. Reload the website. A test profile is a good way to try the pilot away from everyday browsing.
 
 The ZIP is unsigned. Firefox unloads [temporary extensions](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/) on restart. Some local data, such as settings, can survive temporary removal.
 
-Version 0.1.0 was submitted to Mozilla for signing and public distribution under the [MIT License](https://spdx.org/licenses/MIT.html). Once Mozilla publishes the signed version, you can install it from [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/transparency-engine/).
+The [0.8.0 submission worksheet](docs/store/firefox.md) is historical. Mozilla now distributes [the signed Firefox extension](https://addons.mozilla.org/en-US/firefox/addon/transparency-engine/).
 
 ### Try a controlled example in Firefox
 
@@ -153,9 +347,13 @@ Use Node.js 22 or later, Python 3.9 or later and desktop Firefox on PATH. Set th
 ```sh
 node --test tests/*.test.mjs
 python3 tools/package.py
-python3 -B tests/firefox.py --addon output/transparency-engine-0.7.1-firefox.zip --rounds 100
+python3 -B tests/firefox.py --addon output/transparency-engine-0.11.0-firefox.zip --rounds 100
 ```
 
 The packaging script checks the manifest and ZIP contents. The integration runner uses a temporary profile, loopback server and Firefox’s built-in Marionette driver. It sets `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1` only for its temporary Firefox subprocess. Run it on a trusted development computer. It loads the popup document as a tab targeting the fixture, exercises the controls, checks the server counts, and verifies both original and altered receipts. Add `--screenshots /tmp/te-check` on Linux to capture images and an A4 sample PDF. Omit `--addon` to test the source directory.
 
 For optional packaging checks, run `web-ext lint --source-dir=extension` with Mozilla’s web-ext installed. Before wider release, test supported operating systems, assess breakage on representative sites and review the permissions, storage and signing design independently.
+
+## Licence
+
+Copyright (c) 2026 DJW1080. The [MIT License](LICENSE) applies to this project and is included in the Firefox, Chrome and Edge packages for 0.8.0, 0.9.0, 0.10.0 and 0.11.0.

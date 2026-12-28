@@ -44,6 +44,28 @@ test("only the target document and requests begun during this watch are eligible
   assert.doesNotMatch(JSON.stringify(log.events),/private|widget.test.*widget.test|requestBody|value|matched|transferred|cause|documentId/);
 });
 
+test("a missing document ID on an eligible ordinary start leaves a coverage gap until Clear", () => {
+  const log = TraceLog.create(options);
+  const unknown = {...request, documentId:undefined};
+  for (const phase of ["send","response","complete","redirect","error"]) {
+    assert.equal(log.network(unknown, phase), false);
+  }
+  for (const patch of [{documentId:"next"}, {tabId:42}, {frameId:1}, {incognito:true}, {url:"data:,x"}]) {
+    assert.equal(log.network({...unknown, ...patch}, "start"), false);
+  }
+  assert.equal(log.missingId, false);
+  assert.equal(log.network(unknown, "start"), false);
+  assert.equal(log.events.length, 0);
+  assert.equal(log.missingId, true);
+  assert.equal(log.network(request, "start"), true);
+  assert.equal(log.missingId, true);
+  log.clear();
+  assert.equal(log.missingId, false);
+  const repeat = TraceLog.create({...options, repeat:true});
+  assert.equal(repeat.network(unknown, "start"), false);
+  assert.equal(repeat.missingId, false, "outside a pass");
+});
+
 test("trace keeps redirect steps, cache and failures distinct and forgets on clear", () => {
   const log=TraceLog.create(options);
   log.network(request,"start");
@@ -71,11 +93,14 @@ test("a request stays on the side where it started even if completion crosses th
   log.network({...request, requestId:"third"}, "start");
   assert(log.finishComparison());
   log.network({...request, requestId:"past-end"}, "start");
+  assert.deepEqual([log.comparison.markId, log.comparison.throughId], [2, 4]);
   assert.deepEqual(log.comparison.rows, [{
     host:"analytics.google.com", method:"POST", type:"xmlhttprequest", before:[1], after:[3,4]
   }]);
   assert(log.comparison.beforeMs >= 0 && log.comparison.afterMs >= 0);
-  assert.doesNotMatch(JSON.stringify(log.comparison), /private|widget|email|second|third|collect|requestId/);
+  const {reports, ...requests} = log.comparison;
+  assert.deepEqual(reports, [{kind:"read", api:"email", before:[], after:[2]}]);
+  assert.doesNotMatch(JSON.stringify(requests), /private|widget|email|second|third|collect|requestId/);
   assert.equal(log.events[0].outcome, "completed");
   assert.equal(log.events.length, 5);
 });
@@ -86,6 +111,7 @@ test("an empty baseline is valid and page reports alone never create comparison 
   log.signal({api:"email", script:"widget.test"});
   log.signal({api:"fetch", script:"widget.test"});
   assert(log.finishComparison());
+  assert.deepEqual([log.comparison.markId, log.comparison.throughId], [1, 2]);
   assert.deepEqual(log.comparison.rows, []);
   log.resetComparison();
   assert.equal(log.comparison, null);

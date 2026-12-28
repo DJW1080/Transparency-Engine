@@ -1,5 +1,45 @@
 # Checking a saved receipt
 
+## Compare one destination in 0.16.0
+
+Choose **Compare two saves** under a page hostname in either installed destination search. Only unexpired, verified local saves for that exact page hostname are eligible. The newest verified copy of each checkpoint counts once. A verified save with zero matching rows can be compared with a matching save. An unavailable save cannot supply a zero.
+
+The Inspector compares both complete receipts, preserves coverage warnings and displays only the chosen destination. It groups signed rows by method and resource type. The outcome mix includes recorded HTTP statuses and cached redirects. Other observations can differ even when outcomes match. Follow a count to its original signed row. The [worked example](stage-16.md#interpret-a-difference) shows why counts do not measure deliveries.
+
+These labels and explanations are calculated locally and are outside the signature. Closing the search clears the comparison. The original receipts keep their own expiry. Use **Tab protections** separately to check the controls on a live page.
+
+## Review request evidence in 0.15.0
+
+From either saved search below, choose one exact hostname and **Review request evidence**. Find the page hostname, HTTP method and resource type. Select a count and then a **Receipt · Row** button. The Inspector checks the saved set again, verifies the selected receipt and focuses that original row. **Back to results** restores your selection. If a save changed or expired, run the search again.
+
+Each row has one browser outcome. **Other observations** can overlap. For example, a cached redirect counts once under **Redirected** and also appears under **Cache reported**. Missing send and response signals leave those stages unknown. The [worked example](stage-15.md#follow-a-failure-to-its-source) explains the limits.
+
+The breakdown is temporary and unsigned. The original signed request keeps its event position, including gaps for page signals. The local save number and expiry are outside the signature. Neither the breakdown nor your selection appears in exports or printouts.
+
+## Find recurring destinations in 0.14.0
+
+In the installed inspector choose **Local history → Find recurring destinations**. This checks all unexpired saves in this profile, including rows outside your current filters. Two distinct recorded page hostnames must contain the same exact request hostname. Sort order uses page hostname count and then the destination name, with 20 results per page. The overview is temporary and unsigned. Select a destination and open a receipt to inspect the original signed rows. [Walkthrough and limits](stage-14.md#read-the-counts).
+
+## Find one destination in 0.13.0
+
+In the installed inspector, expand a destination from a live snapshot or a saved receipt and select **Find in saved receipts**. This searches unexpired local saves across page hostnames, including any matching saved source. It does not search imported files, aliases, Trace or other profiles. No search is available from an imported file or the standalone viewer.
+
+Each result identifies an original signed array position within a checkpoint. The local save number and expiry are unsigned. The signature only checks integrity against the included key. A missing request hostname makes the whole receipt invalid. A readable receipt can fail the stricter search checks if the page hostname is unsupported. If a request hostname is readable but unsupported, the search skips that row and can still use the receipt’s other valid rows. Review the coverage notes before drawing conclusions.
+
+A search leaves the signed data unchanged. To share evidence, review the original receipt separately. It can contain other site names, times and request details. [Try two local pages and read the counts](stage-13.md).
+
+## Reading a comparison in 0.11.0
+
+**Show matching groups** reveals groups labelled **Same recorded counts and outcomes**. Two observations can agree on these measures and differ in other ways. Open the original signed rows to check. The shield’s live comparison, Trace’s route checks and the alias draft stay out of receipts.
+
+## Check an unchanged visit in 0.10.0
+
+After comparing A and B, expand **Check an unchanged visit**. Choose a different signed file or saved record for a repeat of A made before B. Each receipt must have a distinct checkpoint and the same site hostname. **Baseline varied** marks a request group whose counts or browser outcomes already differed in the first two records. Open the row numbers under **Repeat** to inspect that evidence. **Remove repeat** returns to the pair. [See the three-visit example](stage-10.md#compare-separate-visits).
+
+## Compare receipts in 0.9.0
+
+Open a signed snapshot in **Inspect** and choose **Compare receipts**. Choose B from another signed JSON file or the same site's saved history. A is the open receipt even if B was issued earlier. Open a row number under A or B to check that side’s original position and outcome. [See how the comparison works](stage-9.md#what-counts-as-a-change).
+
 ## Local history
 
 Since 0.6.0, select **Inspect** on the current page, choose a retention period and **Save to history**. Saved snapshots stay in this profile and are readable by anyone using it. Use **Settings → Open local history** to review or delete them. The list holds 30 signed snapshots. Expiry runs while history is open or on the next access. Imported and previously saved files are view-only. See [history limits](stage-6.md#3-keep-only-the-evidence-you-choose).
@@ -17,6 +57,23 @@ On a request row, `sendStage: true` means the browser reached its pre-send event
 Open the shield and select **Inspect** to view the current page as a signed snapshot. For a saved file use Settings, or open [the request inspector](../extension/inspector.html) in a browser from a local copy of this repository. Choose **Open signed JSON** and select an original Firefox, Chrome or Microsoft Edge receipt. The inspector checks the signature against the included key before displaying the file. Use the verifier below for comparison with separately saved references. The inspector cannot verify a printout or import a PDF.
 
 The signed browser label identifies the build that created the receipt. The Edge build records **Microsoft Edge** and policy `edge-1`. The Chrome build records **Chrome** and policy `chrome-1`. The two builds share the same rules. Installing a ZIP in a different browser will still show the package label.
+
+### Follow a finding to the evidence
+
+Read the warnings first. Limited website access, omitted entries or missing page signals can leave gaps. Earlier receipts may lack initiating hosts and redirect links. **No requests observed in this snapshot** gives no assurance that the page was safe.
+
+The summary counts request entries and distinct destination hosts across the whole snapshot, even while you filter the tables. Attempts, cached responses and each redirect step count separately. A cached response may involve no new transfer. Unsupported hostnames count as observed destinations and stay unresolved. The summary counts each canvas batch separately from network requests. The printed timeline also shows how many reads the page reported in each batch.
+
+Inspect shows up to three findings, in this order when available.
+
+1. A Firefox cancellation needs both a block decision and a cancelled outcome on the same entry. **Tab block** applies only if every cited cancellation used that rule.
+2. **Failed, cause unknown** means the browser could not complete the request. A Chrome or Edge failure alone cannot identify a blocking rule.
+3. A documented endpoint match describes a request pattern. It cannot show which data arrived or how a service used it.
+4. An unresolved purpose means the local directory cannot explain what the request was for.
+
+One row can support multiple findings. Select **View row 2** or press Enter on the button to clear competing filters, open the matching destinations and focus the first cited row. Choose **Clear filters** to see every request again. Numbers follow the signed event list, including canvas batches. If a batch comes first, the first request is row 2. Printed receipts use the same numbers. A range such as **Rows 3–5** includes every row from 3 through 5.
+
+Inspect verifies current, saved and imported snapshots before showing the summary. Opening a file that fails verification clears the previous findings. The signature covers the recorded fields. The locally generated explanations and the printout remain unsigned.
 
 Select a browser outcome, filter for completed POSTs or search by provider. Expand a destination to see the original row numbers, request types, any recorded decisions, status codes and the evidence behind the label. Signal entries stay separate. Opening a reference link visits an external site. Analysis itself runs locally without uploading the receipt.
 

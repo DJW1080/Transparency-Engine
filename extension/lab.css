@@ -1,10 +1,16 @@
 [hidden] {display:none !important}
 .local {font-size:13px; color:#116456; background:#e4f6f0; padding:5px 10px; border-radius:6px}
 #intro {font-size:17px}
-#intro strong {color:var(--blue)}
 .subtle,#status {color:var(--muted); font-size:14px}
 .subtle {max-width:none}
 .toolbar {margin:27px 0 16px; padding-top:15px; border-top:1px solid var(--line); flex-wrap:nowrap}
+.toolbar .line {flex-wrap:nowrap}
+#modes {display:flex; flex-shrink:0; padding:3px; gap:2px; border:1px solid var(--line); border-radius:10px; background:var(--soft)}
+#modes label {display:flex; align-items:center; gap:8px; cursor:pointer; padding:8px 12px; font-size:14px; font-weight:630; color:#36526d; border:1px solid transparent; border-radius:7px}
+#modes small {display:block; font-size:12px; font-weight:450}
+#modes input {margin:0; accent-color:var(--blue); width:15px; height:15px}
+#modes label:has(:checked) {background:white; color:#034c9d; border-color:#9ec6f7; box-shadow:0 1px 3px #07326812}
+#modes label:hover {color:var(--blue)}
 #run {border:0; padding-inline:17px; background:var(--blue); color:#fff; font-weight:650; flex-shrink:0}
 #run:hover {background:#004b99}
 #run:disabled {opacity:.6; cursor:wait}
@@ -17,17 +23,22 @@ article {border:1px solid var(--line); padding:23px; border-radius:12px}
 #action {color:#354f69; font-size:15px; margin:.5em 0 1em}
 #bodyOption {display:flex; align-items:center; gap:8px; color:var(--blue); cursor:pointer; margin:13px 0; font-weight:600; font-size:14px}
 #checkBody {accent-color:var(--blue); width:17px; height:17px; margin:0; flex-shrink:0}
-table {min-width:0; table-layout:fixed; font-size:14px}
+table {min-width:0; table-layout:fixed; font-size:14px; white-space:normal}
 td,th {vertical-align:middle; padding:10px 8px; text-align:center; overflow-wrap:anywhere}
 th:first-child {width:31%; text-align:left}
 th {font-weight:600}
 tbody th {background:white; font-weight:500}
 tbody tr:last-child {border-bottom:1px solid var(--line)}
 #inputRow td,td.found {font-weight:700; color:#0655ad; font-size:16px}
-tbody td:nth-child(3) {background:#f6faff}
+#experiment:not(.baseline) tbody td:nth-child(3),
+.baseline tbody td:is(:nth-child(4),:nth-child(5)) {background:#f6faff}
+.baseline th:first-child {width:24%}
+.baseline #passHead th:is(:nth-child(4),:nth-child(5)) {background:#dfedff; color:#034c9d}
+.baseline #passHead th:not(:first-child)::before {content:"Pass "; font-weight:450}
+.baseline:has(#finding[data-result=variable]) #matched td:nth-child(3) {background:#fff5e1; color:#773f12}
 #finding {background:var(--soft); color:#284e79; border-radius:8px; margin-top:19px; padding:14px 17px}
-#finding[data-result=follows] {background:#eaf8f4; color:#105949}
-#finding[data-result=unknown] {background:#fff5e1; color:#773f12}
+#finding:is([data-result=follows],[data-result=literal],[data-result=sha256]) {background:#eaf8f4; color:#105949}
+#finding:is([data-result=unknown],[data-result=inconclusive],[data-result=variable]) {background:#fff5e1; color:#773f12}
 #explanation {font-size:14px; margin:4px 0 0}
 footer {margin-top:26px; font-size:14px}
 summary {color:var(--blue); font-weight:600}
@@ -47,6 +58,18 @@ code {overflow-wrap:anywhere}
   td,th {font-size:13px; padding:8px 3px}
   .local {display:none}
   #status {font-size:13px}
+}
+@media(max-width:640px) {
+  .toolbar {flex-wrap:wrap; margin:18px 0 12px}
+  .toolbar .line,#modes {width:100%}
+  #modes label {flex:auto; font-size:13px; padding:6px; gap:6px; justify-content:center}
+  #intro {font-size:16px}
+  section {margin-top:20px}
+  #run {padding-inline:12px}
+}
+@media(max-width:500px) {
+  .baseline #passHead th:not(:first-child)::before {content:none}
+  .baseline th:first-child {width:25%}
 }
 @media(max-width:380px){
   article {padding:12px}

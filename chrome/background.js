@@ -6,9 +6,24 @@ importScripts("target.js", "policy.js", "identify.js", "rules.js", "engine.js", 
 const dnr = chrome.declarativeNetRequest;
 const origins = ["http://*/*", "https://*/*"];
 const pages = new Map();
+// Never persist the revision with a page or a rule. The browser can keep
+// both through worker suspension, but an old popup must choose again.
+const controlRevisions = new Map();
+function revisionFor(tabId) {
+  if (!controlRevisions.has(tabId)) controlRevisions.set(tabId, crypto.randomUUID());
+  return controlRevisions.get(tabId);
+}
+function invalidateRule(rule) {
+  for (const id of rule?.condition?.tabIds || []) controlRevisions.delete(id);
+}
+// Browser starts can queue behind an asynchronous rule edit. Exclude
+// callbacks already received by the time the browser confirms the edit.
+let startSerial = 0;
+const editedAt = new WeakMap();
 const navigation = TabNavigation.create(ChromeEngine);
 const dirty = new Set();
-let mode = "standard", sessionRules = [], ruleWarning = false, storageWarning = false;
+let mode = "standard", sessionRules = [], storageWarning = false;
+let modeWarning = false, sessionWarning = false, ruleWarning = false;
 let access = false, flushTimer;
 
 // Register listeners synchronously. Preserve delivery order across worker
@@ -28,6 +43,14 @@ function changed(tabId) {
   }, 60);
 }
 
+function writeFailed() {
+  storageWarning = true;
+  // Once the stale key is gone, another failed batch can leave no
+  // storage event. Ask open views to reread their own tab without
+  // broadcasting any activity, hostnames or tab identifiers.
+  chrome.runtime.sendMessage?.({type:"activityChanged"}).catch(() => {});
+}
+
 async function flush() {
   const entries = {}, removed = [];
   for (const id of dirty) {
@@ -39,7 +62,7 @@ async function flush() {
     if (removed.length) await chrome.storage.session.remove(removed);
     if (Object.keys(entries).length) await chrome.storage.session.set(entries);
   } catch {
-    storageWarning = true;
+    writeFailed();
     for (const page of pages.values()) page.partial = true;
     // Deleting a stale snapshot is a valid fallback. Let Clear know if
     // that also fails, so it cannot acknowledge an unconfirmed deletion.
@@ -48,6 +71,7 @@ async function flush() {
 }
 
 function forget(tabId) {
+  controlRevisions.delete(tabId);
   if (pages.delete(tabId)) changed(tabId);
 }
 
@@ -62,13 +86,38 @@ function startPage(tabId, site, partial = false, candidate = null) {
 }
 
 async function readRules() {
-  ruleWarning = true;
-  const [dynamic, session, enabled] = await Promise.all([
+  // Mode and session controls have independent sources. A failed mode read
+  // must not conceal a verified rule or prevent the user removing it.
+  const [{value:dynamic}, {value:session}, {value:enabled}] = await Promise.allSettled([
     dnr.getDynamicRules(), dnr.getSessionRules(), dnr.getEnabledRulesets()
   ]);
+  const previousMode = mode, previousModeWarning = modeWarning, previousSessionWarning = sessionWarning;
+  if (Array.isArray(dynamic)) {
+    mode = dynamic.some(rule => ChromeRules.same(rule, ChromeRules.strict())) ? "strict" : "standard";
+  }
+  modeWarning = !Array.isArray(dynamic) || dynamic.length !== (mode === "strict" ? 1 : 0) ||
+    !Array.isArray(enabled) || enabled.length !== 1 || enabled[0] !== "standard";
+  sessionWarning = !Array.isArray(session);
+  ruleWarning = modeWarning || sessionWarning;
+  if (previousMode !== mode || previousModeWarning !== modeWarning || previousSessionWarning !== sessionWarning) {
+    controlRevisions.clear();
+  }
+  if (sessionWarning) return;
+  // Include installed rule IDs and conditions. An identical displayed scope
+  // may belong to a replacement, and DNR need not return rules in order.
+  if (controlRevisions.size) {
+    const previous = new Map(sessionRules.map(rule => [rule.id, rule]));
+    for (const rule of session) {
+      const old = previous.get(rule.id);
+      if (!ChromeRules.same(old, rule)) {
+        invalidateRule(old);
+        invalidateRule(rule);
+      }
+      previous.delete(rule.id);
+    }
+    for (const removed of previous.values()) invalidateRule(removed);
+  }
   sessionRules = session;
-  mode = dynamic.some(rule => ChromeRules.same(rule, ChromeRules.strict())) ? "strict" : "standard";
-  ruleWarning = !enabled.includes("standard") || dynamic.length !== (mode === "strict" ? 1 : 0);
 }
 
 const inTab = (rule, tabId) => rule.condition.tabIds?.includes(tabId);
@@ -80,7 +129,7 @@ const overlaps = (block, site, event) => Policy.matchesBlock(block, site, event,
 
 async function notifyControls() {
   try { await chrome.storage.session.set({ controls: crypto.randomUUID() }); }
-  catch { storageWarning = true; }
+  catch { writeFailed(); }
 }
 
 async function editRules(remove, add) {
@@ -89,11 +138,14 @@ async function editRules(remove, add) {
   try {
     await dnr.updateSessionRules({ removeRuleIds, addRules: add ? [add] : [] });
     await readRules();
-    if (sessionRules.some(r => r.id !== add?.id && removeRuleIds.includes(r.id)) ||
+    if (sessionWarning || (add && modeWarning) ||
+        sessionRules.some(r => r.id !== add?.id && removeRuleIds.includes(r.id)) ||
         (add && !sessionRules.some(r => ChromeRules.same(r, add)))) {
       throw new Error("The installed rule differs from the requested rule.");
     }
   } catch {
+    for (const rule of remove) invalidateRule(rule);
+    invalidateRule(add);
     await readRules().catch(() => {});
     throw new Error("The browser could not confirm this change. Check tab blocks and exceptions before continuing.");
   } finally {
@@ -133,6 +185,7 @@ async function initialise() {
   } catch { storageWarning = true; }
   try {
     await readRules();
+    if (sessionWarning) return;
     // Session rules survive worker suspension. Only keep rules we can
     // reconstruct exactly and still associate with an open tab.
     const seen = new Set();
@@ -145,8 +198,9 @@ async function initialise() {
           return !ChromeRules.same(rule, ChromeRules.block(rule.id, id, scope.site, {...scope,kind:"request"}));
         }
         if (!access || seen.has(id)) return true;
+        // An unreadable mode cannot establish that a Strict grant is obsolete.
         const wanted = ChromeRules.allowance(rule.id, id, scope.site,
-          { ...scope, method: "GET", kind: "request" }, mode);
+          { ...scope, method: "GET", kind: "request" }, modeWarning ? "strict" : mode);
         if (!ChromeRules.same(rule, wanted)) return true;
         seen.add(id);
         return false;
@@ -157,18 +211,24 @@ async function initialise() {
 }
 
 chrome.runtime.onInstalled.addListener(() => run(readRules));
-chrome.tabs.onRemoved.addListener(tabId => run(async () => {
-  navigation.discard(tabId);
-  forget(tabId);
-  await editRules(sessionRules.filter(rule => inTab(rule, tabId)));
-}));
+chrome.tabs.onRemoved.addListener(tabId => {
+  controlRevisions.delete(tabId);
+  return run(async () => {
+    navigation.discard(tabId);
+    forget(tabId);
+    await editRules(sessionRules.filter(rule => inTab(rule, tabId)));
+  });
+});
 chrome.tabs.onUpdated.addListener((tabId, change) => {
+  if (change.url || change.status === "loading") controlRevisions.delete(tabId);
   if (change.url && !Policy.host(change.url)) run(() => { navigation.discard(tabId); forget(tabId); });
 });
 
 function permissionsChanged() {
+  controlRevisions.clear();
   run(async () => {
     access = await chrome.permissions.contains({ origins }).catch(() => false);
+    controlRevisions.clear();
     navigation.markGap();
     for (const [id, p] of pages) {
       p.partial = true;
@@ -189,12 +249,13 @@ async function currentPage(tabId) {
   return p?.site === site ? p : startPage(tabId, site, true, navigation.take(tabId,site));
 }
 
-async function observe(d, phase) {
+async function observe(d, phase, serial) {
   const { tabId } = d;
   const host = Policy.host(d.url);
   if (!host) return;
   let p = pages.get(tabId);
   if (phase === "start" && d.type === "main_frame") {
+    controlRevisions.delete(tabId);
     navigation.start(d, host, mode, !access || storageWarning);
     return;
   }
@@ -209,7 +270,15 @@ async function observe(d, phase) {
   if (!p) return;
   if (d.frameId === 0 && d.type !== "main_frame" && d.documentId && p.documentId &&
       d.documentId !== p.documentId) return;
-  if (phase === "start") ChromeEngine.begin(p, d, mode);
+  if (phase === "start") {
+    ChromeEngine.begin(p, d, mode);
+    if (p.check && serial <= editedAt.get(p)) {
+      if (p.check.undo) {
+        p.check.end ??= p.check.undo;
+        p.check.undo = p.next;
+      } else p.check.from = p.next;
+    }
+  }
   // A completion can arrive after Clear, eviction or navigation. Never
   // reconstruct an erased event from a late outcome.
   else if (!ChromeEngine.finish(p, d, phase)) return;
@@ -219,7 +288,12 @@ for (const [event, phase] of [["onBeforeRequest", "start"], ["onSendHeaders", "s
     ["onResponseStarted", "response"], ["onCompleted", "complete"],
     ["onBeforeRedirect", "redirect"], ["onErrorOccurred", "error"]]) {
   chrome.webRequest[event]?.addListener(d => {
-    if (d.tabId >= 0 && !d.incognito) run(() => observe(d, phase));
+    if (d.tabId >= 0 && !d.incognito) {
+      // Navigation may arrive while the queued command awaits rule readback.
+      if (phase === "start" && d.type === "main_frame") controlRevisions.delete(d.tabId);
+      const serial = phase === "start" ? ++startSerial : 0;
+      run(() => observe(d, phase, serial));
+    }
   }, { urls: origins });
 }
 
@@ -238,6 +312,7 @@ async function signal(msg, sender) {
       p = startPage(id, host, true, candidate);
     }
     p.instrumented = true;
+    if (p.documentId !== sender.documentId) controlRevisions.delete(id);
     p.documentId = sender.documentId;
   } else {
     if (!p || msg.type !== "canvas" || (sender.frameId === 0 && p.documentId !== sender.documentId)) return;
@@ -265,6 +340,18 @@ async function matches(tabId) {
   return totals;
 }
 
+async function requireDocument(tabId, p) {
+  // The same site can have a new document by the time the user confirms.
+  // A frozen or navigating page must not stall the worker's command queue.
+  let timeout;
+  const active = await Promise.race([
+    chrome.tabs.sendMessage(tabId, { type: "checkDocument" },
+      { documentId: p.documentId, frameId: 0 }).catch(() => false),
+    new Promise(resolve => { timeout = setTimeout(() => resolve(false), 1500); })
+  ]).finally(() => clearTimeout(timeout));
+  if (!active) throw new Error("The document changed. Reopen the extension.");
+}
+
 async function setTabRule(tabId, p, eventId, block) {
   const event = p.events.find(e => e.id === eventId);
   const eligible = block ? ChromeRules.canBlock(p.site, event) : ChromeRules.eligible(p.site, event, mode);
@@ -275,15 +362,7 @@ async function setTabRule(tabId, p, eventId, block) {
       : overlaps(ChromeRules.scope(r), p.site, event))) {
     throw new Error("A tab block already covers these requests. Check Tab blocks.");
   }
-  // The same site can have a new document by the time the user confirms.
-  // A frozen or navigating page must not stall the worker's command queue.
-  let timeout;
-  const active = await Promise.race([
-    chrome.tabs.sendMessage(tabId, { type: "checkDocument" },
-      { documentId: p.documentId, frameId: 0 }).catch(() => false),
-    new Promise(resolve => { timeout = setTimeout(() => resolve(false), 1500); })
-  ]).finally(() => clearTimeout(timeout));
-  if (!active) throw new Error("The document changed. Reopen the extension.");
+  await requireDocument(tabId, p);
   const taken = new Set(sessionRules.map(r => r.id));
   let id = block ? ChromeRules.FIRST_BLOCK_ID : 1;
   while (taken.has(id)) id++;
@@ -294,7 +373,11 @@ async function setTabRule(tabId, p, eventId, block) {
       const scope = ChromeRules.scope(grant);
       return overlaps(ChromeRules.scope(rule), scope.site, {...scope, method:"GET"});
     });
-    return editRules(matching, rule);
+    await editRules(matching, rule);
+    Policy.startCheck(p, event);
+    editedAt.set(p, startSerial);
+    changed(tabId);
+    return;
   }
   return editRules(previous, ChromeRules.allowance(id, tabId, p.site, event, mode));
 }
@@ -302,19 +385,41 @@ async function setTabRule(tabId, p, eventId, block) {
 async function command(msg) {
   const { type, tabId } = msg;
   if (!Number.isSafeInteger(tabId) || tabId < 0) throw new Error("Choose a browser tab.");
+  // Clear and a mode change also revoke allowances. Never remove a cached
+  // rule or report success from an empty cache after a failed startup read.
+  if (["mode", "clear", "revoke", "removeBlock", "undoBlock"].includes(type)) {
+    await readRules();
+    if (sessionWarning) throw new Error("Could not check the current tab protections. Refresh and choose again.");
+  }
   if (type === "mode") return setMode(msg.mode);
-  if (type === "revoke") return editRules(grantsFor(tabId));
-  if (type === "removeBlock") {
-    const existing = blocksFor(tabId).find(r => ChromeRules.same(ChromeRules.scope(r), msg.block));
-    if (!existing) throw new Error("The tab blocks changed. Reopen the shield.");
-    return editRules([existing]);
+  if (type === "revoke" || type === "removeBlock" || type === "undoBlock") {
+    const undo = type === "undoBlock", revoke = type === "revoke";
+    const page = await currentPage(tabId);
+    if (!undo) {
+      if (access && page?.documentId) await requireDocument(tabId, page);
+      if (!msg.controlRevision || msg.controlRevision !== controlRevisions.get(tabId) ||
+          msg.site !== (page?.site ?? "") || msg.pageId !== (page?.pageId ?? null)) {
+        throw new Error("The page or tab protections changed. Refresh and choose again.");
+      }
+    }
+    const scope = undo ? Policy.undoScope(page, msg) : revoke ? msg.grant : msg.block;
+    const installed = revoke ? grantsFor(tabId) : blocksFor(tabId);
+    const existing = installed.find(r => ChromeRules.same(ChromeRules.scope(r), scope));
+    if (!existing) throw new Error("The tab protections changed. Refresh and choose again.");
+    await editRules([existing]);
+    if (revoke) return;
+    const ongoing = page?.check && !page.check.undo;
+    Policy.endCheck(page, scope);
+    if (ongoing && page.check.undo) editedAt.set(page, startSerial);
+    changed(tabId);
+    return;
   }
   if (type === "matches") return matches(tabId);
   const p = await currentPage(tabId);
   if (type === "state") {
-    if (ruleWarning) await readRules().catch(() => {});
-    const [grant] = grantsFor(tabId);
-    const blocks = blocksFor(tabId).map(ChromeRules.scope);
+    if (msg.reviewProtections === true || ruleWarning) await readRules();
+    const [grant] = sessionWarning ? [] : grantsFor(tabId);
+    const blocks = sessionWarning ? [] : blocksFor(tabId).map(ChromeRules.scope);
     const snap = p ? ChromeEngine.snapshot(p, mode) : { site: "", events: [], mode };
     for (const e of snap.events) {
       const enabled = access && !ruleWarning && Boolean(p.documentId);
@@ -322,18 +427,33 @@ async function command(msg) {
       e.canBlock = enabled && ChromeRules.canBlock(p.site, e);
     }
     return {
-      ...snap, pageId: p?.pageId, access, storageWarning, ruleWarning, blocks,
+      ...snap, tabId, controlRevision:revisionFor(tabId), pageId:p?.pageId ?? null,
+      access, storageWarning, ruleWarning, modeWarning, sessionWarning, blocks, check:p?.check,
       grant: grant ? ChromeRules.scope(grant) : null
     };
   }
   if (!p || p.site !== msg.site || p.pageId !== msg.pageId) {
     throw new Error("The page changed. Reopen the extension.");
   }
+  if (type === "blockMatch") Policy.confirmReplacement(p, msg);
+  if (type === "blockMatch" && msg.guided && !Policy.guidedImage(p, msg)) {
+    throw new Error("This test changed. Reopen the shield and check your tab blocks.");
+  }
   if (type === "allow" || type === "blockMatch") return setTabRule(tabId, p, msg.eventId, type === "blockMatch");
+  if (type === "dismissCheck" && p.check?.undo && p.check.token === msg.token) {
+    delete p.check;
+    changed(tabId);
+    return;
+  }
   if (type === "clear") {
+    if (!msg.controlRevision || msg.controlRevision !== controlRevisions.get(tabId)) {
+      throw new Error("The page or tab protections changed. Refresh and choose again.");
+    }
     await editRules(grantsFor(tabId));
+    controlRevisions.delete(tabId);
     TabNavigation.resetCanvas(chrome.tabs, tabId, p);
     p.events = [];
+    delete p.check;
     p.partial = true;
     p.dropped = 0;
     changed(tabId);
@@ -358,9 +478,18 @@ async function command(msg) {
 }
 
 const popup = chrome.runtime.getURL("popup.html");
+const trace = chrome.runtime.getURL("trace.html");
 chrome.runtime.onMessage.addListener((msg, sender, respond) => {
   if (!msg || sender.id !== chrome.runtime.id) return;
+  if (msg.type === "traceMode" && sender.url?.split("#")[0] === trace) {
+    run(() => ruleWarning ? null : mode).then(respond, () => respond(null));
+    return true;
+  }
   if (msg.type === "page" || msg.type === "canvas") {
+    if (msg.type === "page" && sender.frameId === 0 && sender.tab && !sender.tab.incognito &&
+        sender.documentLifecycle !== "cached" && (msg.restored || sender.documentId !== pages.get(sender.tab.id)?.documentId)) {
+      controlRevisions.delete(sender.tab.id);
+    }
     run(() => signal(msg, sender));
     return;
   }

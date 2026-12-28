@@ -12,10 +12,49 @@ input {margin:0;width:17px;height:17px;accent-color:var(--blue)}
 #options p {margin:15px 0 18px;color:#364d67}
 .queryOption {border-top:1px solid #ccdef2;padding-top:16px;font-weight:650}
 #options #queryInfo,#options #testInfo {margin-top:6px}
-#experiment {padding:16px 20px;margin-bottom:16px;border:1px solid #a4cac5;border-radius:10px;background:#f1faf8}
-#experiment h2 {font-size:18px;color:#064f49}
+.hashOption {border-left:3px solid #99c5bf;margin:0 0 16px 7px;padding-left:15px}
+.hashOption label {font-weight:600}
+#options #hashInfo {font-size:14px;margin:6px 0 0}
+#destinationBar {margin:16px 0 12px;padding:14px 16px;gap:12px;border:1px solid #a4cac5;border-radius:10px;background:#f1faf8}
+#destinationBar strong {color:#064f49}
+#destinationsHint {margin:3px 0 0}
+#reviewDestinations {color:#075e54;border-color:#73afa7}
+#reviewDestinations:enabled:hover {background:#def4eb}
+.repeatIntro {border-bottom:1px solid #ccdef2;padding-bottom:18px;margin-bottom:18px}
+.testChoices {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px;margin:16px 0 10px}
+.testChoices div {display:flex;flex-direction:column;align-items:start;background:white;border:1px solid #d6e6f7;padding:16px;border-radius:9px}
+.testChoices div:first-child {border-color:#90c6bd;background:#f6fffc}
+.testChoices button {margin-top:auto}
+#options .repeatIntro p {margin:6px 0 0;font-size:14px}
+#options .testChoices p {margin-bottom:14px}
+#baseline,#startPass,#endPass {background:#086459;color:white;border-color:transparent}
+#baseline:hover,#startPass:enabled:hover,#endPass:enabled:hover {background:#064f49}
+#passPlan {list-style:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;padding:0;margin:14px 0}
+#passPlan li {border:1px solid #cadfdc;border-radius:6px;background:white;padding:8px;color:#405b63;font-weight:650;text-align:center}
+#passPlan small {display:block;font-weight:450;overflow-wrap:anywhere}
+#passPlan li[data-done] {border-color:#95c8bc;color:#075447;background:#dcf5ed}
+#passPlan li[aria-current] {color:white;background:#086459;border-color:#086459;outline:2px solid currentColor;outline-offset:-4px}
+#passGuide {color:#075447;font-weight:600}
+#repeatTiming {margin:12px 0;padding:12px 16px;border-left:4px solid #ad5b06;background:#fff5dc;color:#633600}
+#repeatWarning {margin:0 0 10px}
+#restartRepeat {max-width:100%;white-space:normal}
+.controlledSummary {font-weight:650;color:#13344c}
+#repeatResults article[data-result="variable"] h3 {color:#864209}
+#repeatResults article:is([data-result="literal"],[data-result="sha256"]) h3 {color:#075e54}
+#experiment,#repeatBox {padding:16px 20px;margin-bottom:16px;border:1px solid #a4cac5;border-radius:10px;background:#f1faf8}
+#experiment h2,#repeatBox h2,.repeatIntro h2 {font-size:18px;color:#064f49}
+#passActions .controls {margin:12px 0}
+#repeatResults {overflow-wrap:anywhere}
+#repeatResults .matchLimits {border-left:3px solid #996014;background:#fff8e9;padding:10px 14px;font-size:14px;color:#5d411f}
+#repeatResults article {margin:12px 0;background:white;border:1px solid var(--line);border-radius:8px;padding:12px 16px}
+#repeatResults h3 {font-size:17px;margin:6px 0}
+#repeatResults ol {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));list-style:none;padding:0;gap:10px;margin:12px 0 4px}
+#repeatResults li {font-size:14px;border-top:1px solid var(--line);padding-top:6px}
+#repeatResults li span {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
+#repeatResults li small {width:100%;font-size:13px;line-height:1.45}
+#repeatResults button {color:var(--blue);padding:6px 10px}
 .addressLine {display:flex;flex-wrap:wrap;gap:9px;margin-top:10px}
-#testAddress {flex:1 1 420px;width:100%;min-width:0;height:auto;font:14px/1.5 ui-monospace,monospace}
+#testAddress,#repeatAddress {flex:1 1 420px;width:100%;min-width:0;height:auto;font:14px/1.5 ui-monospace,monospace}
 #testCount {font-size:14px;font-weight:550;color:#075e54;margin-bottom:0}
 #details .stages {font-weight:600;color:#075e54}
 #options input {flex:none}
@@ -29,22 +68,49 @@ button:disabled {opacity:.55;cursor:default}
 #clock {font-variant-numeric:tabular-nums;color:#087359}
 #live {margin-top:16px}
 #compareBox {padding:16px 20px;border-radius:10px;border:1px solid #ccdef2;background:#f6faff;margin-bottom:26px}
+#compareBox>.line>div:first-child {flex:1 1 380px}
 #compareTitle {font-size:18px;letter-spacing:-.02em}
 #compareHint {margin:4px 0 0}
 #mark,#finish {background:var(--blue);color:white;border-color:transparent}
 #mark:hover,#finish:hover {background:#004388}
-.compareScroll {max-height:32vh;overflow:auto;margin:14px 0 10px;border:1px solid var(--line);border-radius:7px}
+.comparisonTimes {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 22px;margin:14px 0 0;font-variant-numeric:tabular-nums}
+.comparisonTimes strong span {color:#0757a9;margin-left:3px}
+.comparisonTimes>span {font-size:13px;color:var(--muted)}
+#comparison h3 {font-size:16px;margin:17px 0 7px}
+#comparisonGuide {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));
+  gap:16px 26px;
+  padding:14px 0;
+  border-block:1px solid #ccdef2;
+  font-size:14px;
+  overflow-wrap:anywhere;
+}
+#comparisonGuide>div {border-left:3px solid #8461bb;padding-left:13px}
+#comparisonGuide>div:last-child {border-color:var(--blue)}
+#comparisonGuide h4 {font-size:15px;margin:0}
+#comparisonGuide p {margin:2px 0;color:#364d67}
+#comparisonGuide strong {display:block;margin-top:6px;font-weight:600}
+#comparisonGuide button {margin-top:8px;padding:6px 12px;color:#074f9e;border-color:#92b8df}
+.compareScroll {max-height:max(10rem,32vh);overflow:auto;margin:0 0 8px;border:1px solid var(--line);border-radius:7px;scroll-padding-top:3rem}
 #comparison table {min-width:0;table-layout:fixed;white-space:normal;background:white;font-size:14px}
 #comparison thead th {position:sticky;top:0;border-top:0}
-#comparison thead th:first-child {width:58%}
+#comparison thead th:first-child {width:38%}
 #comparison :is(th,td):not(:first-child) {text-align:center}
 #comparison :is(th,td) {vertical-align:middle;overflow-wrap:anywhere;padding:7px 14px}
 #comparison small {font-weight:450;color:var(--muted);font-size:13px;margin-left:10px}
 #comparison tbody th {background:white;color:var(--ink)}
+#comparison tbody th:focus {outline:3px solid var(--blue);outline-offset:-3px;background:#edf6ff}
 #comparison th span {display:inline-block;margin-left:12px;font-size:12px;color:#126555}
 #comparison td {color:var(--muted)}
 #comparison td button {min-width:40px;color:var(--blue);border-color:#bfd4ed;padding:5px 10px}
-#comparison .subtle {font-size:13px;margin:0}
+#comparison td span {display:block;font-size:13px;line-height:1.4;margin-top:4px}
+#comparison td.periodMatch {background:#f1faf8;color:#06594e;font-weight:600}
+#comparison td.periodMatch button {color:#06594e;border-color:#73afa7}
+#comparisonScope,.periodSummary {font-size:14px;font-weight:600;color:#254762;margin:10px 0}
+#comparisonCoverage:empty {display:none}
+#comparison button:focus-visible,#traceReview:focus-visible,#traceReview :focus-visible {outline:3px solid var(--blue);outline-offset:2px}
+#comparison .subtle {font-size:13px;margin:0;max-width:none}
 .tools {display:grid;grid-template-columns:repeat(2,1fr);gap:18px;margin-top:18px}
 .tools a {display:grid;gap:6px;border:1px solid var(--line);padding:18px 20px;border-radius:10px}
 .tools a:hover {background:#f7fbff;text-decoration:none;border-color:#9cb9d7}
@@ -71,9 +137,18 @@ button:disabled {opacity:.55;cursor:default}
 #details button {display:block;width:100%;text-align:left;margin-top:6px;overflow-wrap:anywhere}
 #details b {display:block;margin:12px 0 4px}
 footer {margin:28px 0;padding-top:16px;border-top:1px solid var(--line)}
+#tracePrintNotice {display:none}
+@media print {
+  nav,main > :not(#tracePrintNotice) {display:none !important}
+  #tracePrintNotice {display:block}
+}
 @media(max-width:740px) {
+  #repeatBox {padding:12px}
+  #passPlan {gap:4px}
+  #passPlan li {font-size:13px;padding:6px 1px}
+  #passPlan small {font-size:11px}
   #compareBox {padding:13px}
-  #comparison thead th:first-child {width:46%}
+  .compareScroll {scroll-padding-top:4rem}
   #comparison :is(th,td) {padding:8px 5px}
   #comparison small,#comparison th span {display:block;margin:2px 0 0;font-size:12px}
   .layout,.tools {grid-template-columns:minmax(0,1fr);gap:14px}
@@ -81,4 +156,131 @@ footer {margin:28px 0;padding-top:16px;border-top:1px solid var(--line)}
   #events {max-height:35vh}
   .filters select {width:100%}
   #events button {grid-template-columns:62px minmax(0,1fr);gap:1px 5px}
+}
+@media(max-width:410px) {
+  #passPlan li[aria-current] {outline:none;text-decoration:underline}
+  #passPlan li:not([data-done]) small {display:none}
+}
+#options .actionIntro, #actionBox {
+  margin:0 0 22px;
+  padding:18px;
+  background:#f3fcf9;
+  border:1px solid #9fcfc4;
+  border-radius:10px;
+  overflow-wrap:anywhere;
+}
+#options .actionIntro h2, #actionBox h2 {font-size:21px;color:#104f49}
+#options .actionIntro h2 {margin-top:6px}
+#options .actionIntro p {margin:8px 0 14px}
+.actionIntro label {flex-wrap:wrap;font-size:14px;font-weight:600}
+#actionCheck,#beginPeriod,#actionYes {background:#07665b;color:white;border-color:transparent}
+#actionCheck:hover,#beginPeriod:enabled:hover,#actionYes:hover {background:#064f49}
+#actionSteps {list-style:none;display:flex;gap:6px;padding:0;margin:14px 0}
+#actionSteps li {flex:1;text-align:center;font-weight:600;background:white;border:1px solid #b0d1ca;border-radius:7px;padding:7px 3px}
+#actionSteps li[aria-current=step] {color:white;background:#07665b;text-decoration:underline;text-underline-offset:4px}
+#actionSteps li[data-done] {background:#d9f1e9;color:#07564d}
+#actionStatus {font-weight:600;color:#104f49}
+#actionStatus:has(+ #restartAction:not([hidden])) {color:#7a4200}
+#actionInstruction {font-size:15px;margin-bottom:12px}
+#actionBox button {min-height:40px}
+@media(max-width:480px) {
+  #options .actionIntro,#actionBox {padding:12px}
+  #actionSteps {font-size:13px}
+  #actionBox button {min-height:44px}
+}
+#actionResults h3,#actionRows h3 {font-size:17px;line-height:1.3;margin:0}
+#actionResults article {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(240px,32%);
+  gap:12px 24px;
+  align-items:center;
+  margin:12px 0;
+  background:white;
+  border:1px solid #c4ded8;
+  border-radius:8px;
+  padding:14px 16px;
+}
+#actionResults article span,#actionResults article p {font-size:14px;color:var(--muted)}
+#actionResults article strong {display:block;color:#07564d;margin-top:8px}
+#actionResults article:is([data-result=varied],[data-result=inconclusive],[data-result=pending]) strong {color:#864209}
+#actionResults article p {margin:2px 0 0}
+.actionCounts,#actionRows ol {list-style:none;padding:0;display:grid;gap:8px}
+.actionCounts {grid-template-columns:repeat(3,minmax(0,1fr));margin:0}
+.actionCounts li {display:grid;text-align:center;align-items:center;gap:6px;font-weight:600}
+.actionCounts li span:last-child {display:grid;align-items:center;min-height:40px}
+#actionBox .actionCounts button,#actionRows li button {color:#07564d;border-color:#87bdb2;background:#eefaf6}
+#actionBox .actionCounts button:hover,#actionRows li button:hover {background:#d9f1e9}
+#actionRows li {display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}
+@media(max-width:700px) {
+  #actionResults article {grid-template-columns:minmax(0,1fr);padding:12px}
+  #actionResults article .actionCounts span {font-size:13px}
+  .actionCounts li span:last-child {min-height:44px}
+}
+
+/* The full review sits below the timeline and keeps its own reading position. */
+#details button[data-review] {border-color:#92b8df;color:#074f9e;font-weight:650}
+#details button[data-review=nearby] {margin-top:15px;background:#075bbd;color:white;border-color:#075bbd}
+#details button[data-review=nearby]:hover {background:#004388}
+#reviewStatus:not(:empty) {margin-top:16px;color:#364d67}
+#traceReview {
+  margin-top:22px;
+  padding:clamp(12px,3vw,26px);
+  border:1px solid #b7cee5;
+  border-top:4px solid var(--blue);
+  border-radius:12px;
+  overflow-wrap:anywhere;
+  scroll-margin:18px;
+}
+#traceReview .line {align-items:flex-start}
+#traceReview .label {margin:0 0 5px}
+#traceReview h2 {font-size:23px}
+#traceReview h3 {font-size:17px;margin:20px 0 8px}
+#traceReview .reviewLimit, .reviewWarning:not(:empty), .reviewNew {
+  font-size:14px;
+  padding:10px 14px;
+  border-radius:7px;
+  background:var(--soft);
+  margin:12px 0;
+}
+#traceReview .reviewLimit {max-width:none}
+.reviewWarning:not(:empty) {background:#fff5e1;color:#764204}
+.reviewNew {justify-content:space-between}
+.watchChecks {display:flex;flex-wrap:wrap;gap:6px 16px;margin:8px 0 16px;font-size:14px;color:#364d67}
+#traceReview ol {padding:0;margin:8px 0;list-style:none}
+#traceReview li {margin:0}
+#traceReview button {color:#0757a9;white-space:normal;overflow-wrap:anywhere}
+#traceReview button[data-group] {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:4px 16px;
+  text-align:left;
+  width:100%;
+  padding:13px 15px;
+  margin:8px 0;
+}
+#traceReview button[data-group] strong {font-size:16px}
+#traceReview button[data-group] span,.reviewEntry span,.reviewEntry small {
+  display:block;
+  color:var(--muted);
+  font-size:14px;
+  font-weight:400;
+}
+#traceReview .reviewMatch,#traceReview button[data-group] .reviewMatch {color:#066053;font-weight:650}
+#traceReview button[data-group]:has(.reviewMatch) {background:#f0fbf7;border-color:#92c8bc}
+#traceReview button[data-group]:has(.reviewMatch):hover {background:#def4eb}
+.reviewEntry {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:13px 0;border-top:1px solid var(--line)}
+.reviewEntry>div {min-width:0;flex:1 1 250px}
+.reviewEntry span,.reviewEntry small {margin-top:3px}
+.reviewPages {margin-top:12px}
+#traceReview button[data-review=back] {margin:14px 0 0}
+#traceReview button[data-review=nearby] {background:var(--blue);border-color:transparent;color:white;margin:0 8px 8px 0}
+#traceReview button[data-review=nearby]:hover {background:#004388}
+.reviewDetail {background:var(--soft);border-radius:8px;padding:16px;margin:14px 0;font-size:14px}
+.reviewDetail h4 {font-size:15px;margin:16px 0 0}
+.reviewDetail .stages {font-weight:600;color:#075e54}
+@media (forced-colors:active) {
+  #traceReview button,#details button[data-review],#comparison button {border:1px solid ButtonText}
+  #traceReview:focus-visible,#traceReview :focus-visible,#comparison button:focus-visible,#comparison tbody th:focus {outline:3px solid Highlight}
 }

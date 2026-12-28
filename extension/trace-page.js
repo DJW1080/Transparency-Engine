@@ -44,7 +44,7 @@
     }
     return "";
   }
-  function watch(target, key, label, session, prop = "value") {
+  function watch(target, key, label, session, prop = "value", hint = session.hints) {
     const original = descriptor(target, key);
     if (!original?.configurable || typeof original[prop] !== "function") return false;
     const wrapped = new Proxy(original[prop], {
@@ -56,7 +56,7 @@
           if (label === "email" && apply(typeOf, receiver, []) !== "email") return result;
           session.busy = true;
           try {
-            notify(new EventType(channel + "trace", {detail: label + "|" + caller()}));
+            notify(new EventType(channel + "trace", {detail: label + "|" + (hint ? caller() : "")}));
           } finally { session.busy = false; }
         } catch { /* Reporting cannot change a successful call. */ }
         return result;
@@ -68,11 +68,15 @@
     });
     return true;
   }
+  // Accept only the canonical selection sent by the isolated bridge.
+  const selection = /^(?:(?:canvas|email|both)(?:\+audio)?(?:\+device)?(?:\+geometry)?|audio(?:\+device)?(?:\+geometry)?|device(?:\+geometry)?|geometry)$/;
   document.addEventListener(channel + "watch", e => {
     if (e.detail === "stop") { stop(); return; }
-    if (active || !["canvas","email","both","audio","canvas+audio","email+audio","both+audio"].includes(e.detail)) return;
+    if (active || typeof e.detail !== "string" || !selection.test(e.detail)) return;
     const mode = e.detail.split("+")[0];
-    const session = active = { until: now() + 300000, undo: [], timer: schedule(stop, 300000) };
+    // Only the original read options enable best-effort script host hints.
+    const hints = mode !== "device" && mode !== "geometry";
+    const session = active = { until: now() + 300000, undo: [], timer: schedule(stop, 300000), hints };
     let complete = true;
     const install = (...args) => {
       try { if (!watch(...args)) complete = false; } catch { complete = false; }
@@ -89,6 +93,16 @@
     if (e.detail.includes("audio")) {
       install(window.AudioBuffer?.prototype, "getChannelData", "getChannelData", session);
       install(window.AudioBuffer?.prototype, "copyFromChannel", "copyFromChannel", session);
+    }
+    // No stack inspection, even during a mixed watch. Never invoke these
+    // APIs ourselves, inspect the element or touch the returned objects.
+    if (e.detail.includes("device")) {
+      for (const key of ["hardwareConcurrency", "deviceMemory"])
+        install(Navigator.prototype, key, key, session, "get", false);
+    }
+    if (e.detail.includes("geometry")) {
+      for (const key of ["getBoundingClientRect", "getClientRects"])
+        install(window.Element?.prototype, key, key, session, "value", false);
     }
     install(window, "fetch", "fetch", session);
     install(XMLHttpRequest.prototype, "send", "XMLHttpRequest.send", session);

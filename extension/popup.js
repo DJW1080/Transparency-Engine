@@ -10,13 +10,16 @@
   };
   const reason = { default: "Default policy", site: "Site rule", once: "One-time exception",
     tracker: "Tracker list", strict: "Strict mode", tab: "Tab block" };
-  const tabControls = PopupInsights.tabControls({show, button, actions, back, change, subdomains:false});
   const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const content = $("content");
-  let tabId, state, sequence = 0, lastFocus, expiry, pendingDetail;
+  let tabId, state, sequence = 0, lastFocus, expiry, refreshTrace;
   const command = (type, data) => browser.runtime.sendMessage({
     type, tabId, site: state?.site, pageId: state?.pageId, ...data
   });
+
+  const tabControls = PopupInsights.tabControls({command, refresh, show, button, actions, back, change, detail, fail, subdomains:false});
+
+  const map = LiveMap.create({detail, tabControls, fail});
 
   function fail(error) {
     $("error").textContent = error?.message || "Unable to complete this action. Reopen the extension.";
@@ -56,8 +59,16 @@
     content.append(list);
   }
 
-  function show(title) {
-    pendingDetail = null;
+  const summary = PopupInsights.pageReview({
+    command, show, detail, fail, getState:() => state, setState:latest => { state = latest; }
+  });
+  function show(title, reviewing = false) {
+    sequence++;
+    map.pause();
+    if (reviewing) summary.cancelLive();
+    else summary.close();
+    tabControls.closeProtections();
+    clearTimeout(expiry);
     if (!$("home").hidden) lastFocus = document.activeElement;
     $("home").hidden = true;
     $("sub").hidden = false;
@@ -68,13 +79,17 @@
   }
 
   async function back() {
-    pendingDetail = null;
+    summary.close();
+    tabControls.closeProtections();
     $("error").hidden = true;
-    $("sub").hidden = true;
-    $("home").hidden = false;
+    // Keep the previous document's controls hidden until a fresh render.
     content.replaceChildren();
-    await refresh();
-    const previous = lastFocus?.isConnected ? lastFocus :
+    try { if (!await refresh({returnHome:true})) return; }
+    catch (error) {
+      if (!$("back").hidden) show("Page unavailable");
+      throw error;
+    }
+    const previous = lastFocus?.isConnected && lastFocus.getClientRects().length ? lastFocus :
       $("activity").querySelector('[data-id="' + lastFocus?.dataset.id + '"]');
     (previous || $("activityTab")).focus({ preventScroll: true });
   }
@@ -112,7 +127,8 @@
 
   function detail(e) {
     if (e.kind === "canvas") {
-      show("Canvas read");
+      show("Canvas read", true);
+      summary.watchDetail(e);
       const at = new Date(e.time).toLocaleString("en-AU");
       table([["Source", "Page signal"], ["Frame host", e.host], ["Reported", at],
         ["Canvas API", e.api], ["Calls", String(e.count)]]);
@@ -121,12 +137,8 @@
       return;
     }
     const decision = (e.action === "block" ? "Block" : "Allow") + " · " + reason[e.reason];
-    PopupInsights.detail(e, state, show, decision);
-    if (e.outcome === "unconfirmed") {
-      pendingDetail = e;
-      // An entry may have settled between the last render and this click.
-      checkOutcome().catch(fail);
-    }
+    PopupInsights.detail(e, state, title => show(title, true), decision);
+    summary.watchDetail(e, true);
     if (e.type === "main_frame") {
       paragraph(content, "", "Top-level page visits stay accessible. Site rules apply to resources the page requests.");
       return;
@@ -146,18 +158,6 @@
     if (saved) buttons.push(button("resetRule", "Remove rule", () => change("rule", { host: e.host, rule: null })));
     actions(...buttons);
     content.lastElementChild.classList.add("decision");
-  }
-
-  async function checkOutcome() {
-    const selected = pendingDetail;
-    const current = ++sequence;
-    const update = await command("state");
-    if (!selected || current !== sequence || pendingDetail !== selected || update.pageId !== state.pageId) return;
-    const latest = update.events.find(e => e.id === selected.id);
-    if (!latest) return;
-    state = update;
-    pendingDetail = latest;
-    PopupInsights.refreshDetail(selected, latest, detail, true);
   }
 
   function rulesView() {
@@ -202,6 +202,8 @@
     $("notice").textContent = warnings.join(" ");
     $("notice").hidden = !warnings.length;
     $("accessPanel").hidden = access;
+    summary.home(state);
+    map.render(state);
     tabControls.render(state);
     clearTimeout(expiry);
     $("grant").hidden = !grant;
@@ -210,7 +212,7 @@
       expiry = setTimeout(() => refresh().catch(fail), Math.max(100, grant.expires - Date.now() + 50));
     }
     const list = $("activity");
-    const focused = document.activeElement?.dataset.id;
+    const focused = list.contains(document.activeElement) && document.activeElement.dataset.id;
     const top = list.scrollTop;
     const previousHeight = list.scrollHeight;
     PopupInsights.timeline(list, state, activity);
@@ -234,13 +236,18 @@
     if (rules) rulesView();
   }
 
-  async function refresh() {
+  async function refresh({returnHome = false} = {}) {
     const current = ++sequence;
     const result = await command("state");
-    if (current !== sequence || $("home").hidden) return;
+    if (current !== sequence || $("back").hidden || ($("home").hidden && !returnHome)) return false;
+    if (returnHome) {
+      $("sub").hidden = true;
+      $("home").hidden = false;
+    }
     if (!state) $("mode").disabled = false;
     state = result;
     render();
+    return true;
   }
 
   function settings() {
@@ -324,41 +331,61 @@
     hashes(receipt);
   }
 
-  $("back").onclick = () => back().catch(fail);
+  function goBack() {
+    if (!$("back").hidden && !summary.back()) back().catch(fail);
+  }
+  $("back").onclick = goBack;
   $("activityTab").onclick = () => switchTab(false);
   $("rulesTab").onclick = () => switchTab(true);
   $("settings").onclick = () => state && settings();
   $("mode").disabled = true;
-  $("mode").onchange = async event => {
+  $("mode").onchange = event => {
     const mode = event.target.value;
     event.target.value = state.mode;
-    event.target.disabled = true;
-    try {
-      await command("mode", { mode });
-      await refresh();
-    } catch (err) { fail(err); }
-    finally { event.target.disabled = false; }
+    if (mode !== state.mode) tabControls.confirmMode(mode);
   };
   $("access").onclick = () => browser.permissions.request({ origins: ["http://*/*", "https://*/*"] }).then(refresh).catch(fail);
-  $("revoke").onclick = () => command("revoke").then(refresh).catch(fail);
   PopupInsights.bindInspect(command, fail);
   $("export").onclick = () => review().catch(fail);
   $("clear").onclick = () => {
     show("Clear this timeline?");
+    const watch = PopupInsights.traceInfo(tabId);
+    const confirm = summary.guardClear();
     paragraph(content, state.site, "This stops any live trace and removes the current page’s activity and any one-time allowance. Tab blocks, saved site rules and exported files stay unchanged.");
-    actions(button("confirmClear", "Clear activity", async () => { await PopupInsights.stopTrace(tabId); await change("clear"); }, true), button("cancel", "Cancel", back));
+    actions(button("confirmClear", "Clear activity", () => confirm(scope =>
+      PopupInsights.clearActivity(tabId, () => change("clear", scope), watch)), true),
+      button("cancel", "Cancel", back));
   };
   document.addEventListener("keydown", e => {
-    if (e.key === "Escape" && !$("sub").hidden) back().catch(fail);
+    if (e.key === "Escape" && !$("sub").hidden) goBack();
   });
+  function updated() {
+    if ($("back").hidden) return;
+    refreshTrace?.();
+    if (!$("home").hidden) refresh().catch(fail);
+    else {
+      summary.check();
+      tabControls.refreshProtections().catch(fail);
+      tabControls.checkPicker().catch(fail);
+    }
+  }
+
   async function start() {
     const target = new URLSearchParams(location.search).get("tabId");
+    if (target !== null || !document.body.classList.contains("toolbar")) document.body.classList.add("standalone");
     tabId = target === null ? (await browser.tabs.query({ active: true, currentWindow: true }))[0].id : Number(target);
-    PopupInsights.bindTrace(tabId, fail);
+    map.bindTab(tabId, target === null);
+    refreshTrace = PopupInsights.bindTrace(tabId, fail);
+    PopupInsights.watchTab(tabId, updated, () => {
+      refreshTrace?.close();
+      map.close();
+      summary.tabClosed();
+    });
     browser.storage.onChanged.addListener((data, area) => {
-      if (area !== "local" && !data["page:" + tabId]) return;
-      if (pendingDetail) checkOutcome().catch(fail);
-      else if (!$("home").hidden) refresh().catch(fail);
+      if (area === "local" || data["page:" + tabId] || data["blocks:" + tabId]) updated();
+    });
+    browser.runtime.onMessage.addListener((message, sender) => {
+      if (sender.id === browser.runtime.id && ["protectionsChanged", "activityChanged"].includes(message?.type)) updated();
     });
     await refresh();
   }

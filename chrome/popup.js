@@ -12,10 +12,10 @@
   };
   const marks = { completed: "check", cached: "check", failed: "alert", redirected: "arrow", canvas: "pulse" };
   const resource = PopupInsights.resource;
-  const tabControls = PopupInsights.tabControls({show, button, actions, back, change, subdomains:true});
+  const tabControls = PopupInsights.tabControls({command, refresh, show, button, actions, back, change, detail, fail, subdomains:true});
   const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const content = $("content");
-  let tabId, state, lastFocus, pending, updating = false, sequence = 0;
+  let tabId, state, lastFocus, refreshTrace, updating = false, sequence = 0;
 
   async function command(type, data) {
     const result = await chrome.runtime.sendMessage({
@@ -24,6 +24,8 @@
     if (!result?.ok) throw new Error(result?.error || "The extension did not respond. Reopen the popup.");
     return result.value;
   }
+
+  const map = LiveMap.create({detail, tabControls, fail});
 
   function fail(error) {
     $("error").textContent = error?.message || "Could not complete this action. Reopen the extension.";
@@ -63,8 +65,15 @@
     parent.append(list);
   }
 
-  function show(title) {
-    pending = null;
+  const summary = PopupInsights.pageReview({
+    command, show, detail, fail, getState:() => state, setState:latest => { state = latest; }
+  });
+  function show(title, reviewing = false) {
+    sequence++;
+    map.pause();
+    if (reviewing) summary.cancelLive();
+    else summary.close();
+    tabControls.closeProtections();
     if (!$("home").hidden) lastFocus = document.activeElement;
     $("home").hidden = true;
     $("sub").hidden = false;
@@ -75,13 +84,17 @@
   }
 
   async function back() {
-    pending = null;
+    summary.close();
+    tabControls.closeProtections();
     $("error").hidden = true;
-    $("sub").hidden = true;
-    $("home").hidden = false;
+    // Keep the previous document's controls hidden until a fresh render.
     content.replaceChildren();
-    await refresh();
-    const previous = lastFocus?.isConnected ? lastFocus :
+    try { if (!await refresh({returnHome:true})) return; }
+    catch (error) {
+      if (!$("back").hidden) show("Page unavailable");
+      throw error;
+    }
+    const previous = lastFocus?.isConnected && lastFocus.getClientRects().length ? lastFocus :
       $("activity").querySelector('[data-id="' + lastFocus?.dataset.id + '"]');
     (previous || $("activityTab")).focus({ preventScroll: true });
   }
@@ -98,7 +111,8 @@
       throw error;
     } finally {
       updating = false;
-      $("mode").disabled = $("revoke").disabled = false;
+      $("mode").disabled = false;
+      $("revoke").disabled = !$("revoke").onclick;
     }
     if ($("home").hidden) await back();
     else await refresh();
@@ -141,36 +155,22 @@
   function detail(event) {
     const at = new Date(event.time).toLocaleString("en-AU");
     if (event.kind === "canvas") {
-      show("Canvas read");
+      show("Canvas read", true);
+      summary.watchDetail(event);
       table(content, [["Source", "Page signal"], ["Frame host", event.host], ["Reported", at],
         ["Canvas API", event.api], ["Calls", String(event.count)]]);
       paragraph(content, "What this means", "A page reported reading a drawing. Image editors and fingerprinting scripts can both do this. The purpose here is unknown.");
       paragraph(content, "Limits", "Scripts can imitate or suppress this signal. No pixels were recorded. This cannot establish that an image was sent.");
       return;
     }
-    PopupInsights.detail(event, state, show);
+    PopupInsights.detail(event, state, title => show(title, true));
     const buttons = [];
     if (event.canAllow && event.method === "GET" && event.type !== "main_frame") {
       buttons.push(button("allow", "Allow in this tab", () => confirmAllow(event), true));
     }
     tabControls.addButton(buttons, state, event);
     if (buttons.length) actions(...buttons);
-    if (event.outcome === "unconfirmed") {
-      pending = event;
-      checkOutcome().catch(fail);
-    }
-  }
-
-  async function checkOutcome() {
-    const selected = pending;
-    const current = ++sequence;
-    const update = await command("state");
-    if (!selected || current !== sequence || pending !== selected || update.pageId !== state.pageId) return;
-    const latest = update.events.find(e => e.id === selected.id);
-    if (!latest) return;
-    state = update;
-    pending = latest;
-    PopupInsights.refreshDetail(selected, latest, detail);
+    summary.watchDetail(event);
   }
 
   function switchView(matches) {
@@ -203,11 +203,13 @@
 
   function render() {
     const { site, mode, events, instrumented, partial, dropped, access, grant } = state;
+    const modeUnknown = state.modeWarning ?? state.ruleWarning;
+    const sessionUnknown = state.sessionWarning ?? state.ruleWarning;
     $("site").textContent = site || "No website";
     $("site").title = site;
     $("site").classList.toggle("long", site.length > 13);
-    $("mode").value = mode;
-    $("mode").disabled = $("revoke").disabled = updating;
+    $("mode").value = modeUnknown ? "" : mode;
+    $("mode").disabled = updating;
     $("settings").disabled = false;
     const requests = events.filter(event => event.kind === "request");
     const failures = requests.filter(event => event.outcome === "failed").length;
@@ -215,9 +217,10 @@
     $("counts").textContent = requests.length + (requests.length === 1 ? " request" : " requests") +
       "   ·   " + failures + " failed   ·   " + signals + (signals === 1 ? " signal" : " signals");
     const warnings = [];
-    if (state.ruleWarning) warnings.push("Rule status uncertain. Check the settings before relying on protection.");
+    if (modeUnknown) warnings.push("Could not check the mode for all sites.");
+    if (sessionUnknown) warnings.push("Could not check tab protections.");
     if (state.storageWarning) warnings.push("Storage unavailable. Some activity may be missing.");
-    if (mode === "strict") warnings.push("Strict applies to all sites and can interrupt sign-in, payments or video.");
+    if (!modeUnknown && mode === "strict") warnings.push("Strict applies to all sites and can interrupt sign-in, payments or video.");
     if (site && !instrumented) warnings.push("Page signals unavailable. Reload the site if permitted.");
     if (site && partial) warnings.push("Partial page history.");
     if (dropped) warnings.push(dropped + " older entries omitted.");
@@ -225,12 +228,14 @@
     $("notice").classList.toggle("warning", Boolean(state.ruleWarning || state.storageWarning));
     $("notice").hidden = !warnings.length;
     $("accessPanel").hidden = access;
+    summary.home(state);
+    map.render(state);
     tabControls.render(state);
-    $("grant").hidden = !grant;
+    $("grant").hidden = !grant || sessionUnknown;
     if (grant) $("grantMessage").textContent = "GET " + resource(grant.type) + " requests to " + grant.host +
       " on " + grant.site + " and its subdomains, including revisits.";
     const list = $("activity");
-    const focus = document.activeElement?.dataset.id;
+    const focus = list.contains(document.activeElement) && document.activeElement.dataset.id;
     const top = list.scrollTop, height = list.scrollHeight;
     PopupInsights.timeline(list, state, activity);
     if (!events.length) {
@@ -246,12 +251,17 @@
     if (!site) switchView(false);
   }
 
-  async function refresh() {
+  async function refresh({returnHome = false} = {}) {
     const current = ++sequence;
     const next = await command("state");
-    if (current !== sequence || $("home").hidden) return;
+    if (current !== sequence || $("back").hidden || ($("home").hidden && !returnHome)) return false;
+    if (returnHome) {
+      $("sub").hidden = true;
+      $("home").hidden = false;
+    }
     state = next;
     render();
+    return true;
   }
 
   function references(record) {
@@ -329,37 +339,65 @@
       button("inspectExport", "Inspect", () => RequestInspector.open(record)));
   }
 
-  $("back").onclick = () => back().catch(fail);
+  function goBack() {
+    if (!$("back").hidden && !summary.back()) back().catch(fail);
+  }
+  $("back").onclick = goBack;
   $("activityTab").onclick = () => switchView(false);
   $("matches").onclick = () => matches().catch(fail);
   $("settings").onclick = settings;
+  const unknown = el("option", "Unknown");
+  unknown.value = "";
+  unknown.disabled = unknown.hidden = true;
+  $("mode").append(unknown);
   $("mode").onchange = event => {
     const mode = event.target.value;
-    event.target.value = state.mode;
-    change("mode", { mode }).catch(fail);
+    event.target.value = (state.modeWarning ?? state.ruleWarning) ? "" : state.mode;
+    if (mode !== event.target.value) tabControls.confirmMode(mode);
   };
   $("access").onclick = () => chrome.permissions.request({ origins: ["http://*/*", "https://*/*"] }).then(refresh).catch(fail);
-  $("revoke").onclick = () => change("revoke").catch(fail);
   PopupInsights.bindInspect(command, fail);
   $("export").onclick = () => review().catch(fail);
   $("clear").onclick = () => {
     show("Clear this timeline?");
+    const watch = PopupInsights.traceInfo(tabId);
+    const confirm = summary.guardClear();
     paragraph(content, state.site, "This stops any live trace and removes the page’s activity and revokes this tab’s exception. Tab blocks and exported files stay unchanged.");
-    actions(button("confirmClear", "Clear activity", async () => { await PopupInsights.stopTrace(tabId); await change("clear"); }, true), button("cancel", "Cancel", back));
+    actions(button("confirmClear", "Clear activity", () => confirm(scope =>
+      PopupInsights.clearActivity(tabId, () => change("clear", scope), watch)), true),
+      button("cancel", "Cancel", back));
   };
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && !$("sub").hidden) back().catch(fail);
+    if (event.key === "Escape" && !$("sub").hidden) goBack();
   });
+
+  function updated() {
+    if ($("back").hidden) return;
+    refreshTrace?.();
+    if (!$("home").hidden) refresh().catch(fail);
+    else {
+      summary.check();
+      tabControls.refreshProtections().catch(fail);
+      tabControls.checkPicker().catch(fail);
+    }
+  }
 
   async function start() {
     const target = new URLSearchParams(location.search).get("tabId");
     if (target !== null) document.body.classList.add("standalone");
     tabId = target === null ? (await chrome.tabs.query({ active: true, currentWindow: true }))[0].id : Number(target);
-    PopupInsights.bindTrace(tabId, fail);
+    map.bindTab(tabId, target === null);
+    refreshTrace = PopupInsights.bindTrace(tabId, fail);
+    PopupInsights.watchTab(tabId, updated, () => {
+      refreshTrace?.close();
+      map.close();
+      summary.tabClosed();
+    });
+    chrome.runtime.onMessage.addListener((message, sender) => {
+      if (sender.id === chrome.runtime.id && message?.type === "activityChanged") updated();
+    });
     chrome.storage.session.onChanged.addListener(changes => {
-      if (!changes["page:" + tabId] && !changes.controls) return;
-      if (pending) checkOutcome().catch(fail);
-      else if (!$("home").hidden) refresh().catch(fail);
+      if (changes["page:" + tabId] || changes.controls) updated();
     });
     await refresh();
   }

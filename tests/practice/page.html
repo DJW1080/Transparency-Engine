@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en-AU">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Check site recovery · Transparency Engine</title>
+<style>
+  body{font:1rem/1.55 system-ui,sans-serif;color:#14344a;margin:4vh auto;padding:1rem;max-width:40rem}
+  h1{line-height:1.2}
+  button{background:#075e55;color:white;border:0;border-radius:.4rem;padding:.6rem .9rem;font:inherit;cursor:pointer}
+  button:disabled{background:#596874}
+  button:focus-visible{outline:3px solid #215dec;outline-offset:3px}
+  section{padding:1em;background:#eff6f8;border-radius:.4em;margin-top:1em}
+  video{width:160px;height:90px;display:block;background:#193447;margin-top:1rem}
+  output{font-weight:600;display:block;margin-top:1em}
+</style>
+<main>
+  <strong>Transparency Engine · Local exercise</strong>
+  <h1>Check site recovery</h1>
+  <p>This page uses a fictional account, three items at $7 each, a sample draft and a one-second muted video. It contacts only this computer. No credentials, purchases or personal text are involved.</p>
+  <p>Set protection in the shield as indicated before each step. Keep this tab open between steps. Reload to repeat the exercise.</p>
+  <button id="run">1 · Test Standard</button>
+  <section aria-label="Test results">
+    <div>Local page <strong id="control">Waiting</strong></div>
+    <div>Simulated sign-in <strong id="signin">Waiting</strong></div>
+    <div>Simulated checkout <strong id="checkout">Waiting</strong></div>
+    <div>Save and reopen <strong id="editor">Waiting</strong></div>
+    <div>Current draft <strong id="draft">Sample draft 0</strong></div>
+    <div>Video <strong id="film">Waiting</strong></div>
+    <video muted playsinline aria-label="One-second synthetic colour chart"></video>
+  </section>
+  <output id="status" aria-live="polite"></output>
+</main>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const remote = "http://127.0.0.1:" + location.port;
+const video = document.querySelector("video");
+let step = 0;
+async function request(path,n,body) {
+  const options = {credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer"};
+  if (body) Object.assign(options,{method:"POST",body});
+  const response = await fetch((path === "/local" ? "" : remote) + path + "?" + n,options);
+  if (!response.ok) throw Error();
+  return response.text();
+}
+function play(n) {
+  return new Promise(resolve => {
+    const timer = setTimeout(() => finish("error"), 8000);
+    function finish(text) {
+      clearTimeout(timer);
+      video.onended = video.onerror = null;
+      resolve(text);
+    }
+    video.onended = () => finish(video.currentTime >= .9 && video.videoWidth === 160 ? "played" : "incomplete");
+    video.onerror = () => finish("error");
+    video.src = remote + "/local.webm?" + n;
+    video.play().catch(() => finish("error"));
+  });
+}
+async function attempt(n) {
+  if (location.hostname !== "localhost") throw Error();
+  if (n < 2) el("draft").textContent = "Sample draft " + n;
+  const draft = el("draft").textContent;
+  const save = async () => {
+    if (await request("/editor",n,draft) !== "saved") return "error";
+    return await request("/restore",n) === draft ? "saved" : "mismatch";
+  };
+  const [local,signin,checkout,editor,film] = await Promise.all([
+    request("/local",n),request("/signin",n,"demo"),request("/checkout",n,"3 x 7"),save(),play(n)
+  ].map(job => job.catch(() => "error")));
+  for (const [id,text] of Object.entries({control:local,signin,checkout,editor,film})) el(id).textContent = text;
+  return [signin,checkout,editor,film,draft === "Sample draft " + Math.min(n,1) && local === "alive"];
+}
+el("run").onclick = async () => {
+  el("run").disabled = true;
+  el("status").textContent = "Checking…";
+  try {
+    const actual = await attempt(step);
+    const expected = step === 1 ? ["error","error","error","error",true] : ["signed in","ordered 21","saved","played",true];
+    if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+      el("status").textContent = "Unexpected result. Check the mode, website access and any tab exceptions, then retry.";
+      return;
+    }
+    step++;
+    el("status").textContent = ["","Standard worked. Switch to Strict.","Cross-host steps failed as expected. Return to Standard.","Recovery confirmed. The sample edit survived."][step];
+    el("run").textContent = ["","2 · Test Strict","3 · Retest Standard","Complete"][step];
+  } catch {
+    el("status").textContent = "Open the exercise on localhost and retry.";
+  } finally { el("run").disabled = step === 3; }
+};
+</script>
+</html>

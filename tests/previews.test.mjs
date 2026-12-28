@@ -84,26 +84,27 @@ test("early closure, expiry and tab creation errors discard pending previews", a
 });
 
 test("streaming details update stages and delivery text without replacing the controls", () => {
-  const observed = {replaceChildren(){this.items=[];},append(...items){this.items.push(...items);}};
-  const limit = {};
+  const answers = {observed:{}, possible:{}, unknown:{}, next:{}, stages:{}};
   const panel = {scrollTop:85};
   const button = {id:"blockMatch", focus(){this.focused = true;}};
   const document = {
     activeElement:button, createElement:() => ({}),
-    querySelector:selector => selector.endsWith(".insight-facts") ? observed : limit,
-    getElementById:id => id === "sub" ? panel : button
+    getElementById:id => id === "sub" ? panel : answers[id] || button
   };
   const world = {document, RequestInspector, RequestEvidence};
   vm.runInNewContext(code("popup-insights"),world);
-  const initial = {kind:"request",outcome:"unconfirmed",method:"GET",type:"image"};
+  const initial = {kind:"request",outcome:"unconfirmed",method:"GET",type:"image",host:"media.test"};
   const refresh = world.PopupInsights.refreshDetail;
   const sent = {...initial, sendStage:true};
   const response = {...sent,responseStage:true,fromCache:false};
   refresh(initial,sent,assert.fail);
-  assert.equal(observed.items.at(-1).textContent,"Prepared to send");
+  assert.equal(answers.stages.textContent,"Prepared to send");
+  assert.match(answers.observed.textContent,/media.test.*Prepared to send.*Unconfirmed/);
+  assert(answers.possible.textContent && answers.next.textContent);
   refresh(sent,response,assert.fail);
-  assert.equal(observed.items.at(-1).textContent,"Prepared to send → Response started");
-  assert.match(limit.textContent,/response began/);
+  assert.equal(answers.stages.textContent,"Prepared to send → Response started");
+  assert.match(answers.observed.textContent,/Response started.*Unconfirmed/);
+  assert.match(answers.unknown.textContent,/response began/);
   assert.equal(button.focused,undefined);
   let renders = 0;
   refresh(response,{...response,outcome:"completed"},() => {renders++; panel.scrollTop=0;});
