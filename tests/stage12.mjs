@@ -3,6 +3,7 @@ import { cp, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { retainedRows, runBurst } from "./eviction.js";
+import { checkBrowserClock } from "./chromium-clock.mjs";
 import { installActionProbe } from "./stage12-probe.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -262,13 +263,17 @@ async function openTrace(ctx, url, expectedBrowser) {
       await trace.locator("#beginPeriod:enabled").waitFor();
       assert.equal(await trace.innerText("#beginPeriod"), i === 2 ? "Start action period" : "Start quiet check " + (i+1));
       assert.match(await trace.innerText("#actionInstruction"), /10 seconds/);
+      // Check immediately before the periods that will generate traffic.
+      // No probes, retries or changes to the clock during a measured period.
+      const shopAction = scenario === "shop" && i === 2;
+      if (shopAction || scenario === "controls") await checkBrowserClock(trace, fixture);
       console.log("Stage 12 control", scenario, "period", i + 1);
       await timing.evaluate(p => p.begin());
       const started = Date.now();
       await trace.click("#beginPeriod");
       await trace.waitForFunction(() => document.title.includes("Stay on page"), null, {polling:100});
       assert(await active());
-      if (scenario === "shop" && i === 2) {
+      if (shopAction) {
         await new Promise(resolve => setTimeout(resolve, 400));
         await page.click("#check");
       } else if (scenario === "controls") {

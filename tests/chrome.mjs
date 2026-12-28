@@ -17,6 +17,7 @@ import watchDestinations from "./stage18-review.js";
 import markedRequests from "./stage19-review.js";
 import pageActivity from "./stage20-review.js";
 import { retainedRows, repeatEvidence, runBurst } from "./eviction.js";
+import { checkBrowserClock } from "./chromium-clock.mjs";
 import { installRepeatProbe } from "./stage12-probe.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -946,59 +947,6 @@ async function checkTrace(page, popup, change) {
   console.log("Verified opt-in trace, request comparison, stop, navigation cleanup, synthetic flow cases and alias lifecycle.");
 }
 
-// Check a new browser before starting the watch. The loopback counter takes no
-// test values. Its requests never enter the watched tab or the pass totals.
-async function checkRepeatClock(trace, url) {
-  const probe = await trace.context().newPage();
-  try {
-    await probe.goto(url + "hits");
-    const clock = await trace.evaluateHandle(async href => {
-      const [tab] = (await chrome.tabs.query({})).filter(t => t.url === href);
-      if (!Number.isInteger(tab?.id)) throw new Error("Missing clock probe tab");
-      let seen = 0, ahead = 0, stable = 0;
-      function observe({timeStamp}) {
-        seen++;
-        if (Number.isFinite(timeStamp) && Math.floor(timeStamp) <= Date.now()) {
-          stable++;
-        } else {
-          ahead++;
-          stable = 0;
-        }
-      }
-      const event = chrome.webRequest.onBeforeRequest;
-      event.addListener(observe, {tabId:tab.id, urls:["http://localhost/hits"]});
-      return {counts:() => ({seen, ahead, stable}), stop:() => event.removeListener(observe)};
-    }, probe.url());
-    try {
-      // Require consecutive callbacks with a usable timestamp. A persistent
-      // discrepancy fails the job. Never change either clock or a verdict.
-      for (let n = 1; n <= 60; n++) {
-        await probe.evaluate(async () => {
-          const response = await fetch("/hits", {cache:"no-store", signal:AbortSignal.timeout(5000)});
-          if (!response.ok) throw new Error("Clock probe failed");
-          await response.text();
-        });
-        const counts = await until(async () => {
-          const result = await clock.evaluate(c => c.counts());
-          return result.seen === n && result;
-        }, "clock probe observation");
-        if (counts.stable >= 10 || n === 60) {
-          console.log("Testing timestamp readiness over", n, "loopback requests with", counts.ahead, "future or invalid starts");
-          assert(counts.stable >= 10, "Browser timestamps remained uncertain");
-          return;
-        }
-        await delay(250);
-      }
-    } finally {
-      await clock.evaluate(c => c.stop());
-      await clock.dispose();
-    }
-  } finally {
-    await probe.close();
-    await trace.bringToFront();
-  }
-}
-
 async function checkRepeatEviction(page, trace, links, verdict) {
   console.log("Testing request eviction");
   let reason = "driver";
@@ -1066,7 +1014,7 @@ async function checkRepeatedAddress(page, popup, change, url, suite) {
   assert(await trace.isVisible(start), sequence + " test unavailable in Trace");
   if (baseline) await storeShot(trace, "baseline-options");
   const timing = await trace.evaluateHandle(installRepeatProbe);
-  await checkRepeatClock(trace, url);
+  await checkBrowserClock(trace, url);
   await trace.click(start);
   await address.waitFor();
   await trace.emulateMedia({media:"print"});
