@@ -36,3 +36,21 @@ node tests/chrome.mjs --edge --rounds 100
 Use the [desktop setup](chrome.md#build-and-test). The Stage 21 driver now opens a real Trace, checks the opt-ins and confirms restoration. The Stage 22 driver exercises the filters and keyboard controls, redirect links, navigation during Full details, and block and undo against an independent local receiver. The [Windows workflow](../.github/workflows/stage-27-windows.yml) adds minimum versions, Firefox 153 and a separate Edge 159 job to the current browsers.
 
 Automation cannot establish how well people understand the evidence. A screen reader session, a user comprehension study and mobile testing remain separate from desktop automation. There is no device-wide traffic monitor or remote database. The map cannot establish onward sharing or identify the recipient of every request.
+
+## Local desktop results
+
+The three 1.0.0 ZIPs above passed the package and permission checks. All 535 JavaScript tests and 55 Python tests passed. Firefox lint reported zero errors, warnings and notices.
+
+| Linux desktop browser | Native toolbar and expanded map | Trace defaults, API reports and restoration | Protection cycles | Receiver counts per cycle, blocked / allowed / revoked |
+| --- | --- | --- | ---: | --- |
+| Firefox 162.0.2 | Passed | Passed | 100 | 0 / 1 / 0 |
+| Chrome for Testing 159.0.8154.112 | Passed | Passed | 100 | 0 / 2 / 0 |
+| Microsoft Edge 159.0.4402.72 | Passed | Passed | 100 | 0 / 2 / 0 |
+
+The Firefox exception allows one request. The Chromium driver requests two images during the allowance. The map tests used 320, 600 and 1200 CSS pixels, including a 200% Firefox zoom check. Each installed map exercise observed eight arrivals across direct, redirected, blocked and restored requests. The example screenshots use a local fixture.
+
+## Windows
+
+The [first matrix](https://github.com/DJW1080/Transparency-Engine/actions/runs/52387259838) exposed a race in the restart test. After a worker restart the installed grant survives, but the control revision changes. Polling the worker can finish before its new page snapshot reaches the map. A confirmation opened against the old revision is withdrawn. The driver now waits for the restored grant and the completed image's exact row in the displayed timeline before choosing Clear. It still requires the worker to have zero rows and no installed grant after Clear, followed by a blocked request after a second restart.
+
+The Firefox 153 action comparison also stopped during a control period. The first log did not identify the reason. The Firefox driver now reports the scenario, period and a fixed interruption category when available. The Edge 145 readiness check encountered 35 unusable or future timestamps in 60 samples before the last control period. The clock checks, request counts and criteria for a finding are unchanged.

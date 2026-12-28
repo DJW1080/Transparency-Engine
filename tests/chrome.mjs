@@ -1810,6 +1810,16 @@ async function exercise(ctx, url) {
   await stopWorker(ctx, popup);
   await images(1, 1);
   await waitGrant(true);
+  // The old worker's grant can survive while its review revision cannot.
+  // waitGrant polls the worker, but the map refreshes on the next session
+  // storage batch. Confirm the restored grant and image in the UI itself.
+  const resumed = await until(async () => {
+    const latest = (await imageEvents()).at(-1);
+    return latest?.outcome === "completed" && latest;
+  }, "completed image after restart");
+  await popup.locator("#grant").waitFor();
+  await popup.locator('#activity button[data-id="' + resumed.id +
+    '"][data-host="127.0.0.1"][data-outcome="completed"]:first-child').waitFor();
   await popup.click("#clear");
   await popup.click("#confirmClear");
   await until(async () => !(await state()).events.length, "clear");

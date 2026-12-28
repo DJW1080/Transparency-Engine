@@ -168,6 +168,7 @@ def report(line):
             re.fullmatch(r"Stage 12 clocks (?:(?:shop|empty|declined|controls) period [123]|injected) "
                          r"wall (?:original|replaced) monotonic " + MONOTONIC_RELATION, line) or
             re.fullmatch(r"Stage 12 control (?:shop|empty|declined|controls) period [123]", line) or
+            re.fullmatch(r"Firefox action interruption (?:future|invalid|late|boundary|clock|timer|focus|mode|deadline)", line) or
             re.fullmatch(r"(?:Stage 12|Repeat) eviction (?:fetch|status|body|timeout|driver|discard|withdrawal)", line) or
             re.fullmatch(r"Verified Stage 13 (?:chrome|edge|firefox) saved destination search", line) or
             re.fullmatch(r"Verified Stage 12 (?:chrome|edge|firefox) (?:limited|full) comparison", line) or

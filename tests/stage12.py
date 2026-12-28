@@ -58,6 +58,7 @@ def inspect_pattern(ff, host, method, kind, counts, verdict, limited):
 
 def three_periods(ff, tab_id, trace, page, scenario):
     for index in range(3):
+        print("Stage 12 control", scenario, "period", index + 1, flush=True)
         started = time.monotonic()
         ff.click("#beginPeriod")
         wait_for(lambda: ff.js("return browser.tabs.get(arguments[0]).then(t => t.active)", tab_id),
@@ -85,6 +86,22 @@ def three_periods(ff, tab_id, trace, page, scenario):
             ff.switch(page)
         ff.switch(trace)
         status = ff.js("return document.querySelector('#actionStatus').innerText")
+        if "check stopped" in status:
+            # Never print the free-form text of a page to the Windows log.
+            reasons = {
+                "future": "A request appeared to start after it was received.",
+                "invalid": "The browser did not supply a usable request start time.",
+                "late": "A request start arrived after its period ended.",
+                "boundary": "A request started on a period boundary.",
+                "clock": "The clocks disagreed or ran backwards.",
+                "timer": "The timer ran early or more than one second late.",
+                "focus": "Trace could not confirm the watched tab stayed active in the original window.",
+                "mode": "Protection mode changed or could not be verified.",
+                "deadline": "There is too little time left for another full period.",
+            }
+            for reason, message in reasons.items():
+                if message in status:
+                    print("Firefox action interruption", reason, flush=True)
         assert "check stopped" not in status, status
         assert time.monotonic() - started >= 10
     assert ff.js("return document.querySelector('#actionResults').hidden")

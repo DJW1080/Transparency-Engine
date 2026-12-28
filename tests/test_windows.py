@@ -631,6 +631,8 @@ class BrowserVersionTests(unittest.TestCase):
     @patch("builtins.print")
     def test_diagnostics_are_exact_public_categories(self, output):
         labels = ("Stage 12 future lead controls period 2 1ms",
+                  "Firefox action interruption timer",
+                  "Page summary driver step 12",
                   "Stage 12 future lead injected over20ms",
                   "Stage 12 future lead shop period 3 2-5ms",
                   "Stage 12 future lead empty period 1 6-20ms",
