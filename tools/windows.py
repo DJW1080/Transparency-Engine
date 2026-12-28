@@ -106,6 +106,7 @@ BANNER = re.compile(BROWSER + r" ([0-9]+(?:\.[0-9]+)+)(?: extension ([0-9.]+))?"
 OBSERVER_RESULT = "Passed 24 cases and 21 receiver checks. Both Flow Lab settings matched the observations."
 CHROMIUM_TIMING = (
     "Verified Stage 12 injected future start withdrew both findings.",
+    "Verified Stage 12 quiet restart after injected 1ms lead.",
     "Verified Stage 12 fresh clean comparison after injection."
 )
 MONOTONIC_RELATION = r"(?:before-receipt|at-receipt|between|at-start|after-start|unavailable)"
@@ -329,9 +330,10 @@ def verify_stage12(browser, track, log, saved=None):
         if len(events) < 2 or lines[lead + 1] != events[1] or not re.fullmatch(
                 r"Stage 12 clocks injected wall replaced monotonic " + MONOTONIC_RELATION, events[1]):
             raise ValueError("Missing injected clock diagnostic")
-        if tuple(events[2:4]) != CHROMIUM_TIMING:
-            raise ValueError("Missing timing withdrawal or fresh comparison")
-        events = events[4:]
+        end = 2 + len(CHROMIUM_TIMING)
+        if tuple(events[2:end]) != CHROMIUM_TIMING:
+            raise ValueError("Missing or misordered timing withdrawal, quiet restart or fresh comparison")
+        events = events[end:]
     if events != [f"Verified Stage 12 {browser} {expected} comparison"]:
         raise ValueError("Missing, mixed or incorrect Stage 12 comparison result")
 

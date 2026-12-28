@@ -1,5 +1,13 @@
 # Investigating the Edge timing warning
 
+## What Trace does now
+
+If a request appears to start even one whole millisecond after receipt, Trace stops the active check and shows **Inconclusive**. Switch back to Trace when the tab says **Check interrupted**. Inspect the row marked **No period assigned**. If it is safe to try again, **Clear rows and restart** discards the old observations and prepares Quiet 1. The five-minute watch keeps its original deadline. Trace never repeats the action. A warning after results appear still withdraws the findings.
+
+[Chromium's webRequest documentation](https://developer.chrome.com/docs/extensions/reference/api/webRequest#timestamps) only guarantees consistency among request timestamps. The extension clock can differ. Trace keeps the original reading and leaves ambiguous starts out of the comparison.
+
+The [installed Chromium test](../tests/stage12.mjs) forces a one-millisecond lead in Quiet 2. It checks that no action is offered, inspects the unassigned row, explicitly restarts and verifies that the next comparison uses fresh observations. A genuine warning in the clean controls still fails the test.
+
 The [Stage 20 Windows runs](stage-20-validation.md#edge-timing-results) stopped three times when a request appeared to start 1 ms after Trace received it. Each failure occurred in a new Trace page after a separate deliberate timing error. Those logs establish the size of the disagreement. They do not identify its cause.
 
 ## What Stage 21 reproduced

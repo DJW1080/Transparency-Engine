@@ -364,6 +364,7 @@
     session.finishPeriod = null;
     document.title = title;
     $("actionBox").hidden = $("actionConfirm").hidden = $("actionGuide").hidden = true;
+    $("restartAction").hidden = true;
     $("beginPeriod").disabled = true;
     $("beginPeriod").textContent = "";
     for (const item of $("actionSteps").children) {
@@ -381,6 +382,7 @@
     const index = action.closed;
     session.step = step;
     const ready = step === "ready";
+    const restart = action.gap === "future" && (step === "interrupted" || step === "results");
     const status = {
       ready:periods[index] + " · Ready",
       switching:"Opening the watched tab…",
@@ -388,12 +390,14 @@
       return:periods[index-1] + " complete. Return to Trace.",
       confirm:"Three periods complete.",
       declined:"No comparison. You can still inspect the individual observations below.",
-      interrupted:"The check stopped. Choose Clear rows to start again.",
+      interrupted:restart ? "The check stopped. Review the rows below or restart from Quiet 1. Trace won’t repeat your action." :
+        "The check stopped. Choose Clear rows to start again.",
       results:"Three periods complete · " + (session.sampledMode === "strict" ? "Strict" : "Standard") +
         " at each start and end."
     };
     $("actionStatus").textContent = (action.gap ? "Inconclusive. " + gaps[action.gap] + " " : "") + status[step];
     $("actionBox").hidden = false;
+    $("restartAction").hidden = !restart;
     $("actionConfirm").hidden = step !== "confirm";
     $("actionGuide").hidden = !ready;
     $("beginPeriod").disabled = !ready;
@@ -423,6 +427,7 @@
     session.action.invalidate(reason);
     document.title = "Check interrupted · Trace";
     actionStep(session, "interrupted");
+    if (!$("restartAction").hidden) $("restartAction").focus();
   }
   async function verifiedTraceTab(session, watching) {
     const [trace, watched, win] = await Promise.all([api.tabs.getCurrent(), api.tabs.get(tabId),
@@ -1250,6 +1255,10 @@
                 if (priorGap !== action.gap) actionStep(session, "results");
                 if (priorGap !== action.gap || log.dropped === 1 ||
                     (added && action.periodOf(log.events.at(-1).id) !== undefined)) showActionResults(session);
+              } else if (priorGap !== action.gap && action.gap === "future") {
+                // No further period can repair the ordering. Stop before prompting
+                // for another action, but leave the unassigned row inspectable.
+                interruptAction(session, "future");
               } else if (action.aborted && session.step !== "interrupted") interruptAction(session, "clock");
               else if (priorGap !== action.gap) actionStep(session, session.step);
             }
@@ -1316,7 +1325,7 @@
     else $("selectRepeat").focus();
   };
   $("stop").onclick = () => stop("Stopped and erased this trace.");
-  $("clear").onclick = () => {
+  function clearRows() {
     if (!watch?.log || !current(watch, watch.generation)) return;
     review.close();
     clearTimeout(timer);
@@ -1328,6 +1337,10 @@
     else if (watch.repeat) prepareRepeat(watch);
     else showComparison(watch.log);
     render();
+  }
+  $("clear").onclick = clearRows;
+  $("restartAction").onclick = () => {
+    if (watch?.action?.gap === "future" && !$("restartAction").hidden) clearRows();
   };
   $("filter").onchange = () => { review.close(); selected = null; render(); };
   const returnToPage = () => {

@@ -49,6 +49,81 @@ async function stopProbe() {
   finally { if (probe) await restoreHook(probe); }
 }
 
+async function checkQuietRestart(page, trace, active) {
+  // Only the next observation in Quiet 2 sees the impossible start. The
+  // real receipt clock, browser event, action check and timeline stay live.
+  const injection = await trace.evaluateHandle(() => {
+    const factory = globalThis.ActionCheck;
+    let check, observe;
+    globalThis.ActionCheck = Object.freeze({...factory, create(...args) {
+      globalThis.ActionCheck = factory;
+      check = factory.create(...args);
+      return check;
+    }});
+    return {
+      arm() {
+        observe = check.observe;
+        check.observe = (id, start, received) => {
+          check.observe = observe;
+          return observe.call(check, id, received + 1, received);
+        };
+      },
+      restore() {
+        globalThis.ActionCheck = factory;
+        if (observe) check.observe = observe;
+      }
+    };
+  });
+  let calls = 0;
+  const count = request => { if (request.url() === fixture + "hits") calls++; };
+  page.on("request", count);
+  try {
+    await trace.click("#actionCheck");
+    for (const period of [1, 2]) {
+      await trace.locator("#beginPeriod:enabled").waitFor();
+      assert.equal(await trace.innerText("#beginPeriod"), "Start quiet check " + period);
+      await timing.evaluate(p => p.begin());
+      await trace.click("#beginPeriod");
+      await trace.waitForFunction(() => document.title.includes("Stay on page"), null, {polling:100});
+      assert(await active());
+      if (period === 2) {
+        await injection.evaluate(p => p.arm());
+        assert.equal(await page.evaluate(async () => (await fetch("/hits", {cache:"no-store"})).status), 200);
+      }
+      await trace.waitForFunction(() => /Return to Trace|Check interrupted/.test(document.title),
+        null, {polling:100, timeout:14000});
+      assert.deepEqual(await timing.evaluate(p => [p.finish(), p.originalClock]), [period === 2 ? "1ms" : null, true]);
+      assert(await active());
+      await trace.bringToFront();
+    }
+    await trace.locator("#restartAction:visible, #beginPeriod:enabled").waitFor();
+    assert.match(await trace.innerText("#actionStatus"), /Inconclusive/);
+    assert.match(await trace.innerText("#actionStatus"), /appeared to start after it was received/);
+    assert(await trace.isHidden("#actionGuide"));
+    assert(await trace.isDisabled("#beginPeriod"));
+    assert(await trace.isHidden("#actionConfirm"));
+    assert(await trace.isHidden("#actionResults"));
+    assert(await trace.isVisible("#restartAction"));
+    const rows = trace.locator("#events button[data-id]");
+    await rows.click();
+    await trace.locator("#details").filter({hasText:"HTTP 200"}).waitFor();
+    assert.match(await trace.innerText("#details"), /No period assigned/);
+    await trace.click("#restartAction");
+    await trace.locator("#beginPeriod:enabled").waitFor();
+    assert.equal(await trace.innerText("#beginPeriod"), "Start quiet check 1");
+    assert(await trace.evaluate(() => document.activeElement.id === "beginPeriod"));
+    assert(await trace.isHidden("#restartAction"));
+    assert.doesNotMatch(await trace.innerText("#actionStatus"), /Inconclusive/);
+    assert.equal(await rows.count(), 0);
+    assert.doesNotMatch(await trace.innerText("#details"), /No period assigned|HTTP 200/);
+    assert.equal(calls, 1);
+    console.log("Verified Stage 12 quiet restart after injected 1ms lead.");
+  } finally {
+    page.off("request", count);
+    await restoreHook(injection);
+  }
+}
+
 async function checkEviction(page, trace) {
   let reason = "driver";
   try {
@@ -365,7 +440,7 @@ try {
   await popup.reload();
   trace = await openPanel("#trace","trace.html");
   await startProbe(trace);
-  await trace.click("#actionCheck");
+  await checkQuietRestart(page, trace, active);
   await threePeriods("controls");
   await trace.click("#actionYes");
   const results = trace.locator("#actionResults");

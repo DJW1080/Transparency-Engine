@@ -296,7 +296,7 @@ async function trace(seed, filter = "all", access = async () => true, choices = 
     crypto, Date, document, window:{addEventListener(){}}, location:{hash:"#4." + key},
     chrome:{runtime, tabs, webRequest, permissions, windows:{onFocusChanged:event()}},
     Policy, TraceReview, RequestInspector, RequestEvidence, ActionCheck, RepeatTest,
-    TraceLog:{...TraceLog, create(options) { const log = TraceLog.create(options); seed(log); return log; }},
+    TraceLog:{...TraceLog, create(options) { const log = TraceLog.create(options); seed(log, options); return log; }},
     setTimeout(fn, delay) { if (delay === 120) timers.push(fn); return fn; },
     setInterval(){}, clearTimeout(){}, clearInterval(){}
   });
@@ -309,6 +309,46 @@ async function trace(seed, filter = "all", access = async () => true, choices = 
   await ui[mode].onclick();
   return {ui, document, timers, permissions, tabs, ports, start:webRequest.onBeforeRequest.fire, flush:() => timers.shift()()};
 }
+
+test("a one-tick lead after Quiet 2 stops the action prompt until the user explicitly starts over", async t => {
+  let now = 1000, log, action;
+  t.mock.method(Date, "now", () => now);
+  const {ui, document, start} = await trace((created, options) => {
+    log = created;
+    action = options.action;
+  }, "all", undefined, {}, "actionCheck");
+  assert(action.begin(1000, 0));
+  now = 1200;
+  start({...request, timeStamp:1200.5});
+  assert(action.end(11000, 10000));
+  assert(action.begin(12000, 11000));
+  assert(action.end(22000, 21000));
+  now = 22001;
+  start({...request, requestId:"unassigned", timeStamp:22002});
+  assert.equal(action.gap, "future");
+  assert.equal(action.periodOf(1), 0);
+  assert.equal(action.periodOf(2), undefined);
+  assert.equal(log.events.length, 2);
+  assert(ui.beginPeriod.disabled && ui.actionGuide.hidden && ui.actionConfirm.hidden);
+  assert.match(ui.actionStatus.textContent, /Inconclusive/);
+  assert(!ui.restartAction.hidden);
+  assert(!action.begin(23000, 22000));
+  ui.restartAction.onclick();
+  assert.equal(log.events.length, 0);
+  assert.equal(action.closed, 0);
+  assert.equal(action.gap, null);
+  assert.equal(action.periodOf(1), undefined);
+  assert(ui.restartAction.hidden && !ui.beginPeriod.disabled);
+  assert.equal(document.activeElement, ui.beginPeriod);
+  assert(action.begin(24000, 23000));
+  now = 25000;
+  start({...request, requestId:"fresh", timeStamp:25000});
+  assert.equal(action.periodOf(log.events[0].id), 0);
+  // An event queued on the old restart button cannot erase a new trial.
+  ui.restartAction.onclick();
+  assert.equal(log.events.length, 1);
+  ui.stop.onclick();
+});
 
 for (const mode of ["actionCheck", "repeat", "baseline"]) {
   test(mode + " excludes ordinary destination review and both query checks", async () => {

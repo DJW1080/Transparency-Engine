@@ -177,6 +177,7 @@ footer {margin:28px 0;padding-top:16px;border-top:1px solid var(--line)}
 #actionSteps li[aria-current=step] {color:white;background:#07665b;text-decoration:underline;text-underline-offset:4px}
 #actionSteps li[data-done] {background:#d9f1e9;color:#07564d}
 #actionStatus {font-weight:600;color:#104f49}
+#actionStatus:has(+ #restartAction:not([hidden])) {color:#7a4200}
 #actionInstruction {font-size:15px;margin-bottom:12px}
 #actionBox button {min-height:40px}
 @media(max-width:480px) {

@@ -2,6 +2,8 @@
 
 **28 December 2026** · [Try the summary](stage-21.md) · [Participant tasks](stage-21-pilot.md) · [Timing investigation](stage-21-timing.md)
 
+The rebuilt 0.21.0 packages include [recovery from a clock disagreement](stage-21-timing.md). The installed page summary passed locally on Firefox 162.0.2, Chrome for Testing 159.0.8154.112 and Edge 159.0.4402.72. The broader Linux and Windows results below describe the earlier packages. Fresh Windows checks are pending.
+
 ## Installed page summary
 
 The [shared keyboard exercise](../tests/stage21-review.js) passed on nine desktop builds on Linux. [Firefox](../tests/stage21.py) temporarily loaded the ZIP. [Chrome for Testing and Microsoft Edge](../tests/stage21.mjs) loaded fresh extractions of their own ZIPs. Each used a disposable profile, the installed popup in a tab and a local test server. The screenshots show a Chrome for Testing popup page at 420 × 590. They are separate from the narrow checks.
@@ -33,13 +35,13 @@ The original 0.20.0 packages failed at the missing summary control. Early 0.21.0
 
 ## Package verification
 
-The 493 JavaScript and 49 Python tests passed. Firefox lint reported zero errors, warnings or notices. Two independent rebuilds of each package matched the candidate bytes. Compared with 0.20.0, only the manifest version and popup files changed inside the ZIPs. Permissions, background scripts, Trace, receipt formats and signing code are unchanged.
+The 494 JavaScript and 50 Python tests passed. Firefox lint reported zero errors, warnings or notices. Two independent rebuilds of each package matched the candidate bytes. Only `trace.html`, `trace.css` and `trace.js` changed inside the ZIPs since the [first Stage 21 builds](https://github.com/DJW1080/Transparency-Engine/blob/ab5df9650b02445418a7db5153663ae6128a8110/docs/stage-21-validation.md). Permissions, background scripts, receipt formats and signing code are unchanged.
 
 | Unsigned package | Files | SHA-256 |
 | --- | ---: | --- |
-| [Firefox](../output/transparency-engine-0.21.0-firefox.zip) | 48 | `60bccab7e4664c4ccd0577941c9aa5e1ac5a9273214d5fdb60892b75180c41d0` |
-| [Chrome](../output/transparency-engine-0.21.0-chrome.zip) | 55 | `0f140917fb7f5c17e634f96169221ef8ec57b8d8468219d4f4bebe251dac3952` |
-| [Edge](../output/transparency-engine-0.21.0-edge.zip) | 55 | `8276d517e30d58c1eeb5456a21b84adc44fbf16398aaf124c134838a8ec2983d` |
+| [Firefox](../output/transparency-engine-0.21.0-firefox.zip) | 48 | `cbdf983660de04754dd8caf95fac702dfe13fcedcb6ecb5b6f0b5d17e86e7b61` |
+| [Chrome](../output/transparency-engine-0.21.0-chrome.zip) | 55 | `abefb2414ed12a66493d432717d3c2f51184ab48dc62d88f2869fe12a9bd1515` |
+| [Edge](../output/transparency-engine-0.21.0-edge.zip) | 55 | `701a2c0f7070a519e269e91fd717faa1b0575a47249228c4d6a18d3b351c68fa` |
 
 ## Reproduction
 
@@ -68,7 +70,7 @@ node tests/chrome.mjs --edge --rounds 100
 
 **The installed Stage 21 page summary passed in all 16 jobs. The full suites passed in 14 of 16.** Run 1 passed all eight configurations. Run 2 passed six, with two failures on Edge 159 in the older action comparison. No jobs were retried. The [two-run reliability goal](../tests/stage21-windows.md) remains unmet.
 
-Both [Windows Server 2025 runs](../.github/workflows/stage-21-windows.yml) used fresh GitHub-hosted runners on 28 December 2026. [Run 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888) tested [bd30874](https://github.com/DJW1080/Transparency-Engine/commit/bd30874746cc46359a1a99f5b5661ec0440d25ea). It finished before [run 2](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991) started on [0d71016](https://github.com/DJW1080/Transparency-Engine/commit/0d71016079864cdf72188f1f21430e4ec86bf2ad). The [only change](https://github.com/DJW1080/Transparency-Engine/compare/bd30874746cc46359a1a99f5b5661ec0440d25ea...0d71016079864cdf72188f1f21430e4ec86bf2ad) was the repeatability checklist. All 16 logs showed the same three [ZIP hashes](#package-verification) and two matching rebuilds of each job’s target.
+Both [Windows Server 2025 runs](../.github/workflows/stage-21-windows.yml) used fresh GitHub-hosted runners on 28 December 2026. [Run 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888) tested [bd30874](https://github.com/DJW1080/Transparency-Engine/commit/bd30874746cc46359a1a99f5b5661ec0440d25ea). It finished before [run 2](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991) started on [0d71016](https://github.com/DJW1080/Transparency-Engine/commit/0d71016079864cdf72188f1f21430e4ec86bf2ad). The [only change](https://github.com/DJW1080/Transparency-Engine/compare/bd30874746cc46359a1a99f5b5661ec0440d25ea...0d71016079864cdf72188f1f21430e4ec86bf2ad) was the repeatability checklist. All 16 logs showed the same three [original ZIP hashes](https://github.com/DJW1080/Transparency-Engine/blob/ab5df9650b02445418a7db5153663ae6128a8110/docs/stage-21-validation.md#package-verification) and two matching rebuilds of each job’s target.
 
 | Windows browser | Configuration | [Run 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888) | [Run 2](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991) |
 | --- | --- | --- | --- |
