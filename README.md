@@ -6,7 +6,7 @@ Open the shield to see a page's network activity and canvas signals, change prot
 
 [Firefox](output/transparency-engine-1.0.0-firefox.zip) · [Chrome](output/transparency-engine-1.0.0-chrome.zip) · [Edge](output/transparency-engine-1.0.0-edge.zip) · [Installation and local test](docs/store/reviewer-guide.md) · [Checks and hashes](docs/stage-27.md) · [Privacy](docs/privacy.md)
 
-These ZIPs are unsigned desktop builds. Open the shield and choose **Expand**. [Filter the live map](docs/stage-23.md) by hostname, possible company, redirect or failure. Pick a request to see the browser response, [why a provider might match](docs/stage-25.md) and what to check next. [Open details follow the reviewed page](docs/stage-26.md).
+[Install Firefox 1.0.0 from Mozilla](https://addons.mozilla.org/en-US/firefox/addon/transparency-engine/). The ZIPs above are unsigned desktop builds. Open the shield and choose **Expand**. [Filter the live map](docs/stage-23.md) by hostname, possible company, redirect or failure. Pick a request to see the browser response, [why a provider might match](docs/stage-25.md) and what to check next. [Open details follow the reviewed page](docs/stage-26.md).
 
 **Trace** offers two new [optional checks](docs/stage-24.md) for device capabilities and element layout. Both start off. Reports identify the API and time. Ordinary layout code can trigger these calls, so a read alone cannot establish fingerprinting.
 

@@ -53,6 +53,6 @@ No sale, advertising, unrelated reuse or credit assessment. The local profile ma
 ## Reviewer handoff
 
 - [Build instructions and local checks](reviewer-guide.md) cover the map, exceptions, optional reads and receipt deletion. No login or payment is needed. Record the source revision, ZIP digest, browser, OS and results for the candidate.
-- [Icon](../../chrome/shield-128.png) · Preview the 1.0.0 map and selected request in the target browser. The older Chrome images in `docs/store/images` show a previous interface. Use current captures for listing artwork.
+- [Icon](../../chrome/shield-128.png) · [Version 1.0.0 map screenshot](images/chrome-map-1.0.0.png). The older Chrome images in `docs/store/images` show a previous interface. Use current captures for listing artwork.
 - [Project](https://github.com/DJW1080/Transparency-Engine) · [Public support](https://github.com/DJW1080/Transparency-Engine/issues) · [MIT licence](../../LICENSE) · Copyright (c) 2026 DJW1080. Keep private information out of public issue reports.
 - [Candidate privacy notice](../privacy.md) · [Branch URL](https://github.com/DJW1080/Transparency-Engine/blob/codex/stage-27/docs/privacy.md) · [Main URL](https://github.com/DJW1080/Transparency-Engine/blob/main/docs/privacy.md). Check that the chosen URL opens without sign-in and shows the 1.0.0 disclosures. Keep it available for the lifetime of the listing.

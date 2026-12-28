@@ -48,6 +48,6 @@ The ZIP includes the readable extension source and MIT notice. Include the match
 ## Reviewer handoff
 
 - [Build instructions and local checks](reviewer-guide.md) cover the map, exceptions, optional reads and receipt deletion. No login or payment is needed. Record the source revision, ZIP digest, browser, OS and results for the candidate.
-- [Icon](../../extension/shield.svg) · Preview the 1.0.0 map and selected request in the target browser. The older Firefox images in `docs/store/images` show a previous interface. Use current captures for listing artwork.
+- [Icon](../../extension/shield.svg) · [Version 1.0.0 map](images/firefox-map-1.0.0.png) · [Selected request](images/firefox-evidence-1.0.0.png). The older Firefox images in `docs/store/images` show a previous interface. Use current captures for listing artwork.
 - [Project](https://github.com/DJW1080/Transparency-Engine) · [Public support](https://github.com/DJW1080/Transparency-Engine/issues) · [MIT licence](../../LICENSE) · Copyright (c) 2026 DJW1080. Keep private information out of public issue reports.
 - [Candidate privacy notice](../privacy.md) · [Branch URL](https://github.com/DJW1080/Transparency-Engine/blob/codex/stage-27/docs/privacy.md) · [Main URL](https://github.com/DJW1080/Transparency-Engine/blob/main/docs/privacy.md). Check that the chosen URL opens without sign-in and shows the 1.0.0 disclosures. Keep it available for the lifetime of the listing.
