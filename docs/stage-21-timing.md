@@ -31,7 +31,7 @@ The first recovery build passed both Edge 159 jobs in [one run](https://github.c
 
 A new Trace tab still shared the old browser process. On Windows, [Chromium periodically resynchronises its time source](https://github.com/chromium/chromium/blob/main/base/time/time_win.cc#L184-L221). The [request event timestamp](https://github.com/chromium/chromium/blob/main/extensions/browser/api/web_request/web_request_event_details.cc#L144-L145) comes from the browser. The logs cannot establish that resynchronisation caused the warning. Starting a fresh browser isolates the controls from the earlier wall clock override and its long-running process. Within the new profile, the Quiet 2 test changes one observation without replacing a clock. The concurrent requests, independent server counts and original deadlines remain in force.
 
-The [retest results](stage-21-validation.md#windows-verification) distinguish the deliberate tests from any warnings in ordinary controls. A successful comparison establishes what happened in that run. The two clocks can still disagree.
+In the [two isolated Windows runs](stage-21-validation.md#windows-verification), all four Edge 159 jobs completed the ordinary action controls without a timing warning. All four rejected the deliberately injected 1 ms lead. These results verify the safeguard and the restart path. The two clocks can still disagree.
 
 ## What to look for
 

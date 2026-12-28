@@ -10,6 +10,8 @@ Open the shield and choose **Page summary**. See what the page reported reading 
 
 In the local example, the page reported reading a drawing. The browser recorded one page load and two image requests. Nothing in those counts shows that the drawing was sent.
 
+In **Trace → Check one action**, a request that appears to start after its receipt stops the check. You can inspect the [timing warning](docs/stage-21-timing.md) and the unassigned request before choosing **Clear rows and restart**. Trace never repeats your action.
+
 [Try the example](docs/stage-21.md) · [Checks and hashes](docs/stage-21-validation.md) · [Windows results](docs/stage-21-validation.md#windows-verification) · [Usability pilot](docs/stage-21-pilot.md) · [Privacy](docs/privacy.md)
 
 ![The page summary separates a drawing read from three requests across two hosts.](docs/screenshots/stage-21-summary.png)

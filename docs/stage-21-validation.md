@@ -66,7 +66,29 @@ node tests/chrome.mjs --edge --rounds 100
 
 ## Windows verification
 
-The two new matrices for the isolated controls are pending. The results below refer to earlier packages.
+**All four Edge 159 jobs passed on the first attempt** across the two Windows runs. The [action checks](../tests/stage12.mjs) and installed page summary passed in all 16 jobs. The full suites passed 15 of 16 jobs on their first attempt. A single [Edge 145 retry](https://github.com/DJW1080/Transparency-Engine/actions/runs/52289193644/job/161713002942) passed on the same commit, bringing the final result to 8 of 8 in each run.
+
+[Run 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/52287750657/attempts/1) tested [f7fe5f9](https://github.com/DJW1080/Transparency-Engine/commit/f7fe5f951653c25031bfe3928ff4f7039f9cae41) on Windows Server 2025. It finished before [run 2](https://github.com/DJW1080/Transparency-Engine/actions/runs/52289193644/attempts/1) started on [c7c6623](https://github.com/DJW1080/Transparency-Engine/commit/c7c6623fd0f297ff5b692e3a81cd05064905fd20). The [only change](https://github.com/DJW1080/Transparency-Engine/compare/f7fe5f951653c25031bfe3928ff4f7039f9cae41...c7c6623fd0f297ff5b692e3a81cd05064905fd20) was the verification checklist. All 16 initial jobs matched the three [candidate hashes](#package-verification) and reproduced their own target ZIP twice.
+
+| Windows browser | Configuration | [Run 1, first attempt](https://github.com/DJW1080/Transparency-Engine/actions/runs/52287750657) | [Run 2, first attempt](https://github.com/DJW1080/Transparency-Engine/actions/runs/52289193644/attempts/1) |
+| --- | --- | --- | --- |
+| Firefox 162.0 | Current | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52287750657/job/161703404474) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52289193644/job/161708237083) |
+| Firefox 140.0 | Minimum | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52287750657/job/161703404768) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52289193644/job/161708236690) |
+| Firefox 153.0 | Document identity boundary | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52287750657/job/161703404087) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52289193644/job/161708237209) |
+| Chrome for Testing 159.0.8154.112 | Current | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52287750657/job/161703404597) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52289193644/job/161708237339) |
+| Chrome for Testing 145.0.7632.117 | Minimum | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52287750657/job/161703404609) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52289193644/job/161708237431) |
+| Microsoft Edge 159.0.4402.55 | Current | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52287750657/job/161703404667) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52289193644/job/161708237006) |
+| Microsoft Edge 145.0.3800.97 | Minimum | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52287750657/job/161703404388) | [Failed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52289193644/job/161708237172) |
+| Microsoft Edge 159.0.4402.55 | Pinned 159 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52287750657/job/161703404531) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52289193644/job/161708237379) |
+
+### What the logs establish
+
+- **Edge 159.** Current and pinned Edge ran 159.0.4402.55 on separate runners. All four completed 100 protection cycles each. Both pinned jobs also passed the separate test that deliberately interrupts a five-pass comparison.
+- **Timing safeguards.** All ten Chrome and Edge jobs verified withdrawal of both findings, the fresh browser profile, the injected one-millisecond stop in Quiet 2 and a fresh comparison. No genuine future start appeared in the ordinary action controls. Firefox 140 correctly withheld findings without document identity.
+- **Edge 145, run 1.** The [three-pass address exercise](https://github.com/DJW1080/Transparency-Engine/actions/runs/52287750657/job/161703404388) logged two real timing warnings in the POST and alternate-encoding cases. Both results were inconclusive. The test waited for five usable clock observations and ran each example afresh. Both passed. These were separate from the action checks.
+- **Edge 145, run 2.** The [original job](https://github.com/DJW1080/Transparency-Engine/actions/runs/52289193644/job/161708237172) reached the [Back and Forward test](https://github.com/DJW1080/Transparency-Engine/blob/c7c6623fd0f297ff5b692e3a81cd05064905fd20/tests/chrome.mjs#L1638-L1644). It stopped after ten seconds awaiting the extension worker, before the cached navigation assertions. The cause of the startup delay remains unknown. The [retry](https://github.com/DJW1080/Transparency-Engine/actions/runs/52289193644/job/161713002942) passed the entire job, including cached navigation and the independent observer.
+
+The two original sets of logs recorded **808 protection cycles**. Each set had 102 in Firefox, 101 in Chrome and 201 in Edge. The failed Edge 145 job completed its cycle before the later startup problem. The extra cycle from the successful retry is excluded.
 
 ### Earlier Windows checks
 
@@ -77,4 +99,4 @@ The two new matrices for the isolated controls are pending. The results below re
 
 ## Outstanding checks
 
-The [usability pilot](stage-21-pilot.md) and physical Windows 11 screen-reader and native toolbar checks are pending.
+The [two-run reliability goal](../tests/stage21-windows.md) remains open because one job needed a retry. Investigate worker readiness in the standalone cached navigation test on Edge 145. The [usability pilot](stage-21-pilot.md) and physical Windows 11 screen-reader and native toolbar checks are pending.
