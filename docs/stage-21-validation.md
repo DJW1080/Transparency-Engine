@@ -2,17 +2,17 @@
 
 **28 December 2026** · [Try the summary](stage-21.md) · [Participant tasks](stage-21-pilot.md) · [Timing investigation](stage-21-timing.md)
 
-The rebuilt 0.21.0 packages include [recovery from a clock disagreement](stage-21-timing.md). The installed page summary passed locally on Firefox 162.0.2, Chrome for Testing 159.0.8154.112 and Edge 159.0.4402.72. The broader Linux and Windows results below describe the earlier packages. Fresh Windows checks are pending.
+This report covers the rebuilt 0.21.0 packages with [explicit recovery from an inconsistent timestamp](stage-21-timing.md).
 
 ## Installed page summary
 
-The [shared keyboard exercise](../tests/stage21-review.js) passed on nine desktop builds on Linux. [Firefox](../tests/stage21.py) temporarily loaded the ZIP. [Chrome for Testing and Microsoft Edge](../tests/stage21.mjs) loaded fresh extractions of their own ZIPs. Each used a disposable profile, the installed popup in a tab and a local test server. The screenshots show a Chrome for Testing popup page at 420 × 590. They are separate from the narrow checks.
+The [shared keyboard exercise](../tests/stage21-review.js) passed on all three current Linux builds below. The earlier nine-build results are in the [original report](https://github.com/DJW1080/Transparency-Engine/blob/ab5df9650b02445418a7db5153663ae6128a8110/docs/stage-21-validation.md#installed-page-summary). [Firefox](../tests/stage21.py) temporarily loaded the ZIP. [Chrome for Testing and Microsoft Edge](../tests/stage21.mjs) loaded fresh extractions of their own ZIPs. Each used a disposable profile, the installed popup in a tab and a local test server. The screenshots show a Chrome for Testing popup page at 420 × 590. They are separate from the narrow checks.
 
-| Browser | Versions passing the summary exercise | Version used for the full regression suite |
-| --- | --- | --- |
-| Firefox | 140.0, 153.0, 162.0.2 | 162.0.2 |
-| Chrome for Testing | 145.0.7632.117, 151.0.7922.34, 159.0.8154.112 | 159.0.8154.112 |
-| Microsoft Edge | 145.0.3800.97, 159.0.4402.55, 159.0.4402.72 | 159.0.4402.72 |
+| Browser | Version passing the summary and full regression suite |
+| --- | --- |
+| Firefox | 162.0.2 |
+| Chrome for Testing | 159.0.8154.112 |
+| Microsoft Edge | 159.0.4402.72 |
 
 - Confirmed one page request, two image requests and one separate drawing report. Opened the older image and matched its original activity ID, method and host. Checked the drawing API and the limit on interpreting a page report.
 - Added another request while reading the detail. The notice persisted on return and the original counts and rows stayed fixed. Reopened with 21 image requests and checked both pages of results against the shield. The independent server counted exactly 21 image arrivals.
@@ -21,13 +21,11 @@ The [shared keyboard exercise](../tests/stage21-review.js) passed on nine deskto
 
 ## Linux regression results
 
-The full suites passed on all three versions in the right-hand column, including 100 protection cycles each. The server saw zero, one and zero image requests across the Firefox phases. Chrome and Edge each produced zero, two and zero. Each browser also passed the independent tab block and undo exercise. Optional image arrivals were 1, 0, 1 while the unrelated stock check reached the receiver in all three periods.
+The full suites passed on all three builds, including 100 protection cycles each. The server saw zero, one and zero image requests across the Firefox phases. Chrome and Edge each produced zero, two and zero. Each browser also passed the independent tab block and undo exercise. Optional image arrivals were 1, 0, 1 while the unrelated stock check reached the receiver in all three periods.
 
 Saved destination search, evidence, comparison and guided undo also passed on each current browser. The Windows log parsers accepted the matching Linux browser and extension versions across summary, saved, action and full runs. This verifies parsing only.
 
-The action comparisons passed across all three. The Chrome and Edge drivers deliberately injected a clock error. Each reported `wall replaced` and `monotonic after-start`, withdrew both findings and then passed a fresh comparison. The [additional diagnostics](stage-21-timing.md) are confined to the test driver. They do not settle what occurred on Windows.
-
-The local test processes for the initial Chrome and Edge full runs and the Edge action exercise were interrupted before completion. The results above count completed runs from fresh profiles only. Earlier Firefox results were superseded by runs on the narrower layout fix.
+All three action comparisons passed. Chrome and Edge withdrew the original findings during a deliberate clock error. In a new browser profile, a single 1 ms lead in Quiet 2 stopped the check. The driver inspected the unassigned row, chose **Clear rows and restart**, verified that no rows survived and completed the ordinary controls. The [test hooks](../tests/stage12.mjs) run only in the disposable profiles.
 
 ## Issues found during testing
 
@@ -35,13 +33,13 @@ The original 0.20.0 packages failed at the missing summary control. Early 0.21.0
 
 ## Package verification
 
-The 494 JavaScript and 50 Python tests passed. Firefox lint reported zero errors, warnings or notices. Two independent rebuilds of each package matched the candidate bytes. Only `trace.html`, `trace.css` and `trace.js` changed inside the ZIPs since the [first Stage 21 builds](https://github.com/DJW1080/Transparency-Engine/blob/ab5df9650b02445418a7db5153663ae6128a8110/docs/stage-21-validation.md). Permissions, background scripts, receipt formats and signing code are unchanged.
+The 495 JavaScript and 51 Python tests passed. Firefox lint reported zero errors, warnings or notices. Two independent rebuilds of each package matched the candidate bytes. Only `action-check.js`, `trace.html`, `trace.css` and `trace.js` changed inside the ZIPs since the [first Stage 21 builds](https://github.com/DJW1080/Transparency-Engine/blob/ab5df9650b02445418a7db5153663ae6128a8110/docs/stage-21-validation.md). Permissions, background scripts, receipt formats and signing code are unchanged.
 
 | Unsigned package | Files | SHA-256 |
 | --- | ---: | --- |
-| [Firefox](../output/transparency-engine-0.21.0-firefox.zip) | 48 | `cbdf983660de04754dd8caf95fac702dfe13fcedcb6ecb5b6f0b5d17e86e7b61` |
-| [Chrome](../output/transparency-engine-0.21.0-chrome.zip) | 55 | `abefb2414ed12a66493d432717d3c2f51184ab48dc62d88f2869fe12a9bd1515` |
-| [Edge](../output/transparency-engine-0.21.0-edge.zip) | 55 | `701a2c0f7070a519e269e91fd717faa1b0575a47249228c4d6a18d3b351c68fa` |
+| [Firefox](../output/transparency-engine-0.21.0-firefox.zip) | 48 | `6b92c2bd0983e8b4a613535f775f55c2a95f5659e93f153ca1034681383ba062` |
+| [Chrome](../output/transparency-engine-0.21.0-chrome.zip) | 55 | `9533a38e8ddc1eaa795ad1c1f64355b64e0e0cf817f1588704f8e1f42ebbe73d` |
+| [Edge](../output/transparency-engine-0.21.0-edge.zip) | 55 | `d8b6c89d581e8cd95a79901af064788eae4cf92eff4e1cd16812ba40805cd0ad` |
 
 ## Reproduction
 
@@ -68,28 +66,15 @@ node tests/chrome.mjs --edge --rounds 100
 
 ## Windows verification
 
-**The installed Stage 21 page summary passed in all 16 jobs. The full suites passed in 14 of 16.** Run 1 passed all eight configurations. Run 2 passed six, with two failures on Edge 159 in the older action comparison. No jobs were retried. The [two-run reliability goal](../tests/stage21-windows.md) remains unmet.
+The two new matrices for the isolated controls are pending. The results below refer to earlier packages.
 
-Both [Windows Server 2025 runs](../.github/workflows/stage-21-windows.yml) used fresh GitHub-hosted runners on 28 December 2026. [Run 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888) tested [bd30874](https://github.com/DJW1080/Transparency-Engine/commit/bd30874746cc46359a1a99f5b5661ec0440d25ea). It finished before [run 2](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991) started on [0d71016](https://github.com/DJW1080/Transparency-Engine/commit/0d71016079864cdf72188f1f21430e4ec86bf2ad). The [only change](https://github.com/DJW1080/Transparency-Engine/compare/bd30874746cc46359a1a99f5b5661ec0440d25ea...0d71016079864cdf72188f1f21430e4ec86bf2ad) was the repeatability checklist. All 16 logs showed the same three [original ZIP hashes](https://github.com/DJW1080/Transparency-Engine/blob/ab5df9650b02445418a7db5153663ae6128a8110/docs/stage-21-validation.md#package-verification) and two matching rebuilds of each job’s target.
+### Earlier Windows checks
 
-| Windows browser | Configuration | [Run 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888) | [Run 2](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991) |
-| --- | --- | --- | --- |
-| Firefox 162.0 | Current | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888/job/161626649314) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991/job/161631398288) |
-| Firefox 140.0 | Minimum | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888/job/161626652164) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991/job/161631397961) |
-| Firefox 153.0 | Document identity boundary | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888/job/161626649461) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991/job/161631398054) |
-| Chrome for Testing 159.0.8154.112 | Current | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888/job/161626649172) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991/job/161631397936) |
-| Chrome for Testing 145.0.7632.117 | Minimum | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888/job/161626649229) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991/job/161631398025) |
-| Microsoft Edge 159.0.4402.55 | Current | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888/job/161626649395) | [Failed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991/job/161631398183) |
-| Microsoft Edge 145.0.3800.97 | Minimum | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888/job/161626648691) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991/job/161631397683) |
-| Microsoft Edge 159.0.4402.55 | Pinned 159 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888/job/161626649223) | [Failed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991/job/161631398322) |
-
-The successful jobs completed **608 protection cycles** across the two runs, 404 in the first and 204 in the second. The two failed jobs stopped before their 100-cycle exercises. Firefox 140 passed its compatibility checks by leaving all eight quick and five controlled verdicts inconclusive when document identity was unavailable.
-
-### Timing findings
-
-- **Edge 159, run 2.** Current and pinned Edge used the same build on separate runners. Both passed Page summary, then stopped in the second quiet period of the Stage 12 controls. In each case the reported request start was 1 ms ahead of receipt. Trace returned **Inconclusive**, which failed the clean-comparison assertion. The [clock observations](stage-21-timing.md#what-stage-21-reproduced) narrow the investigation but leave the cause unresolved.
-- **Chrome 159, run 1.** The [five-pass variable example](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888/job/161626649172) saw a future timestamp on its first pass. The driver verified an inconclusive result, checked five fresh local requests with no invalid or future starts and completed the example again. This happened within the same job. The Stage 12 controls passed.
+- The [initial Stage 21 builds](https://github.com/DJW1080/Transparency-Engine/blob/ab5df9650b02445418a7db5153663ae6128a8110/docs/stage-21-validation.md#windows-verification) passed 14 of 16 jobs. The two failures were 1 ms leads in Quiet 2 on Edge 159.
+- The [first recovery build](https://github.com/DJW1080/Transparency-Engine/commit/d4325150ebb0dcd16649e32a4b7731fe136a761d) passed 7 of 8 jobs in [one run](https://github.com/DJW1080/Transparency-Engine/actions/runs/52284618756) and 6 of 8 in [the next](https://github.com/DJW1080/Transparency-Engine/actions/runs/52286095711). All 16 page summaries passed. No job was retried. The [only change](https://github.com/DJW1080/Transparency-Engine/compare/d4325150ebb0dcd16649e32a4b7731fe136a761d...b3af331a55ec3c6c341a036e98af785f663a9101) was the test checklist.
+- [Chrome 159](https://github.com/DJW1080/Transparency-Engine/actions/runs/52284618756/job/161692932098) passed the timing checks and stopped at the first page navigation of the full suite after 10 seconds. [Edge 145](https://github.com/DJW1080/Transparency-Engine/actions/runs/52286095711/job/161697840166) stopped while waiting for the Stage 12 extension worker. The drivers now allow 30 seconds for these startup steps. The 10-second observation windows are unchanged.
+- [Current Edge 159](https://github.com/DJW1080/Transparency-Engine/actions/runs/52286095711/job/161697839890) passed the injected restart and then reported a real 1 ms lead in Quiet 1. The clean comparison failed. The [timing investigation](stage-21-timing.md) explains the new browser isolation and the unchanged rejection rule.
 
 ## Outstanding checks
 
-Investigate the [Edge discrepancy](stage-21-timing.md) and repeat the two independent Windows runs with identical packages and the 1 ms safeguard intact. The [usability pilot](stage-21-pilot.md) and physical Windows 11 screen-reader and native toolbar checks are pending.
+The [usability pilot](stage-21-pilot.md) and physical Windows 11 screen-reader and native toolbar checks are pending.

@@ -382,7 +382,7 @@
     const index = action.closed;
     session.step = step;
     const ready = step === "ready";
-    const restart = action.gap === "future" && (step === "interrupted" || step === "results");
+    const restart = action.futureStart && (step === "interrupted" || step === "results");
     const status = {
       ready:periods[index] + " · Ready",
       switching:"Opening the watched tab…",
@@ -395,7 +395,9 @@
       results:"Three periods complete · " + (session.sampledMode === "strict" ? "Strict" : "Standard") +
         " at each start and end."
     };
-    $("actionStatus").textContent = (action.gap ? "Inconclusive. " + gaps[action.gap] + " " : "") + status[step];
+    const warning = action.gap ? "Inconclusive. " + gaps[action.gap] + " " : "";
+    const timing = action.futureStart && action.gap !== "future" ? gaps.future + " " : "";
+    $("actionStatus").textContent = warning + timing + status[step];
     $("actionBox").hidden = false;
     $("restartAction").hidden = !restart;
     $("actionConfirm").hidden = step !== "confirm";
@@ -1248,14 +1250,15 @@
             const hadGap = log.timingGap;
             const hadIdentity = !repeat && !action && !log.missingId;
             const priorGap = action?.gap;
+            const hadFutureStart = action?.futureStart;
             const added = log.network(d,phase);
             // A missing identity can rule out a finding without adding a row.
             if (action && phase === "start" && session.started && session.step !== "declined") {
               if (session.step === "results") {
-                if (priorGap !== action.gap) actionStep(session, "results");
+                if (priorGap !== action.gap || hadFutureStart !== action.futureStart) actionStep(session, "results");
                 if (priorGap !== action.gap || log.dropped === 1 ||
                     (added && action.periodOf(log.events.at(-1).id) !== undefined)) showActionResults(session);
-              } else if (priorGap !== action.gap && action.gap === "future") {
+              } else if (!hadFutureStart && action.futureStart) {
                 // No further period can repair the ordering. Stop before prompting
                 // for another action, but leave the unassigned row inspectable.
                 interruptAction(session, "future");
@@ -1340,7 +1343,7 @@
   }
   $("clear").onclick = clearRows;
   $("restartAction").onclick = () => {
-    if (watch?.action?.gap === "future" && !$("restartAction").hidden) clearRows();
+    if (watch?.action?.futureStart && !$("restartAction").hidden) clearRows();
   };
   $("filter").onchange = () => { review.close(); selected = null; render(); };
   const returnToPage = () => {

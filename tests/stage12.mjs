@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { cp, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { retainedRows, runBurst } from "./eviction.js";
@@ -11,12 +11,31 @@ assert(["chrome", "edge"].includes(name) && /^http:\/\/localhost:\d+\/[a-f0-9]{3
 assert(/^http:\/\/localhost:\d+\/$/.test(fixture));
 const edge = name === "edge";
 const extension = join(temporary, "extension");
-const ctx = await chromium.launchPersistentContext(join(temporary, "profile"), {
-  channel: edge ? "msedge" : "chromium",
-  executablePath: edge ? process.env.MSEDGE : process.env.CHROMIUM, headless: true,
-  args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension,
-    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1", "--no-proxy-server"]
-});
+const controlsExtension = join(temporary, "controls-extension");
+const expectedVersion = JSON.parse(await readFile(join(extension, "manifest.json"), "utf8")).version;
+// Copy the pristine unpacked ZIP before either browser touches it.
+await cp(extension, controlsExtension, {recursive:true, force:false, errorOnExist:true});
+
+async function withProfile(profile, directory, url, run, expectedBrowser) {
+  const ctx = await chromium.launchPersistentContext(join(temporary, profile), {
+    channel: edge ? "msedge" : "chromium",
+    executablePath: edge ? process.env.MSEDGE : process.env.CHROMIUM, headless: true,
+    args: ["--disable-extensions-except=" + directory, "--load-extension=" + directory,
+      "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1", "--no-proxy-server"]
+  });
+  ctx.setDefaultTimeout(10000);
+  const errors = [];
+  ctx.on("weberror", e => errors.push(e.error().message));
+  try {
+    const session = await openTrace(ctx, url, expectedBrowser);
+    await run(session);
+    assert.deepEqual(errors, []);
+    return session.browserVersion;
+  } finally {
+    try { await stopProbe(); }
+    finally { await ctx.close(); }
+  }
+}
 
 let timing, messages;
 async function startProbe(trace) {
@@ -164,25 +183,30 @@ async function checkEviction(page, trace) {
   }
 }
 
-try {
-  ctx.setDefaultTimeout(10000);
-  const errors = [];
-  ctx.on("weberror", e => errors.push(e.error().message));
+async function openTrace(ctx, url, expectedBrowser) {
+  // Allow cold startup extra time without changing any action deadline.
   const predicate = w => w.url().endsWith("/background.js");
-  const worker = ctx.serviceWorkers().find(predicate) ?? await ctx.waitForEvent("serviceworker", { predicate });
+  const worker = ctx.serviceWorkers().find(predicate) ??
+    await ctx.waitForEvent("serviceworker", {predicate, timeout:30000});
   const page = ctx.pages()[0];
-  await page.goto(site);
+  await page.goto(url, {timeout:30000});
   const agent = await page.evaluate(() => navigator.userAgent);
   assert.match(agent, /Chrome\//);
   assert.equal(/Edg\//.test(agent), edge);
-  const tabId = await worker.evaluate(async site => (await chrome.tabs.query({})).find(t => t.url === site)?.id, site);
+  const tabId = await worker.evaluate(async url => (await chrome.tabs.query({})).find(t => t.url === url)?.id, url);
   assert(Number.isInteger(tabId));
 
   const version = await worker.evaluate(() => chrome.runtime.getManifest().version);
-  console.log(edge ? "Microsoft Edge" : "Chromium", ctx.browser().version(), "extension", version);
-  // Seed an ordinary data request before Trace starts so the first
-  // Trace ID (the shop image) also names a different ordinary request.
-  await page.evaluate(() => fetch(location.href).then(response => response.text()));
+  assert.equal(version, expectedVersion);
+  const browserVersion = ctx.browser().version();
+  assert.match(browserVersion, /^\d+\./);
+  if (expectedBrowser === undefined) console.log(edge ? "Microsoft Edge" : "Chromium", browserVersion, "extension", version);
+  else assert.equal(browserVersion, expectedBrowser);
+  if (url === site) {
+    // Seed an ordinary data request before Trace starts so the first
+    // Trace ID (the shop image) also names a different ordinary request.
+    await page.evaluate(() => fetch(location.href).then(response => response.text()));
+  }
   const popup = await ctx.newPage();
   await popup.goto(new URL("popup.html?tabId=" + tabId, worker.url()).href);
   async function openPanel(button, file) {
@@ -198,20 +222,7 @@ try {
     }
     throw Error("Missing panel " + file);
   }
-  let trace = await openPanel("#trace","trace.html");
-  await trace.uncheck("#canvas");
-  assert(await trace.isDisabled("#start"));
-  messages = await trace.evaluateHandle(() => {
-    const sent = [];
-    const send = chrome.runtime.sendMessage;
-    chrome.runtime.sendMessage = (msg, ...args) => {
-      sent.push(msg.type);
-      return send.call(chrome.runtime, msg, ...args);
-    };
-    return {sent, restore() { chrome.runtime.sendMessage = send; }};
-  });
-  await startProbe(trace);
-  await trace.click("#actionCheck");
+  const trace = await openPanel("#trace","trace.html");
   const active = async () => worker.evaluate(async id => (await chrome.tabs.get(id)).active, tabId);
   async function inspectPattern(host, method, type, counts, verdict) {
     const pattern = trace.locator("#actionResults article").filter({hasText:host}).filter({hasText:method + " · " + type});
@@ -294,6 +305,23 @@ try {
     }
     await trace.locator("#actionConfirm").waitFor();
   }
+  return {ctx, browserVersion, page, tabId, popup, openPanel, trace, active, inspectPattern, threePeriods};
+}
+
+async function checkShop({page, tabId, popup, openPanel, trace, active, inspectPattern, threePeriods}) {
+  await trace.uncheck("#canvas");
+  assert(await trace.isDisabled("#start"));
+  messages = await trace.evaluateHandle(() => {
+    const sent = [];
+    const send = chrome.runtime.sendMessage;
+    chrome.runtime.sendMessage = (msg, ...args) => {
+      sent.push(msg.type);
+      return send.call(chrome.runtime, msg, ...args);
+    };
+    return {sent, restore() { chrome.runtime.sendMessage = send; }};
+  });
+  await startProbe(trace);
+  await trace.click("#actionCheck");
   await threePeriods("shop");
   assert(await trace.locator("#actionResults").isHidden());
   await trace.click("#actionYes");
@@ -436,10 +464,11 @@ try {
 
   await stopProbe();
   await trace.close();
-  await page.goto(fixture);
-  await popup.reload();
-  trace = await openPanel("#trace","trace.html");
+}
+
+async function checkControls({ctx, page, trace, active, inspectPattern, threePeriods}) {
   await startProbe(trace);
+  console.log("Verified Stage 12 fresh browser profile before controls.");
   await checkQuietRestart(page, trace, active);
   await threePeriods("controls");
   await trace.click("#actionYes");
@@ -459,8 +488,7 @@ try {
   console.log("Verified Stage 12 fresh clean comparison after injection.");
 
   await checkEviction(page, trace);
-  assert.deepEqual(errors, []);
-} finally {
-  try { await stopProbe(); }
-  finally { await ctx.close(); }
 }
+
+const browserVersion = await withProfile("profile", extension, site, checkShop);
+await withProfile("controls-profile", controlsExtension, fixture, checkControls, browserVersion);

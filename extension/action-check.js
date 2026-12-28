@@ -57,6 +57,7 @@
     if (![10000, 30000].includes(durationMs)) throw new RangeError("Unsupported action period");
     const intervals = [];
     let closed = 0, open = false, aborted = false, lost = false, gap = null;
+    let futureStart = false;
     let boundary, latest = -Infinity;
 
     // A gap in the evidence still allows inspection. An interruption ends
@@ -116,6 +117,8 @@
       // milliseconds cannot reliably be assigned to either side.
       const time = Math.floor(start);
       if (time > received) {
+        // A previous warning stays visible, but must not mask this interruption.
+        futureStart = true;
         gap ??= "future";
         return;
       }
@@ -138,7 +141,7 @@
     }
     function erase() {
       intervals.length = closed = 0;
-      open = aborted = lost = false;
+      open = aborted = lost = futureStart = false;
       gap = null;
       boundary = undefined;
       latest = -Infinity;
@@ -149,6 +152,7 @@
         return index < 0 ? undefined : index;
       },
       get gap() { return gap; },
+      get futureStart() { return futureStart; },
       get closed() { return closed; },
       get open() { return open; },
       get aborted() { return aborted; }};

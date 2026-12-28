@@ -1720,7 +1720,9 @@ async function exercise(ctx, url) {
     assert.equal(loaded, expected, "browser image loads");
     assert.equal(arrived, expected, "image arrivals");
   };
-  await page.goto(url);
+  // The first navigation also starts the renderer on a fresh Windows profile.
+  // Limit this allowance to launch. Keep the ordinary action timeouts below.
+  await page.goto(url, { timeout: 30_000 });
   const { popup, tabId, state, change, installed } = await openPopup(ctx, page);
   await until(async () => (await state()).events.some(e => e.kind === "canvas"), "canvas signal");
   const initial = await state();

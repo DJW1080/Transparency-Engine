@@ -24,15 +24,16 @@ git diff --exit-code FIRST SECOND -- . ':(exclude)tests/stage21-windows.md'
 
 Check all eight jobs in each run, including both Edge jobs if current and pinned launch the same build. Look for the installed 0.21.0 banner, the separate Stage 21 page summary result and the final automated checks result. Firefox 140 is the limited compatibility case. Its missing document identity must keep comparisons inconclusive.
 
-For each Chrome and Edge job, check for these three messages once each, in order.
+For each Chrome and Edge job, check for these four messages once each, in order.
 
 ```text
 Verified Stage 12 injected future start withdrew both findings.
+Verified Stage 12 fresh browser profile before controls.
 Verified Stage 12 quiet restart after injected 1ms lead.
 Verified Stage 12 fresh clean comparison after injection.
 ```
 
-The first injection tests a late warning after results appear. The second injects a single 1 ms lead in Quiet 2 and checks that Trace stops before offering the action. The driver inspects the unassigned row and uses the restart button. The final comparison must then pass all three periods with the original clock and fresh observations.
+The first injection tests a late warning after results appear. The driver closes the first browser, starts a second process with a pristine profile and verifies the same browser and extension versions. The second injection introduces a single 1 ms lead in Quiet 2 and checks that Trace stops before offering the action. The driver inspects the unassigned row and uses the restart button. The final comparison must then pass all three periods with the original clock and fresh observations.
 
 If any ordinary control reports a lead, record the period, size range and [clock labels](../docs/stage-21-timing.md). Even a 1 ms lead invalidates a clean comparison. Keep these failures separate from the two deliberate injections and from the five-pass URL query exercise.
 

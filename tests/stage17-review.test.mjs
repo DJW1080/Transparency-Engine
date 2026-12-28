@@ -350,6 +350,39 @@ test("a one-tick lead after Quiet 2 stops the action prompt until the user expli
   ui.stop.onclick();
 });
 
+test("an earlier evidence gap cannot hide a later future start or keep the next action available", async t => {
+  let action;
+  let now = 1000;
+  t.mock.method(Date, "now", () => now);
+  const {ui, start} = await trace((_, options) => {
+    action = options.action;
+  }, "all", undefined, {}, "actionCheck");
+  for (const [gap, reason] of [["document", /could not identify the document/], ["boundary", /on a period boundary/],
+    ["invalid", /usable request start/], ["late", /after its period ended/]]) {
+    now = 1500;
+    assert(action.begin(1000, 0));
+    if (gap === "document") action.invalidate("document");
+    else {
+      if (gap === "late") {
+        assert(action.end(11000, 10000));
+        now = 11001;
+      }
+      start({...request, timeStamp:gap === "invalid" ? NaN : gap === "boundary" ? 1000 : 1400});
+    }
+    assert.equal(action.gap, gap);
+    start({...request, requestId:"future", timeStamp:now+1});
+    assert(action.aborted && !action.open);
+    assert.equal(action.gap, gap);
+    assert.match(ui.actionStatus.textContent, reason);
+    assert.match(ui.actionStatus.textContent, /appeared to start after it was received/);
+    assert(ui.actionGuide.hidden && !ui.restartAction.hidden);
+    ui.restartAction.onclick();
+    assert(!action.aborted && action.gap === null && ui.restartAction.hidden);
+    assert.doesNotMatch(ui.actionStatus.textContent, /Inconclusive/);
+  }
+  ui.stop.onclick();
+});
+
 for (const mode of ["actionCheck", "repeat", "baseline"]) {
   test(mode + " excludes ordinary destination review and both query checks", async () => {
     let log;

@@ -13,6 +13,7 @@ from tools.windows import (ARCHIVES, EDGE_159, check_observer, prepare, report, 
 
 CANDIDATE = "0.21.0"
 PREVIOUS = "0.20.0"
+FRESH_PROFILE = "Verified Stage 12 fresh browser profile before controls."
 QUIET_RESTART = "Verified Stage 12 quiet restart after injected 1ms lead."
 
 
@@ -268,7 +269,14 @@ class BrowserVersionTests(unittest.TestCase):
                 report(line)
         self.assertEqual(output.getvalue().splitlines(), [QUIET_RESTART])
 
-    def test_chromium_requires_withdrawal_quiet_restart_and_fresh_action_on_same_build(self):
+    def test_fresh_profile_forwards_no_paths_or_other_free_text(self):
+        with redirect_stdout(StringIO()) as output:
+            for line in (FRESH_PROFILE, FRESH_PROFILE + " private", "private " + FRESH_PROFILE,
+                         FRESH_PROFILE + "\nprivate", FRESH_PROFILE.replace("browser profile", "tab")):
+                report(line)
+        self.assertEqual(output.getvalue().splitlines(), [FRESH_PROFILE])
+
+    def test_chromium_requires_withdrawal_fresh_profile_quiet_restart_and_clean_action(self):
         for browser, track, name in self.tracks:
             if browser == "firefox":
                 continue
@@ -277,9 +285,12 @@ class BrowserVersionTests(unittest.TestCase):
             lead = "Stage 12 future lead injected over20ms\n"
             clocks = "Stage 12 clocks injected wall replaced monotonic between\n"
             withdrawn = "Verified Stage 12 injected future start withdrew both findings.\n"
+            profile = FRESH_PROFILE + "\n"
             restart = QUIET_RESTART + "\n"
             clean = "Verified Stage 12 fresh clean comparison after injection.\n"
-            log = header + lead + clocks + withdrawn + restart + clean + result
+            log = header + lead + clocks + withdrawn + profile + restart + clean + result
+            with self.subTest(browser=browser, track=track, missing=profile), self.assertRaises(ValueError):
+                verify_stage12(browser, track, log.replace(profile, ""), header)
             for bucket in ("1ms","2-5ms","6-20ms","over20ms"):
                 verify_stage12(browser, track, log.replace("over20ms", bucket), header)
             for relation in ("before-receipt", "at-receipt", "between", "at-start", "after-start", "unavailable"):
@@ -294,7 +305,12 @@ class BrowserVersionTests(unittest.TestCase):
                         log.replace(restart, ""), log.replace(restart, restart * 2),
                         log.replace(restart, restart.replace("1ms", "2ms")),
                         log.replace(restart, QUIET_RESTART + " private\n"),
-                        log.replace(withdrawn + restart, restart + withdrawn),
+                        log.replace(profile, profile * 2), log.replace(profile, FRESH_PROFILE + " private\n"),
+                        log.replace(profile, profile.replace("browser profile", "tab")),
+                        log.replace(profile, profile + header),
+                        log.replace(withdrawn + profile, profile + withdrawn),
+                        log.replace(profile + restart, restart + profile),
+                        log.replace(withdrawn + profile + restart, restart + profile + withdrawn),
                         log.replace(restart + clean, clean + restart),
                         log.replace(restart, "Stage 12 future lead controls period 2 1ms\n" + restart),
                         log + "Testing Stage 12 real timing warning future",
@@ -443,6 +459,7 @@ class BrowserVersionTests(unittest.TestCase):
         evidence = ("\nStage 12 future lead injected over20ms\n"
                     "Stage 12 clocks injected wall replaced monotonic after-start\n"
                     "Verified Stage 12 injected future start withdrew both findings.\n"
+                    f"{FRESH_PROFILE}\n"
                     f"{QUIET_RESTART}\n"
                     "Verified Stage 12 fresh clean comparison after injection.\n"
                     "Verified Stage 12 edge full comparison\n")
@@ -465,12 +482,14 @@ class BrowserVersionTests(unittest.TestCase):
                 header += ("Stage 12 future lead injected 1ms\n"
                            "Stage 12 clocks injected wall replaced monotonic unavailable\n"
                            "Verified Stage 12 injected future start withdrew both findings.\n"
+                           f"{FRESH_PROFILE}\n"
                            f"{QUIET_RESTART}\n"
                            "Verified Stage 12 fresh clean comparison after injection.\n")
             wrong = result.replace(expected, "limited" if expected == "full" else "full")
             verify_stage12(browser, track, header + result)
             for log in (header, header + wrong, header + result + wrong, header + result.replace(browser, "other"),
                         header + QUIET_RESTART + "\n" + result,
+                        header + FRESH_PROFILE + "\n" + result,
                         header + result + "Stage 12 clocks controls period 3 wall original monotonic at-start",
                         banner + "\n" + result, header.replace(CANDIDATE, PREVIOUS) + result):
                 with self.subTest(log=log), self.assertRaises(ValueError):
