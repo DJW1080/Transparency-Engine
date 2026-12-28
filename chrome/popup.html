@@ -6,11 +6,14 @@
   <title>Transparency Engine</title>
   <link rel="stylesheet" href="popup.css">
   <link rel="stylesheet" href="popup-insights.css">
+  <link rel="stylesheet" href="live-map.css">
   <script defer src="policy.js"></script>
   <script defer src="identify.js"></script>
   <script defer src="evidence.js"></script>
   <script defer src="popup-insights.js"></script>
   <script defer src="receipts.js"></script>
+  <script defer src="map-model.js"></script>
+  <script defer src="live-map.js"></script>
   <script defer src="popup.js"></script>
 </head>
 <body>
@@ -30,12 +33,17 @@
   <header>
     <img src="shield.svg" width="25" height="25" alt="">
     <h1>Transparency Engine</h1>
+    <button id="trace" title="Advanced tracing tools in a new tab" disabled>Trace ↗</button>
+    <button id="mapHistory" title="Open saved receipts in a new tab" aria-label="Saved receipts">Saved receipts</button>
     <button id="settings" title="Settings and privacy" aria-label="Settings and privacy" disabled><svg><use href="#gear"/></svg></button>
   </header>
   <p id="error" role="alert" hidden></p>
   <main id="home">
     <div class="site-line">
-      <h2 id="site">Activity</h2>
+      <div class="map-title">
+        <h2 id="mapTitle" hidden>Where did this page connect?</h2>
+        <h2 id="site">Activity</h2>
+      </div>
       <label class="mode">All sites
         <select id="mode" aria-label="Protection mode for all sites" title="Protection for all sites" disabled>
           <option value="standard">Standard</option>
@@ -44,9 +52,9 @@
         <svg><use href="#down"/></svg>
       </label>
     </div>
-    <p id="counts" aria-live="polite">Reading this tab…</p>
+    <p id="counts">Reading this tab…</p>
     <button id="openSummary" hidden>
-      <strong>Page summary</strong><span id="summaryCounts"></span><svg aria-hidden="true"><use href="#right"/></svg>
+      <span id="summaryCounts" aria-live="polite"></span><strong>Page summary</strong><svg aria-hidden="true"><use href="#right"/></svg>
     </button>
     <div id="grant" class="callout" hidden>
       <div><strong>Tab exception</strong><p id="grantMessage"></p></div>
@@ -57,7 +65,6 @@
       <button id="access">Grant access</button>
     </div>
     <p id="notice" role="status" hidden></p>
-    <p id="beforeEntry" hidden><button id="findOnPage" class="link">Find on this page</button> Review a request or try a tab block.</p>
     <section id="protectionCheck" aria-labelledby="checkTitle" hidden>
       <div class="check-heading">
         <h3 id="checkTitle"></h3>
@@ -72,11 +79,64 @@
       </div>
       <p id="checkNote" role="status"></p>
     </section>
-    <button id="tabBlocks">Tab protections</button>
+    <section id="liveMap" aria-label="Live trace map" hidden>
+      <div class="map-bar">
+        <h3 id="mapState">Live trace map</h3>
+        <button id="mapReplay" aria-controls="mapPlayer" aria-expanded="false">Replay</button>
+        <button id="mapExpand" title="Keep the map open in a new tab" hidden>Expand</button>
+      </div>
+      <section id="mapPlayer" aria-label="Replay retained activity" hidden>
+        <div class="map-tools">
+          <button id="mapPrevious" aria-label="Previous event"></button>
+          <button id="mapPlay">Play</button>
+          <button id="mapNext" aria-label="Next event"></button>
+          <input id="mapCursor" aria-label="Retained events shown" type="range" min="0">
+          <button id="mapResume">Back to live</button>
+        </div>
+        <p id="mapPosition"></p>
+        <p>Steps show request starts and page reports with the latest known outcomes. Tab controls and exports apply to the live page.</p>
+      </section>
+      <div id="mapPager" class="map-tools" hidden>
+        <input id="mapSearch" type="search" autocomplete="off" spellcheck="false" placeholder="Find a destination" aria-label="Find a destination">
+        <span id="mapPage"></span>
+        <button id="mapPrevPage" aria-label="Previous destinations"></button>
+        <button id="mapNextPage" aria-label="Next destinations"></button>
+      </div>
+      <div class="map-tools" id="mapRoute" hidden>
+        <button id="mapReturn">All destinations</button>
+        <strong id="mapHopCount"></strong>
+      </div>
+      <div id="mapGraph" role="group" aria-label="Requests grouped by destination"></div>
+      <p id="mapHint"></p>
+      <details id="mapReports" hidden>
+        <summary><strong id="mapReportCount"></strong><span>A read does not show that a drawing was sent.</span></summary>
+        <div id="mapReportList"></div>
+      </details>
+      <section id="mapSelection" hidden aria-labelledby="mapSelectionTitle">
+        <div class="map-bar">
+          <h3 id="mapSelectionTitle" aria-live="polite"></h3>
+          <button id="mapShowAll">Show all</button>
+        </div>
+        <div id="mapRequests"></div>
+        <section id="mapEvidence" hidden>
+          <strong id="mapFacts" aria-live="polite"></strong>
+          <p id="mapContext"></p>
+          <p id="mapLimit"></p>
+          <div class="map-tools">
+            <button id="mapDetail" class="primary">Full details</button>
+            <button id="mapFollow" hidden>Follow redirect</button>
+            <span id="mapAction"></span>
+          </div>
+        </section>
+      </section>
+    </section>
+    <div class="map-management">
+      <p id="beforeEntry" hidden><button id="findOnPage" class="link">Find on this page</button></p>
+      <button id="tabBlocks">Tab protections</button>
+    </div>
     <div class="tabs" role="group" aria-label="Activity views">
-      <button id="activityTab" aria-pressed="true" aria-controls="activity">Page activity</button>
+      <button id="activityTab" aria-pressed="true" aria-controls="activity">All activity</button>
       <button id="matches" aria-pressed="false" aria-controls="rules" disabled>Rule matches</button>
-      <button id="trace" title="Advanced tracing tools in a new tab" disabled>Trace ↗</button>
     </div>
     <section id="activity" class="panel" aria-label="Latest events"></section>
     <section id="rules" class="panel" aria-label="Recent rule matches across this tab" hidden></section>

@@ -25,6 +25,8 @@
     return result.value;
   }
 
+  const map = LiveMap.create({detail, tabControls, fail});
+
   function fail(error) {
     $("error").textContent = error?.message || "Could not complete this action. Reopen the extension.";
     $("error").hidden = false;
@@ -68,6 +70,7 @@
   });
   function show(title, reviewing = false) {
     sequence++;
+    map.pause();
     if (!reviewing) summary.close();
     tabControls.closeProtections();
     pending = null;
@@ -92,7 +95,7 @@
       if (!$("back").hidden) show("Page unavailable");
       throw error;
     }
-    const previous = lastFocus?.isConnected ? lastFocus :
+    const previous = lastFocus?.isConnected && lastFocus.getClientRects().length ? lastFocus :
       $("activity").querySelector('[data-id="' + lastFocus?.dataset.id + '"]');
     (previous || $("activityTab")).focus({ preventScroll: true });
   }
@@ -241,12 +244,13 @@
     $("notice").hidden = !warnings.length;
     $("accessPanel").hidden = access;
     summary.home(state);
+    map.render(state);
     tabControls.render(state);
     $("grant").hidden = !grant || sessionUnknown;
     if (grant) $("grantMessage").textContent = "GET " + resource(grant.type) + " requests to " + grant.host +
       " on " + grant.site + " and its subdomains, including revisits.";
     const list = $("activity");
-    const focus = document.activeElement?.dataset.id;
+    const focus = list.contains(document.activeElement) && document.activeElement.dataset.id;
     const top = list.scrollTop, height = list.scrollHeight;
     PopupInsights.timeline(list, state, activity);
     if (!events.length) {
@@ -393,8 +397,9 @@
     const target = new URLSearchParams(location.search).get("tabId");
     if (target !== null) document.body.classList.add("standalone");
     tabId = target === null ? (await chrome.tabs.query({ active: true, currentWindow: true }))[0].id : Number(target);
+    map.bindTab(tabId, target === null);
     PopupInsights.bindTrace(tabId, fail);
-    PopupInsights.watchTab(tabId, updated, summary.tabClosed);
+    PopupInsights.watchTab(tabId, updated, () => { map.close(); summary.tabClosed(); });
     chrome.storage.session.onChanged.addListener(changes => {
       if (changes["page:" + tabId] || changes.controls) updated();
     });

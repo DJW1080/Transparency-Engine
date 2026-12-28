@@ -19,6 +19,8 @@
 
   const tabControls = PopupInsights.tabControls({command, refresh, show, button, actions, back, change, detail, fail, subdomains:false});
 
+  const map = LiveMap.create({detail, tabControls, fail});
+
   function fail(error) {
     $("error").textContent = error?.message || "Unable to complete this action. Reopen the extension.";
     $("error").hidden = false;
@@ -62,6 +64,7 @@
   });
   function show(title, reviewing = false) {
     sequence++;
+    map.pause();
     if (!reviewing) summary.close();
     tabControls.closeProtections();
     clearTimeout(expiry);
@@ -87,7 +90,7 @@
       if (!$("back").hidden) show("Page unavailable");
       throw error;
     }
-    const previous = lastFocus?.isConnected ? lastFocus :
+    const previous = lastFocus?.isConnected && lastFocus.getClientRects().length ? lastFocus :
       $("activity").querySelector('[data-id="' + lastFocus?.dataset.id + '"]');
     (previous || $("activityTab")).focus({ preventScroll: true });
   }
@@ -216,6 +219,7 @@
     $("notice").hidden = !warnings.length;
     $("accessPanel").hidden = access;
     summary.home(state);
+    map.render(state);
     tabControls.render(state);
     clearTimeout(expiry);
     $("grant").hidden = !grant;
@@ -224,7 +228,7 @@
       expiry = setTimeout(() => refresh().catch(fail), Math.max(100, grant.expires - Date.now() + 50));
     }
     const list = $("activity");
-    const focused = document.activeElement?.dataset.id;
+    const focused = list.contains(document.activeElement) && document.activeElement.dataset.id;
     const top = list.scrollTop;
     const previousHeight = list.scrollHeight;
     PopupInsights.timeline(list, state, activity);
@@ -380,9 +384,11 @@
 
   async function start() {
     const target = new URLSearchParams(location.search).get("tabId");
+    if (target !== null || !document.body.classList.contains("toolbar")) document.body.classList.add("standalone");
     tabId = target === null ? (await browser.tabs.query({ active: true, currentWindow: true }))[0].id : Number(target);
+    map.bindTab(tabId, target === null);
     PopupInsights.bindTrace(tabId, fail);
-    PopupInsights.watchTab(tabId, updated, summary.tabClosed);
+    PopupInsights.watchTab(tabId, updated, () => { map.close(); summary.tabClosed(); });
     browser.storage.onChanged.addListener((data, area) => {
       if (area === "local" || data["page:" + tabId] || data["blocks:" + tabId]) updated();
     });

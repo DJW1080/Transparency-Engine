@@ -11,8 +11,8 @@ from unittest.mock import patch
 from tools.windows import (ARCHIVES, EDGE_159, check_observer, prepare, report, run, verify_stage12,
                            verify_stage13, verify_stage14, verify_version)
 
-CANDIDATE = "0.21.0"
-PREVIOUS = "0.20.0"
+CANDIDATE = "0.22.0"
+PREVIOUS = "0.21.0"
 FRESH_PROFILE = "Verified Stage 12 fresh browser profile before controls."
 QUIET_RESTART = "Verified Stage 12 quiet restart after injected 1ms lead."
 
@@ -237,7 +237,28 @@ class BrowserVersionTests(unittest.TestCase):
                 with self.subTest(browser=browser, track=track, bad=bad), self.assertRaises(ValueError):
                     windows.verify_stage21(browser, track, summary, bad)
 
-    def test_stage21_cannot_be_spliced_into_saved_or_full_reviews(self):
+    def test_stage22_requires_a_separate_map_run_on_the_same_installed_build(self):
+        from tools import windows
+        for browser, track, name in self.tracks:
+            installed = f"{name} extension {CANDIDATE}\n"
+            saved = (name + "\n" if browser == "firefox" else "") + installed
+            saved += f"Verified Stage 13 {browser} saved destination search\n"
+            result = f"Verified Stage 22 {browser} live trace map\n"
+            summary = f"Verified Stage 21 {browser} page summary\n"
+            trace_map = installed + result
+            windows.verify_stage22(browser, track, trace_map, saved)
+            for bad in (installed, result, result + installed, trace_map + result, installed + summary,
+                        trace_map + summary, installed + summary + result, trace_map + installed,
+                        trace_map.replace(browser, "other"), trace_map.replace(CANDIDATE, PREVIOUS),
+                        trace_map.replace(name, name + "1"), trace_map.strip() + " private"):
+                with self.subTest(browser=browser, track=track, bad=bad), self.assertRaises(ValueError):
+                    windows.verify_stage22(browser, track, bad, saved)
+            with self.assertRaises(ValueError):
+                windows.verify_stage22(browser, track, trace_map, saved.replace(name, name + "1"))
+            with self.assertRaises(ValueError):
+                windows.verify_stage21(browser, track, trace_map, saved)
+
+    def test_popup_results_cannot_be_spliced_into_saved_or_full_reviews(self):
         from tools import windows
         header = f"Chromium 159.0.8154.112 extension {CANDIDATE}\n"
         saved = header + "Verified Stage 16 chrome saved comparison and explanations\n"
@@ -246,13 +267,15 @@ class BrowserVersionTests(unittest.TestCase):
                          "Verified Stage 18 chrome watch destinations\n"
                          "Verified Stage 19 chrome marked requests\n"
                          "Verified Stage 20 chrome page activity\n")
-        result = "Verified Stage 21 chrome page summary\n"
-        for search, full in ((saved + result, live), (saved, live + result)):
-            with self.subTest(search=search, full=full), self.assertRaises(ValueError):
-                windows.verify_live("chrome", "current", search, full)
+        for result in ("Verified Stage 21 chrome page summary\n", "Verified Stage 22 chrome live trace map\n"):
+            for search, full in ((saved + result, live), (saved, live + result)):
+                with self.subTest(search=search, full=full), self.assertRaises(ValueError):
+                    windows.verify_live("chrome", "current", search, full)
 
-    def test_stage21_only_forwards_exact_public_summary_lines(self):
-        safe = [f"Verified Stage 21 {browser} page summary" for browser in ("firefox", "chrome", "edge")]
+    def test_popup_checks_only_forward_exact_public_result_lines(self):
+        safe = [f"Verified Stage {stage} {browser} {result}"
+                for stage, result in ((21, "page summary"), (22, "live trace map"))
+                for browser in ("firefox", "chrome", "edge")]
         with redirect_stdout(StringIO()) as output:
             for line in safe:
                 report(line)
@@ -260,6 +283,7 @@ class BrowserVersionTests(unittest.TestCase):
                 report(line + "\nprivate")
                 report("private " + line)
             report("Verified Stage 21 private page summary")
+            report("Verified Stage 22 private live trace map")
         self.assertEqual(output.getvalue().splitlines(), safe)
 
     def test_quiet_restart_forwards_only_the_exact_public_result(self):
@@ -617,10 +641,12 @@ class BrowserVersionTests(unittest.TestCase):
             output.assert_called_once_with(line, flush=True)
 
     @patch("tools.windows.subprocess.Popen")
-    def test_failed_summary_reports_only_driver_line_numbers(self, launch):
+    def test_failed_popup_reports_only_driver_line_numbers(self, launch):
         launch.return_value = nullcontext(SimpleNamespace(
             stdout=['  File "private/path/stage21.py", line 62, in run\n',
                     "    at private (private/path/stage21.mjs:45:7)\n",
+                    '  File "private/path/stage22.py", line 72, in run\n',
+                    "    at private (private/path/stage22.mjs:55:7)\n",
                     "AssertionError: private\n"], returncode=1))
         with redirect_stdout(StringIO()) as output, self.assertRaises(RuntimeError):
             run("python", "-uB", "tests/stage21.py", "--browser", "chrome")
@@ -628,6 +654,8 @@ class BrowserVersionTests(unittest.TestCase):
             "Running python -uB tests/stage21.py --browser",
             'Failure location stage21.py", line 62',
             "Failure location stage21.mjs:45",
+            'Failure location stage22.py", line 72',
+            "Failure location stage22.mjs:55",
         ])
 
     @patch("tools.windows.subprocess.Popen")

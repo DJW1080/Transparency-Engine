@@ -10,13 +10,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import package
 
-CANDIDATE = "0.21.0"
-REFERENCE = "0.20.0"
-# Published 0.20.0 archives from docs/stage-20-validation.md.
+CANDIDATE = "0.22.0"
+REFERENCE = "0.21.0"
+MAP_FILES = ("map-model.js", "live-map.js", "live-map.css")
+# Validated 0.21.0 archives from docs/stage-21-validation.md.
 REFERENCE_SHA256 = {
-    "firefox": "d9c0bd18b117bd609d9d86c1aa85a7e1b082dd4b4b9d488e656e5ef12bc91331",
-    "chrome": "49707e73493f9f9261616176086d93eabac11b122fb4f42575f4c964cb9d5e2f",
-    "edge": "69cd7142ad81ebfea063afb08522a2bb0dde4cb884b678683a81e5303118c16e",
+    "firefox": "6b92c2bd0983e8b4a613535f775f55c2a95f5659e93f153ca1034681383ba062",
+    "chrome": "9533a38e8ddc1eaa795ad1c1f64355b64e0e0cf817f1588704f8e1f42ebbe73d",
+    "edge": "d8b6c89d581e8cd95a79901af064788eae4cf92eff4e1cd16812ba40805cd0ad",
 }
 
 
@@ -33,7 +34,7 @@ def verify(path, previous, expected):
         reference["version"] = CANDIDATE
         if json.loads(archive.read("manifest.json")) != reference:
             raise ValueError("The manifest changed beyond the version bump")
-        if sorted(archive.namelist()) != sorted(prior.namelist()):
+        if sorted(archive.namelist()) != sorted([*prior.namelist(), *MAP_FILES]):
             raise ValueError(f"Unexpected change from the {REFERENCE} inventory")
     return sha256(path.read_bytes()).hexdigest()
 
@@ -42,7 +43,7 @@ def check(browser):
     expected = (package.chromium_files(browser) if browser in package.CHROMIUM else
                 {name: package.source(package.FIREFOX / name) for name in package.FIREFOX_FILES})
     expected["LICENSE"] = package.source(ROOT / "LICENSE")
-    if len(expected) != (48 if browser == "firefox" else 55):
+    if len(expected) != (51 if browser == "firefox" else 58):
         raise AssertionError("Unexpected package size")
     previous = package.OUTPUT / f"transparency-engine-{REFERENCE}-{browser}.zip"
     if sha256(previous.read_bytes()).hexdigest() != REFERENCE_SHA256[browser]:

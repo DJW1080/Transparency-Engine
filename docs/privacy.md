@@ -1,6 +1,6 @@
 # Transparency Engine privacy notice
 
-Desktop Microsoft Edge, Chrome and Firefox · Versions 0.16.0 to 0.21.0 desktop pilot · 28 December 2026
+Desktop Microsoft Edge, Chrome and Firefox · Versions 0.16.0 to 0.22.0 desktop pilot · 29 December 2026
 
 **Transparency Engine checks web activity on your device.** The extension sends no browsing records, receipts, aliases or diagnostics to its developer or any third party. It has no account, cloud sync, analytics, advertising or remote code. We do not sell this information, use it for credit decisions or use it for purposes outside the features below.
 
@@ -24,6 +24,7 @@ Chrome has the same controls in `chrome://extensions` and the same limits on tab
 
 | Feature | Information and use | Storage and removal |
 | --- | --- | --- |
+| Live trace map from 0.22.0 | Groups the current tab’s retained activity by destination. Recorded redirect steps can be followed individually. Expand opens a local extension page with the browser tab number in its address. The map does not load the destinations or start an optional Trace watch. | Search, selection and replay are local to the view. The map keeps no separate saved history. Replay steps through existing observations without resending requests. Closing the observed tab ends the view. |
 | Page summary from 0.21.0 | Groups the current page’s retained requests by hostname, checks possible company matches in the bundled directory and counts reported drawing reads separately. Links use local activity IDs. Opening this view makes no requests to the destinations. | Calculated in the shield. The grouping disappears when you leave the summary. It creates no extra stored history, trace, receipt or export. The underlying page activity follows the limits below. |
 | Page activity | The browser supplies URLs. The extension checks hostnames and known endpoint patterns in memory. The timeline can include the site, frame, initiating and destination hosts (including IP addresses), times, request methods, resource types, redirect steps, stage, status, cache, outcome, protection mode, Firefox decisions and coverage gaps. It also records page reports of canvas reads by API and count. | Session memory holds up to 200 entries per page across 48 active tabs. A separate memory pool can hold up to 48 pending page navigations and their redacted requests until resolved, displaced or discarded. Request, frame and page identifiers help link events during the session. Older entries can be dropped. A new document normally replaces the timeline. Close the tab or use **Clear → Clear activity** for the active timeline. If the popup cannot confirm a live watch stopped, choose **Stop & erase** in Trace. Later activity can appear again. |
 | Protection | **Standard** and **Strict** apply across sites. Firefox also offers saved rules for a site and destination. | Firefox stores the mode and saved rules locally. Remove rules in **Site rules**. Chrome and Edge retain the mode through browser network rules. Change it in the shield. |

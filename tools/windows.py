@@ -36,13 +36,14 @@ ARCHIVES = {
         "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/9f23c1fb-a743-4cb6-b882-100a949c53ab/MicrosoftEdgeEnterpriseX64.msi",
         "9c8bfc0a2b32eb8843732d334fae4de72fb6801b5e0f8d45461d4a6244a2ab9c")
 }
-CANDIDATE = "0.21.0"
+CANDIDATE = "0.22.0"
 MINIMUM = {"firefox": 140, "chrome": 145, "edge": 145}
 TRACE_REVIEW = {browser: f"Verified Stage 17 {browser} live trace review" for browser in MINIMUM}
 WATCH_DESTINATIONS = {browser: f"Verified Stage 18 {browser} watch destinations" for browser in MINIMUM}
 MARKED_REQUESTS = {browser: f"Verified Stage 19 {browser} marked requests" for browser in MINIMUM}
 PAGE_ACTIVITY = {browser: f"Verified Stage 20 {browser} page activity" for browser in MINIMUM}
 PAGE_SUMMARY = {browser: f"Verified Stage 21 {browser} page summary" for browser in MINIMUM}
+LIVE_MAP = {browser: f"Verified Stage 22 {browser} live trace map" for browser in MINIMUM}
 
 
 def fetch(url, dest, digest):
@@ -127,6 +128,7 @@ MILESTONES = {
     *MARKED_REQUESTS.values(),
     *PAGE_ACTIVITY.values(),
     *PAGE_SUMMARY.values(),
+    *LIVE_MAP.values(),
     "Repeat a test passed 24 live observations, 21 receiver checks, signed evidence separation and erasure.",
     "Baseline passed 25 live passes, 24 receiver checks, signed evidence separation and erasure.",
     "Strict persisted after a browser restart.",
@@ -175,7 +177,7 @@ def run(*args, env=None):
             report(line.rstrip("\r\n"))
     output = "".join(lines)
     if result.returncode:
-        for location in re.findall(r"(?:firefox\.py|chrome\.mjs|flow_probe\.py|stage(?:1[1-4]|21)\.(?:py|mjs))"
+        for location in re.findall(r"(?:firefox\.py|chrome\.mjs|flow_probe\.py|stage(?:1[1-4]|2[12])\.(?:py|mjs))"
                                    r"(?:\x22, line |:)[0-9]+", output):
             print("Failure location", location)
         raise RuntimeError(f"Test command failed with exit {result.returncode}. Reproduce locally for private diagnostics.")
@@ -227,18 +229,26 @@ def verify_candidate(browser, track, log):
 
 def verify_live(browser, track, search, live):
     verify_stage16(browser, track, search, live)
-    if re.search(r"Verified Stage (?:1[7-9]|2[01])|Focused live review", search):
+    if re.search(r"Verified Stage (?:1[7-9]|2[0-2])|Focused live review", search):
         raise ValueError("Live review results appeared in the saved comparison run")
     verify_stage20(browser, track, live)
 
 
 def verify_stage21(browser, track, summary, saved):
+    verify_popup(browser, track, summary, saved, PAGE_SUMMARY[browser])
+
+
+def verify_stage22(browser, track, trace_map, saved):
+    verify_popup(browser, track, trace_map, saved, LIVE_MAP[browser])
+
+
+def verify_popup(browser, track, log, saved, expected):
     installed = verify_candidate(browser, track, saved)
-    verify_candidate(browser, track, summary)
-    events = [line for line in summary.splitlines()
+    verify_candidate(browser, track, log)
+    events = [line for line in log.splitlines()
               if BANNER.fullmatch(line) or "Verified Stage" in line or "Focused live review" in line]
-    if events != [installed, PAGE_SUMMARY[browser]]:
-        raise ValueError("Expected a separate page summary run on the saved comparison browser build")
+    if events != [installed, expected]:
+        raise ValueError("Expected a separate popup run on the saved comparison browser build")
 
 
 def verify_stage20(browser, track, live):
@@ -255,7 +265,7 @@ def verify_ordered_reviews(browser, track, live, extra):
     for line in live.splitlines():
         if milestones and BANNER.fullmatch(line):
             raise ValueError("Browser banner after live checks began")
-        if re.search(r"Verified Stage (?:1[6-9]|2[01])|Focused live review", line):
+        if re.search(r"Verified Stage (?:1[6-9]|2[0-2])|Focused live review", line):
             milestones.append(line)
     if milestones != [f"Verified Stage 16 {browser} tab protections", TRACE_REVIEW[browser],
                       WATCH_DESTINATIONS[browser], MARKED_REQUESTS[browser], *extra]:
@@ -369,8 +379,8 @@ def main():
     args = parser.parse_args()
     if not (sys.platform == "win32" and os.getenv("GITHUB_ACTIONS") == "true" and
             os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and
-            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-21"):
-        parser.error("Only run on the disposable GitHub-hosted Stage 21 Windows jobs")
+            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-22"):
+        parser.error("Only run on the disposable GitHub-hosted Stage 22 Windows jobs")
     os.chdir(ROOT)
     print(platform.platform(), platform.version(), args.browser, args.track)
     os.environ["PYTHON"] = sys.executable
@@ -406,6 +416,8 @@ def main():
         verify_stage15(browser, args.track, search)
         summary = run(sys.executable, "-uB", "tests/stage21.py", "--browser", browser)
         verify_stage21(browser, args.track, summary, search)
+        trace_map = run(sys.executable, "-uB", "tests/stage22.py", "--browser", browser)
+        verify_stage22(browser, args.track, trace_map, search)
         action = run(sys.executable, "-uB", "tests/stage12.py", "--browser", browser)
         verify_stage12(browser, args.track, action, search)
         check = run(sys.executable, "-uB", "tests/stage11.py", "--browser", browser)

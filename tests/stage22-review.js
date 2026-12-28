@@ -1,0 +1,202 @@
+// Run in the packaged extension. Let each browser deliver native key events.
+// The independent state read gives the original event IDs, including any
+// interleaved canvas reports. A position in the visible list is not an ID.
+async function* liveMapReview(tabId) {
+  const $ = selector => document.querySelector(selector);
+  const all = selector => [...document.querySelectorAll(selector)];
+  const visible = el => el?.getClientRects().length;
+  const shown = selector => all(selector).filter(visible);
+  const check = (ok, label) => { if (!ok) throw Error("Stage 22: " + label); };
+  async function until(predicate, label) {
+    const end = performance.now() + 8000;
+    do {
+      if (predicate()) return;
+      await new Promise(resolve => setTimeout(resolve, 40));
+    } while (performance.now() < end);
+    check(false, label);
+  }
+  function audit() {
+    check(!visible($("#error")), "popup error");
+    const overflow = shown("html,body,#home,#liveMap,#mapGraph,#mapReports,#mapRequests,#mapEvidence,#mapGraph button")
+      .find(el => el.scrollWidth > el.clientWidth + 1);
+    check(!overflow, "horizontal overflow at " + innerWidth + "px in " + (overflow?.id || overflow?.tagName));
+    check(!/fixture-private|pixel\.png|\/jump\b|target\.png|trace-example|data:image|(?:localhost|127\.0\.0\.1):\d+/i
+      .test(document.body.outerHTML + location.href), "private fixture data in popup");
+    check(!performance.getEntriesByType("resource").some(r => /^https?:/.test(r.name)), "map contacted a site");
+  }
+  function press(selector, key = "Enter") {
+    audit();
+    const button = $(selector);
+    check(visible(button) && !button.disabled && button.tabIndex >= 0, "unavailable control " + selector);
+    return {selector, key};
+  }
+  async function requests() {
+    const api = globalThis.browser ?? globalThis.chrome;
+    const response = await api.runtime.sendMessage({type:"state", tabId});
+    const events = (response.value ?? response).events;
+    check(events.filter(e => e.kind === "canvas").length === 1, "expected one canvas report");
+    return events.filter(e => e.kind === "request" && e.host === "127.0.0.1").reverse();
+  }
+  const activity = "#activity button[data-id]";
+  const rows = "#mapRequests button[data-id]";
+  const host = '#mapGraph button[data-host="127.0.0.1"]';
+  const hosts = () => shown("#mapGraph button[data-host]");
+  const row = id => rows + '[data-id="' + id + '"]';
+  const sameRows = events => shown(rows).map(b => b.dataset.id).join() === events.map(e => e.id).join();
+  const evidence = status => visible($("#mapEvidence")) && $("#mapEvidence").innerText.includes("127.0.0.1") &&
+    $("#mapEvidence").innerText.includes(String(status));
+
+  await until(() => visible($("#home #liveMap")) && shown(activity).length === 4 &&
+    visible($("#mapReports")) && hosts().length === 2, "missing default map, requests or report");
+  const originals = await requests();
+  check(originals.length === 2 && originals.every(e => e.type === "image"), "wrong fixture requests");
+  for (const width of [1200, 600, 320]) {
+    yield {width};
+    await until(() => innerWidth === width && hosts().length === 2, "responsive map at " + width);
+    check(hosts().map(b => b.dataset.host).sort().join() === "127.0.0.1,localhost" &&
+      hosts().every(b => b.innerText.includes(b.dataset.host)), "wrong exact host labels");
+    check(/canvas|page report/i.test($("#mapReports").innerText), "missing page report label");
+    audit();
+    yield {shot:"map-" + width};
+    yield press(host, "Space");
+    await until(() => sameRows(originals) && !visible($(activity)), "wrong filtered request IDs at " + width);
+    yield press("#mapRoot");
+    await until(() => shown(activity).length === 4 && !shown(rows).length, "root did not restore all activity");
+  }
+
+  yield {width:1200};
+  yield press(host);
+  await until(() => sameRows(originals), "missing requests after reselecting host");
+  const original = originals.at(-1);
+  yield press(row(original.id));
+  await until(() => evidence(200), "missing selected host and HTTP status");
+  yield {shot:"map-evidence"};
+  // The open map must reflect a later arrival while retaining the selected row.
+  yield {fixture:"image"};
+  await until(() => shown(rows).length === 3, "new image did not arrive in open map");
+  const expanded = await requests();
+  check(expanded.length === 3 && sameRows(expanded), "new request changed filtered IDs");
+  yield press("#mapDetail");
+  await until(() => visible($("#content .insight-details dd")), "missing original full detail");
+  check($("#content .insight-details dd").innerText === String(original.id) &&
+    $("#content").innerText.includes("127.0.0.1"), "new traffic replaced the selection");
+  yield press("#back", "Escape");
+  await until(() => visible($("#liveMap")), "Escape did not return to map");
+  yield press("#mapRoot");
+  await until(() => shown(activity).length === 5, "missing full timeline after arrival");
+
+  yield press("#mapReplay");
+  await until(() => visible($("#mapPrevious")), "missing replay controls");
+  const current = $(host).innerText;
+  yield press("#mapPrevious");
+  await until(() => visible($(host)) && $(host).innerText !== current, "replay did not step over the last image");
+  const paused = $(host).innerText;
+  yield {fixture:"image"};
+  await until(() => /1 new since replay/.test($("#mapPosition").innerText), "no notice of live arrivals during replay");
+  check($(host).innerText === paused, "a live arrival changed the replay position");
+  yield press("#mapResume");
+  await until(() => visible($(host)) && /4 image requests/.test($(host).innerText),
+    "return to live omitted the new image");
+
+  // The fixture redirects between two paths on the same host. A map that
+  // deduplicates redirect steps by hostname would hide the second request.
+  yield {fixture:"redirect"};
+  await until(() => shown(activity).length === 8, "missing redirect events");
+  const [target, from] = await requests();
+  check(from.status === 307 && from.hop === 1 && target.hop === 2 && from.chain === target.chain,
+    "fixture did not record the redirect chain");
+  yield press(host);
+  await until(() => visible($(row(from.id))), "missing redirected request");
+  yield press(row(from.id));
+  await until(() => evidence(307) && visible($("#mapFollow")), "redirect evidence unavailable");
+  yield press("#mapFollow");
+  const hops = "#mapGraph button[data-hop]";
+  await until(() => shown(hops).length === 2, "missing recorded hops");
+  check(shown(hops).every(b => b.innerText.includes("127.0.0.1")), "wrong redirect destination");
+  yield {shot:"map-redirect"};
+  yield press(hops + '[data-hop="' + shown(hops)[1].dataset.hop + '"]');
+  await until(() => evidence(200), "second hop did not select final response");
+  audit();
+
+  // A new page on the same host can reuse event IDs. No selected path or
+  // rows from the previous document should remain in view.
+  yield {fixture:"navigate"};
+  await until(() => shown(activity).length === 2 && hosts().length === 1 &&
+    !shown(hops).length && !shown(rows).length && !visible($("#mapEvidence")) &&
+    !$("#home").innerText.includes("127.0.0.1"), "stale selection after navigation");
+  audit();
+
+  // Only the local image fixture is repeated. Its receiver counts arrivals
+  // independently of the browser and the map's protection comparison.
+  yield {fixture:"image"};
+  await until(() => visible($(host)), "missing destination on the new page");
+  yield press(host);
+  await until(() => shown(rows).length === 1, "missing original image");
+  const image = shown(rows)[0].dataset.id;
+  yield press(row(image));
+  await until(() => evidence(200) && visible($("#mapProtect")), "missing map block control");
+  yield press("#mapProtect");
+  await until(() => visible($("#confirmBlockMatch")), "map skipped block confirmation");
+  check($("#content").innerText.includes("127.0.0.1") && $("#content").innerText.includes("localhost"),
+    "missing destination or site in confirmation");
+  yield press("#confirmBlockMatch");
+  const result = (phase, outcome) =>
+    visible($("#protectionCheck[data-phase=" + phase + "][data-result=" + outcome + "]"));
+  await until(() => result("block", "waiting"), "missing tab block");
+  check($("#checkOriginal").title.endsWith("request " + image), "block targeted the wrong request");
+  yield {fixture:"blocked"};
+  const blocked = location.protocol === "moz-extension:" ? "cancelled" : "failed";
+  await until(() => result("block", blocked), "missing browser outcome while blocked");
+  yield press("#undoBlock");
+  await until(() => result("undo", "waiting"), "missing tab block removal");
+  yield {fixture:"image"};
+  await until(() => result("undo", "completed"), "image did not complete after undo");
+  const attempts = await requests();
+  check(attempts.map(e => e.outcome).join() === "completed," + blocked + ",completed",
+    "wrong request outcomes after undo");
+  yield press(host);
+  await until(() => sameRows(attempts), "map lost original request IDs after undo");
+  yield press(row(attempts[0].id));
+  await until(() => evidence(200), "missing request evidence after undo");
+  yield press("#clear");
+  await until(() => visible($("#confirmClear")), "missing clear confirmation");
+  yield press("#confirmClear");
+  await until(() => visible($("#liveMap")) && !hosts().length && !all(activity).length &&
+    !all(rows).length && !visible($("#mapEvidence")) && !visible($("#mapReports")) &&
+    !visible($("#protectionCheck")) && $("#mapReplay").disabled &&
+    !$("#liveMap").textContent.includes("127.0.0.1") && !$("#home").innerText.includes("127.0.0.1") &&
+    !$("#mapDetail").onclick && !$("#mapFollow").onclick, "stale records or controls after clear");
+  audit();
+  yield {fixture:"close"};
+  await until(() => /closed/i.test(document.body.innerText) &&
+    !visible($("#liveMap")) && !/localhost|127\.0\.0\.1/.test(document.body.innerText), "map survived tab close");
+}
+
+// Run in a separate bundled extension page with the test website active.
+// The native toolbar view is absent from the normal WebDriver tab list.
+async function expandToolbar() {
+  const api = globalThis.browser ?? globalThis.chrome;
+  await api.action.openPopup();
+  const limit = performance.now() + 8000;
+  while (performance.now() < limit) {
+    const [view] = api.extension.getViews({type:"popup"});
+    const doc = view?.document;
+    if (doc?.querySelector('#mapGraph button[data-host="127.0.0.1"]')?.getClientRects().length) {
+      const expand = doc.getElementById("mapExpand");
+      const home = doc.getElementById("home");
+      if (!expand.getClientRects().length || home.clientHeight < 200 ||
+          doc.body.scrollHeight > view.innerHeight + 1 || doc.body.scrollWidth > view.innerWidth + 1) {
+        throw Error("Native toolbar does not fit the viewport");
+      }
+      home.scrollTop = home.scrollHeight;
+      if (doc.getElementById("clear").getBoundingClientRect().bottom > view.innerHeight + 1) {
+        throw Error("Toolbar footer is unreachable");
+      }
+      home.scrollTop = 0;
+      expand.click();
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  throw Error("Live map missing from native toolbar");
+}

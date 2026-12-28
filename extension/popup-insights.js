@@ -865,7 +865,7 @@
       renderCheck(state);
       reviewPanel.home(state);
       if (!panel.hidden && list.parentElement !== heading) heading.insertBefore(list, get("undoBlock"));
-      if (panel.hidden && list.parentElement === heading) panel.after(list);
+      if (panel.hidden && list.parentElement === heading) get("beforeEntry").after(list);
       const label = panel.hidden && state.blocks.length && !sessionUnknown(state) && !state.blocksWarning ?
         "Tab protections · Manage" : "Tab protections";
       if (list.textContent !== label) list.textContent = label;
@@ -914,15 +914,18 @@
       consent.onchange = () => { apply.disabled = !consent.checked; };
       actions(apply, cancel);
     }
-    function addButton(buttons, state, event) {
+    function blockAction(state, event) {
       if (state.blocks.some(b => Policy.matchesBlock(b, state.site, event, subdomains))) {
-        buttons.push(button("manageBlocks", "Manage tab blocks", reviewPanel.open));
-        return true;
+        return {id:"manageBlocks", label:"Manage tab blocks", run:reviewPanel.open};
       }
-      if (event.canBlock) buttons.push(button("blockMatch", "Block in this tab", () => confirm(state, event)));
-      return false;
+      if (event.canBlock) return {id:"blockMatch", label:"Block in this tab", run:() => confirm(state, event)};
     }
-    return {render, addButton, confirmMode, checkPicker,
+    function addButton(buttons, state, event) {
+      const action = blockAction(state, event);
+      if (action) buttons.push(button(action.id, action.label, action.run));
+      return action?.id === "manageBlocks";
+    }
+    return {render, addButton, blockAction, confirmMode, checkPicker,
       refreshProtections:reviewPanel.refreshProtections, closeProtections:reviewPanel.close};
   }
 
