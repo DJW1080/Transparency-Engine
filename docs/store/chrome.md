@@ -1,18 +1,10 @@
 # Chrome Web Store · Submission worksheet
 
-**Hold** · Transparency Engine 0.8.0 · 17 December 2026
+**Transparency Engine 1.0.0** · Desktop candidate · `output/transparency-engine-1.0.0-chrome.zip`
 
-**Candidate** · `output/transparency-engine-0.8.0-chrome.zip` · [SHA-256 and test record](../stage-8-validation.md) for this exact file. Unsigned desktop candidate. No submission or approval is recorded for this version.
+This is draft listing copy and a reviewer checklist. Check the live publisher record for status.
 
-**Licence** · [MIT](../../LICENSE) · Copyright (c) 2026 DJW1080. The notice is included in the ZIP and must accompany the source.
-
-## Publisher and distribution
-
-On 17 December 2026 the Chrome Web Store Developer Dashboard required sign-in. Publisher registration, dashboard access, verified contact and existing item ID are **Pending**. Confirm the owner and check for an existing listing before creating anything. Follow the [publishing checklist](https://developer.chrome.com/docs/webstore/publish).
-
-- Intended for adults reviewing page activity in Chrome desktop 145+ and testing on pages they control. Proposed category **Privacy & Security**, language English.
-- Proposed pilot settings for a first listing are free, Australia, **Private** for designated trusted testers, with manual publication after approval. Confirm with the owner. This is separate from the supervised local study. Keep tester identities out of Git. Check the [distribution options](https://developer.chrome.com/docs/webstore/cws-dashboard-distribution) before changing any existing audience.
-- The candidate has a 128 × 128 icon. Use the three 1280 × 800 screenshots in the [store listing](https://developer.chrome.com/docs/webstore/cws-dashboard-listing). Check the displayed name and short description against the [manifest](../../chrome/manifest.json).
+Use the matching entry in the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole). Check the publisher, existing item ID, verified contact, audience and publication settings before any upload. This package targets desktop Chrome 145+. The short description below matches the [manifest](../../chrome/manifest.json). [Chrome publishing instructions](https://developer.chrome.com/docs/webstore/publish)
 
 ## Proposed English listing
 
@@ -20,70 +12,47 @@ On 17 December 2026 the Chrome Web Store Developer Dashboard required sign-in. P
 
 > Inspect requests, trace page access, check email aliases and export signed receipts locally in Chrome.
 
-> See where a page tries to send requests and decide which ones to block. Once you grant website access, Transparency Engine records request details and canvas read reports locally, even when the shield is closed. Open Inspect to follow each finding back to the original rows and see where the evidence is incomplete.
+> Open the live map to see which destinations a page tried to reach. Search by hostname or possible company, follow a redirect or replay the order of recorded activity. Replay sends nothing to the site. Open Full details to see the evidence behind a company suggestion and what remains unknown. A request alone cannot prove that a company received or kept your data.
 >
-> Standard blocks selected third-party destinations. Strict affects all sites and can break sign-in or video. Review a tab block before applying it. Allow in this tab can let matching GET requests through repeatedly. Revoke the exception when you're done. A failed request alone doesn't tell you why it failed.
+> Once you grant website access, the extension observes requests and counts reported canvas reads on permitted pages even while the shield is closed. Standard blocks selected third-party requests. Strict affects all sites and can interrupt sign-in, payments or video. Review a tab block before applying it. Allow in this tab can let matching GET requests through repeatedly. Revoke it when done. A failure alone cannot identify the cause.
 >
-> Start a five-minute Trace on a page you control. Check whether scripts report reading a drawing, audio buffer or email field. Or compare fictional addresses across three attempts. A URL match cannot prove delivery, consent or resale. Try the offline Flow lab, or compare a forwarding alias you enter with your own local records. No inbox access is needed.
+> Start an optional five-minute Trace to compare activity before and after an action. In an ordinary watch, you can select canvas, audio buffer or email field reads. Device capabilities and Element layout start off. If selected, those two checks report API names and times without device values or measurements. These calls can support everyday features or fingerprinting. Pages can hide or imitate reports.
 >
-> Save a signed snapshot for 1, 7 or 30 days or export a readable signed JSON file. Anyone using your profile can read saved history. Live comparisons stay out of receipts. No account, advertising or automatic uploads.
+> On a test page you control, compare requests using fictional addresses. Explore simulated examples offline in Flow lab, or check a forwarding alias against your own notes without inbox access.
+>
+> Save readable signed receipts locally for 1, 7 or 30 days or export a JSON file. Anyone using the profile can read saved receipts. Trace-only checks stay out of receipts. No account, advertising or automatic uploads.
 
-**Listing assets** · [Shield icon](../../chrome/shield-128.png) · [Inspect a local redirect](images/chrome-inspect.png) · [Review an image block in this tab](images/chrome-shield.png) · [Compare three passes in Trace](images/chrome-repeat.png). These examples use synthetic loopback traffic. Confirm dimensions and preview the crops in the store before use.
+**Proposed release notes** · Search the live map by hostname or possible company. Filter redirects and failed or cancelled requests. Review the source of a company suggestion. In Trace, choose whether to include checks for device capabilities and element layout. Existing signed receipts still use version 1.
 
-**Links** · [Project](https://github.com/DJW1080/Transparency-Engine) · [Support](https://github.com/DJW1080/Transparency-Engine/issues) · [Privacy notice](../privacy.md). Proposed [public policy URL](https://github.com/DJW1080/Transparency-Engine/blob/main/docs/privacy.md) requires publication and a signed-out check. GitHub Issues is public. Confirm who monitors it and provide a private contact before release.
+## Privacy and permissions
 
-## Permission justifications
+**Single purpose** · Help people inspect and control a page's requests and check the evidence locally.
+
+**Remote code** · None. Scripts, rules, icons and company references ship in the package.
 
 | Manifest entry | Why the extension needs it |
 | --- | --- |
-| `storage` | Keep the bounded per-page activity list in session memory across worker restarts and signal control changes. |
-| `webRequest` | Observe URLs and browser stages for the activity list and user-started Trace checks, without requesting header values or bodies. |
-| `declarativeNetRequestWithHostAccess` | Apply built-in Standard rules, the persistent Strict rule and tab-specific blocks and exceptions on permitted sites, even while the worker sleeps. |
-| `activeTab` | After a toolbar click, request the selected tab's recent rule-match counts on demand. Counts cannot assign a cause to a particular failure. |
-| `http://*/*` and `https://*/*` | A page can request resources from many other sites before you click the shield. Access to both sides supports observation and blocking. Bundled scripts report canvas calls in permitted frames. Optional Trace reads apply only to the selected top document. Page scripts can see the event naming a canvas API in permitted frames. This event contains no pixels or saved records. |
+| `storage` | Keep bounded activity in session memory across worker restarts and signal control changes. |
+| `webRequest` | Observe URLs, stages and outcomes for the timeline and user-started Trace checks. Header values and message bodies are excluded. |
+| `declarativeNetRequestWithHostAccess` | Apply bundled Standard rules, persistent Strict protection and temporary tab blocks and exceptions on permitted sites while the worker sleeps. |
+| `activeTab` | After a toolbar action, ask for this tab's recent rule-match counts on demand. Counts can include earlier pages. |
+| `http://*/*` and `https://*/*` | A page may load resources from many hosts before you open the shield. Both sides need coverage for observation and protection. Bundled scripts count canvas reads in permitted frames. The optional Trace read checks run only in the selected top document. |
 
-## Proposed privacy answers
+**Data use** · Match the dashboard fields to this local processing and the [privacy notice](../privacy.md) before certifying. The following inventory describes what the extension handles.
 
-**Single purpose** · Help people inspect and control a web page's network activity and check the evidence locally.
-
-**Remote code** · No. All extension scripts, rules, icons and service descriptions ship in the package. Opening a source link visits a website in the browser.
-
-**Data use** · Disclose local processing under the applicable categories in the dashboard. Confirm the final mapping with the publisher against the [privacy notice](../privacy.md) before certifying.
-
-| Category | Feature and limits |
+| Category to review | Local use and limits |
 | --- | --- |
-| Web history | Permitted page URLs, requesting and destination hosts, timestamps, stages and outcomes support the timeline, controls and receipts. Full URLs are transient. |
-| User activity | Canvas API reports, optional script and field-access reports, before/after comparisons and manual sender observations. No keystrokes, pixels or audio samples. |
-| Personally identifiable information | A user-entered alias is compared locally using a keyed code. Optional URL checks may encounter email addresses. Hosts can include IP addresses or identifiers. |
-| Website content | Local URL and query checks and script-host hints. No page text scraping, cookies, header values, form values or live message bodies. |
+| Web history | Permitted URLs, page and destination hosts, timestamps, stages and outcomes support the map, blocking and receipts. Full URLs are transient. |
+| User activity | Canvas reports, optional API calls and read reports, action comparisons and manually added sender observations. Device and layout reports contain the API name and time. They omit measurements, hardware values, elements and script hostnames. |
+| Personally identifiable information | A user-entered forwarding alias is compared using a keyed code. Optional query checks can encounter email addresses. Hostnames may contain identifiers. |
+| Website content | Local URL and query checks, optional script host hints and reports of data access. The extension skips page text, field values, cookies, header values, pixels, audio samples and live request bodies. |
+| Location | Observed hostnames can include literal network IP addresses. The extension does not request geolocation or infer a user's location. Check the dashboard definition for IP addresses. |
 
-There is no inbox, payment, medical, location or account feature. URLs can incidentally contain sensitive details. Check how the live form classifies IP literals, sender notes and incidental data. No sale, third-party transfer by the extension, advertising, unrelated use or credit assessment. Google explicitly covers on-device processing in its [user data FAQ](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq). The publisher must check the [privacy fields and Limited Use declarations](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy) against the final build.
+No sale, advertising, unrelated reuse or credit assessment. The local profile may retain readable signed receipts and keyed alias comparisons. A user can export files and open external source links. A page can detect active checks and may send a fictional address the user pastes. Google requires disclosure of on-device handling. [Chrome user data FAQ](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq) Check the [privacy fields](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy) and Limited Use declarations against the final package.
 
-## Build and test instructions
+## Reviewer handoff
 
-The [test instructions field](https://developer.chrome.com/docs/webstore/cws-dashboard-test-instructions) is optional. Leave credential fields blank. The following local procedure lets a reviewer reproduce the examples.
-
-Match the source and ZIP to [candidate validation](../stage-8-validation.md). Provide the reviewer with that source, including the root [LICENSE](../../LICENSE), [chrome](../../chrome/), shared [extension](../../extension/) code, [Standard rule source](../trackers.md) and [rule generator](../../tools/chrome-rules.mjs), the [packager](../../tools/package.py), [test server](../../tests/fixture.py) and [exercise](../../tests/repeat.html). The packager assembles the browser files, writes the target label and generates Standard rules locally. No test server or test-only POST observer belongs in the ZIP.
-
-From the root with Python 3.9+ and Node.js 22+, run the following. No npm dependencies are needed. On Windows replace `python3` with `py -3`.
-
-```sh
-python3 -B tools/package.py --chrome
-python3 -B tests/fixture.py
-```
-
-Compare the printed SHA-256 with the recorded Chrome digest. Stop if it differs. For a supplied ZIP, run `sha256sum <file>` on Linux or `Get-FileHash <file> -Algorithm SHA256` on Windows, replacing `<file>` with its path. Use only local examples and a fresh, signed-out profile. No credentials or payment needed.
-
-1. Extract the ZIP to a fresh directory. In `chrome://extensions`, enable **Developer mode → Load unpacked** and choose the directory containing the root manifest. Pin the shield, allow website access in this test profile and load [the local test page](http://localhost:8765/) in Standard.
-2. Click the shield. Check for a canvas read. Choose **Strict** for all sites and click **Request the image** on the page. Select the `127.0.0.1` image in the shield. Check for a failure of unknown cause. Select **Allow in this tab**, read and confirm the scope, then **Request two images together**. **Revoke** in the shield and request one more. The terminal must show 0, 2 and 0 new arrivals respectively. Matching GETs can repeat on the site and its subdomains in this tab until revoked. Return to Standard.
-3. Request one image, choose **Block in this tab** on its row, confirm and retry. Expect no new arrival. In **Tab blocks**, remove the block and retry. Expect one arrival. Load a cacheable image through a redirect and choose **Inspect**. Follow **View row** or **View rows**, check the numbered evidence, then **Clear filters**. On a cold run look for HTTP 307 and 200 as separate steps.
-4. **Save to history** for one day, reopen in **Local history** and delete that entry. From the page's shield choose **Export receipt → Save JSON**. Check the browser label Chrome and policy `chrome-1`. Verify under **Settings and privacy → Verify a receipt** and choose **Inspect saved receipt**. Edit a destination hostname in a copy. **Open signed JSON** in Inspect should reject the copy and remove prior findings.
-5. Open [the three-pass example](http://localhost:8765/repeat). Select **Address in query** in **Facilitator controls**. In the shield choose **Trace → Repeat a test**. For each pass copy the displayed address, choose **Start pass**, paste in **Test address**, choose **Perform action** once and wait for the page. Return to Trace and **End pass**. Expect A, B, A and **Address followed the changes**. Open the middle row. Only the page's receiver check confirms arrival. While the watch is active, export an ordinary receipt. It should contain browser activity without test addresses, their hashes or pass results.
-6. **Stop & erase**. Select **Read and send first copy**, **Reset example** and repeat with a new watch. Expect A, A, A and **Same value each time**. Repeat with **Read only**. Expect **No request observed** with full coverage. Stop the watch.
-7. In **Trace**, open **Flow lab** and compare the simulated scenarios offline. Open **Check an alias**. Register a fictional address using a reserved example domain, check the same address and **Clear all**. No mailbox is needed. Stop the server with Ctrl+C, clear the clipboard and discard the profile and temporary files.
-
-## Decision record
-
-- **Hold** until publisher access, support, public privacy link, distribution and reviewer checks are resolved. Rebuild, rehash and retest if the package changes.
-- **Pending** · Independent clean-profile walkthrough, privacy and security review, [pilot](../stage-8-pilot.md) and outstanding [validation checks](../stage-8-validation.md). Record reviewer role, date, OS, browser, ZIP digest, result and evidence there. No unresolved high-impact or critical findings may remain before outside testing.
-- **Later decisions** · Authorise submission separately. Track store review and publication independently. Before wider use, verify an actual store install and any available upgrade. Check prompts, settings, history retention and deletion, older JSON, reinstall, uninstall and recovery. Verify the signed build separately from this ZIP.
+- [Build instructions and local checks](reviewer-guide.md) cover the map, exceptions, optional reads and receipt deletion. No login or payment is needed. Record the source revision, ZIP digest, browser, OS and results for the candidate.
+- [Icon](../../chrome/shield-128.png) · Preview the 1.0.0 map and selected request in the target browser. The older Chrome images in `docs/store/images` show a previous interface. Use current captures for listing artwork.
+- [Project](https://github.com/DJW1080/Transparency-Engine) · [Public support](https://github.com/DJW1080/Transparency-Engine/issues) · [MIT licence](../../LICENSE) · Copyright (c) 2026 DJW1080. Keep private information out of public issue reports.
+- [Candidate privacy notice](../privacy.md) · [Branch URL](https://github.com/DJW1080/Transparency-Engine/blob/codex/stage-27/docs/privacy.md) · [Main URL](https://github.com/DJW1080/Transparency-Engine/blob/main/docs/privacy.md). Check that the chosen URL opens without sign-in and shows the 1.0.0 disclosures. Keep it available for the lifetime of the listing.

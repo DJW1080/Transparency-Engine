@@ -2,6 +2,16 @@
 
 Open the shield to see a page's network activity and canvas signals, change protection and save a signed receipt. The Firefox, Chrome and Microsoft Edge desktop pilots run locally without an account. Each browser profile has its own settings and signing key.
 
+## 1.0.0 · Stages 23–27
+
+[Firefox](output/transparency-engine-1.0.0-firefox.zip) · [Chrome](output/transparency-engine-1.0.0-chrome.zip) · [Edge](output/transparency-engine-1.0.0-edge.zip) · [Installation and local test](docs/store/reviewer-guide.md) · [Checks and hashes](docs/stage-27.md) · [Privacy](docs/privacy.md)
+
+These ZIPs are unsigned desktop builds. Open the shield and choose **Expand**. [Filter the live map](docs/stage-23.md) by hostname, possible company, redirect or failure. Pick a request to see the browser response, [why a provider might match](docs/stage-25.md) and what to check next. [Open details follow the reviewed page](docs/stage-26.md).
+
+**Trace** offers two new [optional checks](docs/stage-24.md) for device capabilities and element layout. Both start off. Reports identify the API and time. Ordinary layout code can trigger these calls, so a read alone cannot establish fingerprinting.
+
+![The map shows the selected image request, a separate canvas report and what remains unknown.](docs/screenshots/stage-27-evidence.png)
+
 ## Stage 22 · Live trace map
 
 **0.22.0 unsigned desktop test builds** · [Firefox](output/transparency-engine-0.22.0-firefox.zip) · [Chrome](output/transparency-engine-0.22.0-chrome.zip) · [Edge](output/transparency-engine-0.22.0-edge.zip)

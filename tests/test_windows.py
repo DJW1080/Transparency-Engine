@@ -11,8 +11,8 @@ from unittest.mock import patch
 from tools.windows import (ARCHIVES, EDGE_159, check_observer, prepare, report, run, verify_digest_recovery,
                            verify_repeats, verify_stage12, verify_stage13, verify_stage14, verify_version)
 
-CANDIDATE = "0.22.0"
-PREVIOUS = "0.21.0"
+CANDIDATE = "1.0.0"
+PREVIOUS = "0.22.0"
 FRESH_PROFILE = "Verified Stage 12 fresh browser profile before controls."
 QUIET_RESTART = "Verified Stage 12 quiet restart after injected 1ms lead."
 

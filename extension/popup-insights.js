@@ -16,7 +16,8 @@
     })[type] || type.replaceAll("_", " ");
   }
 
-  function titleFor(event, service) {
+  function titleFor(event, service, destination = RequestInspector.destinationContext(event.host)) {
+    if (destination.basis === "listed") return "Listed domain";
     if (service.basis !== "Request type only") return service.name;
     const type = resource(event.type);
     return type[0].toUpperCase() + type.slice(1) + " request";
@@ -133,7 +134,7 @@
     }
 
     function close() {
-      active = group = selected = null;
+      active = group = selected = live = null;
     }
 
     // Freeze membership while the reader moves between views. Update the
@@ -185,8 +186,58 @@
       if (accept(latest)) return latest;
     }
 
+    // An expanded map can stay open while its tab navigates, is cleared
+    // elsewhere or loses the oldest activity. Anchor details to the reviewed
+    // document even when they were opened without going through Page summary.
+    let live;
+    function cancelLive() { live = null; }
+    function watchDetail(event, decision = false) {
+      live = {source:getState(), event, decision, revision:0};
+      return check();
+    }
+    function guardClear() {
+      const choice = live = {source:getState(), revision:0};
+      check();
+      return async action => {
+        if (choice !== live || choice.confirming) return;
+        choice.confirming = true;
+        try {
+          if (!await checkLive(choice) || choice !== live) return;
+          const {site, pageId, controlRevision} = choice.source;
+          await action({site, pageId, controlRevision});
+        } finally { choice.confirming = false; }
+      };
+    }
+    async function checkLive(view) {
+      const {source, event} = view;
+      const ticket = ++view.revision;
+      const next = await read().catch(() => null);
+      if (live !== view || ticket !== view.revision) return false;
+      const row = event && next?.events.find(e => e.id === event.id);
+      const retained = row && ["kind","host","method","type","time","api","count"]
+        .every(key => row[key] === event[key]);
+      if (!next || !source.pageId || source.pageId !== next.pageId || source.site !== next.site ||
+          source.tabId !== next.tabId || source.access !== next.access ||
+          source.controlRevision !== next.controlRevision || (event && !retained)) {
+        show("Activity changed");
+        const notice = node("p", next ?
+          "The page, access, protections or retained activity changed. Go back to review current activity." :
+          "Could not check this page. Go back to reload the current activity.", "protection-warning");
+        notice.setAttribute("role", "status");
+        $("content").append(notice);
+        return false;
+      }
+      if (event) {
+        setState(next);
+        view.source = next;
+        view.event = row;
+        if (event.outcome === "unconfirmed") refreshDetail(event, row, detail, view.decision);
+      }
+      return true;
+    }
     function check() {
-      if (active) read().catch(fail);
+      if (live) return live.confirming ? undefined : checkLive(live).catch(fail);
+      if (active) return read().catch(fail);
     }
 
     function link(title, label, count, action) {
@@ -314,11 +365,12 @@
       message.setAttribute("role", "status");
       $("content").append(message);
     }
-    return {home, back, close, check, read, tabClosed};
+    return {home, back, close, check, watchDetail, guardClear, cancelLive, tabClosed};
   }
 
   function observation(event, decision) {
     const answers = RequestEvidence.explain(event);
+    answers.next = RequestInspector.reviewGuidance(event) + " " + answers.next;
     if (decision && event.action === "block") {
       const caution = event.outcome === "cancelled" ? "Firefox reported cancellation after the block decision. Delivery is unknown." :
         "Firefox could not confirm the requested block.";
@@ -349,13 +401,15 @@
   function detail(event, state, show, decision) {
     const service = RequestInspector.describe(event);
     const company = RequestInspector.company(event.host);
+    const destination = RequestInspector.destinationContext(event.host, state.site);
     const content = document.getElementById("content");
     const frequency = state.events.filter(e => e.kind === "request" && e.host === event.host).length;
     const chain = RequestInspector.chain(event, state.events);
-    show(titleFor(event, service));
+    show(titleFor(event, service, destination));
     const heading = node("div", "", "insight-header");
+    const basis = destination.basis === "listed" ? "Domain rule only" : service.basis;
     heading.append(node("strong", event.host, "insight-host"),
-      node("span", service.area + " · " + service.basis, "insight-basis"));
+      node("span", service.area + " · " + basis, "insight-basis"));
     const explanation = node("div", "");
     explanation.id = "requestExplanation";
     for (const [id, question, style] of [
@@ -379,8 +433,10 @@
     const stages = node("dd", "", "insight-stages");
     stages.id = "stages";
     facts.append(node("dt", "Stages"), stages);
-    field("Company", company ? company.name + " · Host association only" : "No reviewed match");
+    field("Company", destination.label);
+    field("Basis", destination.explanation);
     if (company) {
+      field("Service", company.note);
       field("Organisation", company.organisation.text);
       field("Sources", company.source + " · " + company.organisation.source + " · Checked " + company.checked);
     }
@@ -393,7 +449,7 @@
     }
     field("Mode at time", event.mode === "strict" ? "Strict" : "Standard");
     field("Observed", new Date(event.time).toLocaleString("en-AU"));
-    if (service.source) field("Reference", service.source);
+    if (service.source && service.source !== company?.source) field("Reference", service.source);
     content.append(facts);
     observation(event, decision);
   }
@@ -963,54 +1019,102 @@
     paragraph(content, "Local history", "Only snapshots you choose to save in Inspect go into local history. Anyone using this browser profile can read them. Open history to review or delete them.");
     content.append(button("openHistory", "Open local history ↗", () =>
       extension.tabs.create({ url: extension.runtime.getURL("inspector.html#history") })));
-    paragraph(content, "Trace tools", "Optional traces stay in memory and clear when stopped. Check query values locally for possible email addresses or a generated test address. Alias checks save sites, keyed matches and optional notes in this profile. These tools stay out of receipts.");
+    paragraph(content, "Trace tools", "Optional traces stay in memory and clear when stopped. Device and layout checks report API names and times only. Check query values locally for possible email addresses or a generated test address. Alias checks save sites, keyed matches and optional notes in this profile. These tools stay out of receipts.");
   }
 
-  function traceMessage(tabId, type) {
-    return extension.tabs.sendMessage(tabId, { type }, { frameId: 0 }).catch(() => null);
+  function traceMessage(tabId, type, key) {
+    return extension.tabs.sendMessage(tabId, {type, key}, {frameId:0}).catch(() => null);
   }
-  async function stopTrace(tabId, requireReply = false) {
-    const stopped = await traceMessage(tabId, "traceStop");
-    if (requireReply && stopped !== true) throw new Error("Stop could not be confirmed. Choose Stop & erase in the trace tab.");
-    const button = document.getElementById("trace");
-    button.classList.remove("watching");
-    button.textContent = "Trace ↗";
-    button.title = "Open trace tools in a new tab";
+  function traceInfo(tabId) {
+    return traceMessage(tabId, "traceInfo");
   }
-  async function clearActivity(tabId, clear) {
-    // A disconnected page may not acknowledge the stop. Clear the independent
-    // timeline anyway and leave the warning visible after returning home.
+  // Ignore a late lookup after an action, a more recent update or tab close.
+  let traceVersion = 0;
+  function showWatch(button, active) {
+    if (active) button.classList.add("watching");
+    else button.classList.remove("watching");
+    const label = active ? "Stop trace" : "Trace ↗";
+    if (button.lastChild?.nodeType === 3) button.lastChild.nodeValue = label;
+    else button.textContent = label;
+    button.title = active ? "Stop watching this tab and erase its live trace" : "Open trace tools in a new tab";
+  }
+  async function stopTrace(tabId, info) {
+    const version = ++traceVersion;
+    // A top frame's key is rotated on pagehide. Never stop an unrelated
+    // document that has since taken over the same browser tab.
+    if (!info?.key || await traceMessage(tabId, "traceStop", info.key) !== true) {
+      throw new Error("Stop could not be confirmed. Choose Stop & erase in the trace tab.");
+    }
+    if (version === traceVersion) showWatch(document.getElementById("trace"), false);
+  }
+  async function clearActivity(tabId, clear, watch = traceInfo(tabId)) {
+    const info = await watch;
     const watching = document.getElementById("trace").classList.contains("watching");
     let warning;
-    try { await stopTrace(tabId, watching); }
-    catch (error) { warning = error; }
+    // Even an inactive document could start a watch during confirmation.
+    // A disconnected top frame must not prevent clearing the local timeline.
+    if (info?.key || watching) {
+      try { await stopTrace(tabId, info); }
+      catch (error) { warning = error; }
+    }
     await clear();
     if (warning) throw warning;
   }
-  async function bindTrace(tabId, fail) {
+  function bindTrace(tabId, fail) {
     const button = document.getElementById("trace");
-    const current = await traceMessage(tabId, "traceInfo");
-    if (current?.active) {
-      button.textContent = "Stop trace";
-      button.classList.add("watching");
-      button.title = "Stop watching this tab and erase its live trace";
-    }
-    button.disabled = false;
-    button.onclick = async () => {
-      button.disabled = true;
+    let closed = false, busy = false, pending = false, dirty = false;
+    async function refresh() {
+      if (closed) return;
+      if (pending || busy) { dirty = true; return; }
+      pending = true;
+      const version = ++traceVersion;
       try {
-        if (button.classList.contains("watching")) return await stopTrace(tabId, true);
-        const info = await traceMessage(tabId, "traceInfo");
-        const target = info ? "#" + tabId + "." + info.key : "";
-        await extension.tabs.create({url: extension.runtime.getURL("trace.html") + target});
-      } catch (err) { fail(err); }
-      finally { button.disabled = false; }
+        const info = await traceInfo(tabId);
+        if (closed || version !== traceVersion) return;
+        if (info) showWatch(button, info.active);
+        button.disabled = false;
+      } catch (error) { if (!closed) fail(error); }
+      finally {
+        pending = false;
+        if (dirty && !busy) { dirty = false; refresh(); }
+      }
+    }
+    button.onclick = async () => {
+      if (busy || closed) return;
+      busy = button.disabled = true;
+      ++traceVersion;
+      try {
+        const expected = button.classList.contains("watching");
+        const info = await traceInfo(tabId);
+        if (closed) return;
+        if (info && Boolean(info.active) !== expected) {
+          // The label was stale. Require a deliberate click on the new action.
+          showWatch(button, info.active);
+          return;
+        }
+        if (expected) return await stopTrace(tabId, info);
+        const target = info?.key ? "#" + tabId + "." + info.key : "";
+        await extension.tabs.create({url:extension.runtime.getURL("trace.html") + target});
+      } catch (err) { if (!closed) fail(err); }
+      finally {
+        busy = false;
+        if (!closed) button.disabled = false;
+        if (dirty) { dirty = false; refresh(); }
+      }
     };
+    refresh.close = () => {
+      closed = true;
+      ++traceVersion;
+      button.disabled = true;
+      button.onclick = null;
+    };
+    refresh();
+    return refresh;
   }
 
   const privacy = "Receipts can include initiating and destination hosts, times, preparation to send, response starts, outcomes and fixed endpoint labels. They exclude paths, queries, cookies, request bodies and browser request IDs.";
   globalThis.PopupInsights = Object.freeze({
     shieldSummary, summaryCurrent, pageReview,
-    row, timeline, detail, refreshDetail, bindInspect, bindTrace, stopTrace, clearActivity, resource, privacy, privacyTools, tabControls, watchTab, pickerCurrent, protectionCheck
+    row, timeline, detail, refreshDetail, bindInspect, bindTrace, traceInfo, stopTrace, clearActivity, resource, privacy, privacyTools, tabControls, watchTab, pickerCurrent, protectionCheck
   });
 })();

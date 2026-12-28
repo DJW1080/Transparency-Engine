@@ -15,7 +15,7 @@
   const tabControls = PopupInsights.tabControls({command, refresh, show, button, actions, back, change, detail, fail, subdomains:true});
   const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const content = $("content");
-  let tabId, state, lastFocus, pending, updating = false, sequence = 0;
+  let tabId, state, lastFocus, refreshTrace, updating = false, sequence = 0;
 
   async function command(type, data) {
     const result = await chrome.runtime.sendMessage({
@@ -71,9 +71,9 @@
   function show(title, reviewing = false) {
     sequence++;
     map.pause();
-    if (!reviewing) summary.close();
+    if (reviewing) summary.cancelLive();
+    else summary.close();
     tabControls.closeProtections();
-    pending = null;
     if (!$("home").hidden) lastFocus = document.activeElement;
     $("home").hidden = true;
     $("sub").hidden = false;
@@ -86,7 +86,6 @@
   async function back() {
     summary.close();
     tabControls.closeProtections();
-    pending = null;
     $("error").hidden = true;
     // Keep the previous document's controls hidden until a fresh render.
     content.replaceChildren();
@@ -157,6 +156,7 @@
     const at = new Date(event.time).toLocaleString("en-AU");
     if (event.kind === "canvas") {
       show("Canvas read", true);
+      summary.watchDetail(event);
       table(content, [["Source", "Page signal"], ["Frame host", event.host], ["Reported", at],
         ["Canvas API", event.api], ["Calls", String(event.count)]]);
       paragraph(content, "What this means", "A page reported reading a drawing. Image editors and fingerprinting scripts can both do this. The purpose here is unknown.");
@@ -170,22 +170,7 @@
     }
     tabControls.addButton(buttons, state, event);
     if (buttons.length) actions(...buttons);
-    if (event.outcome === "unconfirmed") {
-      pending = event;
-      checkOutcome().catch(fail);
-    }
-  }
-
-  async function checkOutcome() {
-    const selected = pending;
-    const current = ++sequence;
-    const update = await summary.read();
-    if (!update || !selected || current !== sequence || pending !== selected || update.pageId !== state.pageId) return;
-    const latest = update.events.find(e => e.id === selected.id);
-    if (!latest) return;
-    state = update;
-    pending = latest;
-    PopupInsights.refreshDetail(selected, latest, detail);
+    summary.watchDetail(event);
   }
 
   function switchView(matches) {
@@ -375,8 +360,12 @@
   $("export").onclick = () => review().catch(fail);
   $("clear").onclick = () => {
     show("Clear this timeline?");
+    const watch = PopupInsights.traceInfo(tabId);
+    const confirm = summary.guardClear();
     paragraph(content, state.site, "This stops any live trace and removes the page’s activity and revokes this tab’s exception. Tab blocks and exported files stay unchanged.");
-    actions(button("confirmClear", "Clear activity", () => PopupInsights.clearActivity(tabId, () => change("clear")), true), button("cancel", "Cancel", back));
+    actions(button("confirmClear", "Clear activity", () => confirm(scope =>
+      PopupInsights.clearActivity(tabId, () => change("clear", scope), watch)), true),
+      button("cancel", "Cancel", back));
   };
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && !$("sub").hidden) goBack();
@@ -384,8 +373,8 @@
 
   function updated() {
     if ($("back").hidden) return;
-    if (pending) checkOutcome().catch(fail);
-    else if (!$("home").hidden) refresh().catch(fail);
+    refreshTrace?.();
+    if (!$("home").hidden) refresh().catch(fail);
     else {
       summary.check();
       tabControls.refreshProtections().catch(fail);
@@ -398,8 +387,15 @@
     if (target !== null) document.body.classList.add("standalone");
     tabId = target === null ? (await chrome.tabs.query({ active: true, currentWindow: true }))[0].id : Number(target);
     map.bindTab(tabId, target === null);
-    PopupInsights.bindTrace(tabId, fail);
-    PopupInsights.watchTab(tabId, updated, () => { map.close(); summary.tabClosed(); });
+    refreshTrace = PopupInsights.bindTrace(tabId, fail);
+    PopupInsights.watchTab(tabId, updated, () => {
+      refreshTrace?.close();
+      map.close();
+      summary.tabClosed();
+    });
+    chrome.runtime.onMessage.addListener((message, sender) => {
+      if (sender.id === chrome.runtime.id && message?.type === "activityChanged") updated();
+    });
     chrome.storage.session.onChanged.addListener(changes => {
       if (changes["page:" + tabId] || changes.controls) updated();
     });

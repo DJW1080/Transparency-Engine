@@ -285,10 +285,11 @@ async function trace(seed, filter = "all", access = async () => true, choices = 
   const tabs = {async update() {}, onRemoved:event(), onUpdated:event(), onDetached:event(), onActivated:event(), async sendMessage(id, message) {
     if (message.type === "traceInfo") return {key, site:"shop.test"};
     const onMessage = event(), onDisconnect = event();
-    ports.push({onMessage, onDisconnect});
+    const port = {onMessage, onDisconnect};
+    ports.push(port);
     const sender = {id:runtime.id, tab:{id}, url:"https://shop.test", frameId:0, documentId:"first"};
     runtime.onConnect.fire({name:"watch:" + message.ticket, sender, onMessage, onDisconnect,
-      disconnect(){}, postMessage() { onMessage.fire({type:"started"}); }});
+      disconnect(){}, postMessage({watch}) { port.watch = watch; onMessage.fire({type:"started"}); }});
     return true;
   }};
   const timers = [];
@@ -386,8 +387,11 @@ test("an earlier evidence gap cannot hide a later future start or keep the next 
 for (const mode of ["actionCheck", "repeat", "baseline"]) {
   test(mode + " excludes ordinary destination review and both query checks", async () => {
     let log;
-    const {ui, start, flush} = await trace(value => { log = value; }, "all", undefined,
-      {test:true, hashTest:true, query:true}, mode);
+    const {ui, start, flush, ports} = await trace(value => { log = value; }, "all", undefined,
+      {test:true, hashTest:true, query:true, device:true, geometry:true}, mode);
+    assert.equal(ports[0].watch, "network");
+    ports[0].onMessage.fire({type:"signal", api:"hardwareConcurrency", script:""});
+    ports[0].onMessage.fire({type:"signal", api:"getClientRects", script:""});
     start({...request, url:request.url + "?visitor=sample%40example.invalid"});
     flush();
     assert(!ui.live.hidden);
@@ -1242,6 +1246,33 @@ test("one changed check points to equal starts, including when page reports were
     assert.match(ui.traceReview.textContent, email ? /Reads · 2/ : /Read checks were off/);
   }
 });
+
+for (const [option, label, row, api] of [
+  ["device", "Device capabilities", "Device read", "hardwareConcurrency"],
+  ["geometry", "Element layout", "Layout read", "getClientRects"]
+]) {
+  test(label + " works alone in ordinary Trace, review and comparison, then resets on stop", async () => {
+    const {ui, ports, flush} = await trace(() => {}, "all", undefined, {email:false, [option]:true});
+    assert.equal(ports[0].watch, option);
+    assert(ui.label.textContent.includes(label));
+    ports[0].onMessage.fire({type:"signal", api, script:""});
+    flush();
+    assert(ui.events.textContent.includes(row + " · " + api));
+    ui.events.firstElementChild.onclick();
+    assert.match(ui.details.textContent, /Script host not collected.*fingerprinting.*cannot establish a transfer/);
+    ui.mark.onclick();
+    ui.finish.onclick();
+    assert(ui.comparisonScope.textContent.includes(label));
+    assert.match(ui.comparisonGuide.textContent, /No browser requests were observed/);
+    assert(ui.reportRows.textContent.includes(row + " · " + api));
+    reportLink(ui, "before").onclick();
+    reviewButton(ui, "row").onclick();
+    assert.match(ui.traceReview.textContent, /Script host not collected.*fingerprinting.*cannot establish a transfer/);
+    ui.stop.onclick();
+    assert(!ui.traceReview.textContent && !ui.details.textContent && !ui.reportRows.textContent && !ui.events.textContent);
+    assert(ui.canvas.checked && !ui.device.checked && !ui.geometry.checked);
+  });
+}
 
 test("quiet watches distinguish enabled reports from disabled checks", async () => {
   const {ui} = await trace(() => {}, "all", undefined, {email:false,canvas:true,audio:true});

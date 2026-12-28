@@ -114,9 +114,15 @@
 
   // Keep the ordering of flush, clear and close independent of storage latency.
   let writes = Promise.resolve();
+  function writeFailed() {
+    storageWarning = true;
+    // A failed batch may produce no storage event, even after cleanup if
+    // the key was already absent. Ask open views to reread their own tab.
+    browser.runtime.sendMessage({type:"activityChanged"}).catch(() => {});
+  }
   function queueWrite(task) {
     const pending = writes.then(task);
-    writes = pending.catch(() => { storageWarning = true; });
+    writes = pending.catch(writeFailed);
     return pending;
   }
   const dirty = new Set();
@@ -144,7 +150,7 @@
         try {
           await browser.storage.session.set(update);
         } catch {
-          storageWarning = true;
+          writeFailed();
           for (const id of ids) {
             const page = pages.get(id);
             if (page) page.partial = true;
@@ -434,6 +440,7 @@
       if (!sameControl(p.grant, msg.grant)) throw new Error("The allowance changed. Refresh and choose again.");
       clearGrant(tabId, p);
     } else if (type === "clear") {
+      requireReview(msg, p);
       TabNavigation.resetCanvas(browser.tabs, tabId, p);
       p.events = [];
       delete p.check;

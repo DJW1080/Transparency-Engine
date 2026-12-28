@@ -4,8 +4,10 @@
   "use strict";
   const reads = new Set(["toDataURL", "toBlob", "getImageData"]);
   const audioReads = new Set(["getChannelData", "copyFromChannel"]);
+  const deviceReads = new Set(["hardwareConcurrency", "deviceMemory"]);
+  const geometryReads = new Set(["getBoundingClientRect", "getClientRects"]);
   const calls = new Set(["fetch", "XMLHttpRequest.send", "sendBeacon"]);
-  const reportApis = ["email", ...reads, ...audioReads, ...calls];
+  const reportApis = ["email", ...reads, ...audioReads, ...calls, ...deviceReads, ...geometryReads];
   const methods = new Set(["GET","HEAD","OPTIONS","POST","PUT","PATCH","DELETE","CONNECT","TRACE"]);
 
   function reportIndex(kind, api) {
@@ -53,6 +55,10 @@
       e.api === event.api)).length;
     if (!request) {
       const data = event.kind === "call" ? "A script called a network API. Its arguments and destination are unknown." :
+        deviceReads.has(event.api) ? "The page reported a check of " +
+          (event.api === "hardwareConcurrency" ? "the logical processor count" : "approximate device memory") +
+          ". A site can use this to adjust its workload or as part of fingerprinting. Trace does not know the value or purpose." :
+        geometryReads.has(event.api) ? "The page reported a check of an element’s size and position. This is common during layout and can also be used in fingerprinting. The element, measurements and purpose are unknown." :
         event.api === "email" ? "A script read an email field. It may be checking the input locally." :
         audioReads.has(event.api) ? "A script accessed audio samples. Editing sound and fingerprinting can both involve this step." :
         "A script accessed a drawing. Exporting an image and fingerprinting can both involve this step.";
@@ -85,10 +91,10 @@
       limit:"The trace skips message bodies and headers. What the service received, kept or used later remains unknown."};
   }
 
-  function create({ tabId, documentId, email, canvas, audio, query, test, hashTest = false, repeat, action, browser,
+  function create({ tabId, documentId, email, canvas, audio, device, geometry, query, test, hashTest = false, repeat, action, browser,
     requestNow = () => Date.now() }) {
     if (action && repeat) throw new TypeError("Choose one Trace experiment");
-    if (repeat || action) email = canvas = audio = query = test = false;
+    if (repeat || action) email = canvas = audio = device = geometry = query = test = false;
     if (!documentId) action?.invalidate("document");
     let testAddress, marker, markerReady, markerState;
     function rotateMarker() {
@@ -261,9 +267,12 @@
       return true;
     }
     function signal({api, script}) {
-      const read = api === "email" ? email : (canvas && reads.has(api)) || (audio && audioReads.has(api));
-      if (!email && !canvas && !audio) return false;
+      const hints = email || canvas || audio;
+      const privateRead = (device && deviceReads.has(api)) || (geometry && geometryReads.has(api));
+      const read = api === "email" ? email : (canvas && reads.has(api)) || (audio && audioReads.has(api)) || privateRead;
+      if (!hints && !device && !geometry) return false;
       if (!read && !calls.has(api)) return false;
+      if (script && (privateRead || !hints)) return false;
       if (typeof script !== "string" || script.length > 253 ||
           (script && (!/^[a-z0-9._-]+$/.test(script) || Policy.host("https://" + script) !== script))) return false;
       return add({kind: read ? "read" : "call", api, script});
@@ -349,5 +358,6 @@
       get comparison() { return comparison; },
       get dropped() { return dropped; }};
   }
-  globalThis.TraceLog = Object.freeze({create, explain, reportIndex, isAudio: api => audioReads.has(api)});
+  globalThis.TraceLog = Object.freeze({create, explain, reportIndex, isAudio: api => audioReads.has(api),
+    isDevice: api => deviceReads.has(api), isGeometry: api => geometryReads.has(api)});
 })();

@@ -14,7 +14,7 @@ from fixture import serve
 
 def firefox_check(directory, bundle, site, version, screenshots, toolbar):
     review = Path(__file__).with_name("stage22-review.js").read_text("utf-8")
-    keys = {"Enter": "\ue007", "Space": "\ue00d", "Escape": "\ue00c", "Tab": "\ue004"}
+    keys = {"ArrowDown": "\ue015", "Enter": "\ue007", "Space": "\ue00d", "Escape": "\ue00c", "Tab": "\ue004"}
     with redirect_stdout(StringIO()), browser(directory, bundle) as ff:
         page = ff.call("WebDriver:GetWindowHandle")["value"]
         ff.navigate(site)

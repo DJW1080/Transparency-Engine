@@ -46,8 +46,8 @@ function firefox(session = {}, local = {}, setup) {
   const command = (type, data) => browser.runtime.onMessage.fire({type, tabId:page.tabId, ...data}, popup);
   const state = () => command("state");
   const change = async (type, data) => {
-    const {pageId,site} = await state();
-    return command(type, {site,pageId,eventId:2,...data});
+    const {pageId,site,controlRevision} = await state();
+    return command(type, {site,pageId,controlRevision,eventId:2,...data});
   };
   return {browser,before,state,change,command};
 }
@@ -428,6 +428,38 @@ test("a pending Firefox removal keeps blocking until session storage confirms th
 
 const failStorage = async () => { throw new Error("Storage unavailable"); };
 const settle = () => new Promise(resolve => setTimeout(resolve, 120));
+
+test("Firefox sends one content-free signal per failed batch, even with no stored key", async t => {
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const session = {};
+  const {browser, state, before} = await blockedImage(session);
+  const signals = [];
+  browser.runtime.sendMessage = async msg => { signals.push(structuredClone(msg)); };
+  browser.storage.session.set = failStorage;
+  for (const batch of [1, 2]) {
+    for (let i = 0; i < 4; i++) await before({...image, requestId:batch + "-" + i});
+    t.mock.timers.tick(100);
+    await new Promise(resolve => setImmediate(resolve));
+    const result = await state();
+    assert(result.storageWarning && result.partial);
+    assert.equal(result.events.length, 2 + batch * 4);
+    assert.equal(signals.length, batch);
+    assert.deepEqual(signals.at(-1), {type:"activityChanged"});
+    assert.deepEqual(session, {});
+  }
+});
+
+test("Firefox rejects an obsolete Clear before revoking a later allowance", async () => {
+  const {state, command, change} = await blockedImage();
+  const first = await state();
+  await change("once");
+  for (const controlRevision of [undefined, first.controlRevision]) {
+    await assert.rejects(command("clear", review(first, {controlRevision})));
+  }
+  assert((await state()).grant);
+  await change("clear");
+  assert.equal((await state()).grant, null);
+});
 
 test("Firefox never restores a consumed or legacy grant, even if the session write fails", async () => {
   const session = {}, local = {mode:"strict"};

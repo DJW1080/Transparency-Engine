@@ -289,8 +289,8 @@
     }
 
     function reports(result, rows) {
-      const {email, canvas, audio} = state.watch.reviewOptions;
-      if (!email && !canvas && !audio) {
+      const {email, canvas, audio, device, geometry} = state.watch.reviewOptions;
+      if (!email && !canvas && !audio && !device && !geometry) {
         root.append(make("p", "Read checks were off. Trace did not ask the page to report reads or script calls."));
         return;
       }

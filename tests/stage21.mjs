@@ -7,6 +7,7 @@ import { until } from "./chromium-worker.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const review = await readFile(new URL("./stage21-review.js", import.meta.url), "utf8");
+const smoke = await readFile(new URL("./stage24-smoke.js", import.meta.url), "utf8");
 const [name, temporary, site, version, screenshots] = process.argv.slice(2);
 assert(["chrome", "edge"].includes(name) && /^http:\/\/localhost:\d+\/$/.test(site));
 const edge = name === "edge";
@@ -18,6 +19,29 @@ const ctx = await chromium.launchPersistentContext(join(temporary, "profile"), {
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1", "--no-proxy-server"]
 });
 
+async function checkAccess(page, popup) {
+  const memory = await page.evaluate(smoke + "\nstage24('prepare')");
+  const url = new URL("trace.html", popup.url()).href;
+  await popup.click("#trace");
+  const trace = await until(() => ctx.pages().find(tab => tab.url().split("#")[0] === url), "Trace tab");
+  await trace.waitForSelector("#start");
+  const check = step => trace.evaluate(smoke + "\nstage24('" + step + "', " + memory + ")");
+  assert(await check("defaults"));
+  await trace.uncheck("#canvas");
+  await trace.check("#device");
+  await trace.check("#geometry");
+  await trace.click("#start");
+  await until(() => check("watching"), "device and layout trace");
+  assert(await page.evaluate(smoke + "\nstage24('probe')"));
+  await until(() => check("reports"), "device and layout reports");
+  await trace.click("#stop");
+  assert(await check("defaults"));
+  await trace.close();
+  await until(() => page.evaluate(smoke + "\nstage24('restored')"), "native page APIs");
+  await popup.bringToFront();
+}
+
+let stepNumber = 0;
 try {
   ctx.setDefaultTimeout(10000);
   const errors = [];
@@ -37,11 +61,14 @@ try {
 
   const popup = await ctx.newPage();
   await popup.goto(new URL("popup.html?tabId=" + tabId, worker.url()).href);
+  await checkAccess(page, popup);
   if (screenshots) await mkdir(screenshots, {recursive:true});
   for (const width of screenshots ? [420, 320] : [320]) {
     await popup.setViewportSize({width, height:590});
     await popup.evaluate(review + "\nwindow.stage21 = pageSummary(" + width + ")");
+    stepNumber = 0;
     while (true) {
+      stepNumber++;
       const {done, value} = await popup.evaluate(() => window.stage21.next());
       if (done) break;
       const {fixture, selector, key, shot} = value;
@@ -64,6 +91,9 @@ try {
     }
   }
   assert.deepEqual(errors, []);
+} catch (error) {
+  console.error("Page summary driver step", stepNumber);
+  throw error;
 } finally {
   await ctx.close();
 }

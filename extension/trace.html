@@ -75,7 +75,10 @@
           <label><input id="canvas" type="checkbox" checked autocomplete="off"> Canvas images</label>
           <label><input id="audio" type="checkbox" autocomplete="off"> Audio buffers</label>
           <label><input id="email" type="checkbox" autocomplete="off"> Email fields</label>
+          <label><input id="device" type="checkbox" autocomplete="off" aria-describedby="deviceInfo"> Device capabilities</label>
+          <label><input id="geometry" type="checkbox" autocomplete="off" aria-describedby="deviceInfo"> Element layout</label>
         </fieldset>
+        <p id="deviceInfo">Device checks cover processor count and approximate memory where available. Layout checks cover element size and position. These reads are common and can also help fingerprint a browser. Trace records the API name and time only. Frequent layout checks can fill the trace quickly.</p>
         <p>These options also show calls to fetch, XHR and sendBeacon. The trace skips field values, pixels and audio samples.</p>
         <label class="queryOption"><input id="query" type="checkbox" autocomplete="off" aria-describedby="queryInfo">
           Check request URLs for possible email addresses</label>

@@ -18,7 +18,7 @@ test("a missing stop acknowledgement preserves Clear and keeps the active watch 
     else await result;
     assert.equal(cleared,1);
     assert.equal(watching,active);
-    env.browser.tabs.sendMessage = async () => true;
+    env.browser.tabs.sendMessage = async (_, msg) => msg.type === "traceInfo" ? {key:"doc", active} : msg.key === "doc";
     await env.PopupInsights.clearActivity(1, async () => { cleared++; });
     assert.equal(watching,false);
     assert.equal(cleared,2);

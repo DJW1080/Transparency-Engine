@@ -78,8 +78,8 @@ function createWorker(options = {}) {
     return result.value;
   };
   const change = async (type, fields = {}) => {
-    const { pageId, site } = await state();
-    return send(type, { pageId, site, eventId: 2, ...fields });
+    const { pageId, site, controlRevision } = await state();
+    return send(type, { pageId, site, controlRevision, eventId: 2, ...fields });
   };
   if (options.stored) return { chrome, dnr, state, change, send, stored };
   chrome.webRequest.onBeforeRequest.fire({ tabId: tab.id, url: tab.url, type: "main_frame", method: "GET", requestId: "1" });
@@ -432,6 +432,40 @@ test("website access gaps survive restoration and remain in exported metadata", 
   const { snapshot } = (await change("receipt")).value;
   assert(snapshot.partial && snapshot.fullHostAccess);
   assert.doesNotMatch(JSON.stringify(snapshot), /secret|private-path|_request|pageId|canAllow/);
+});
+
+test("Chromium sends one content-free signal per failed batch, even with no stored key", async t => {
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const {chrome, state, stored} = createWorker({writeFailure:true});
+  const signals = [];
+  chrome.runtime.sendMessage = async msg => { signals.push(structuredClone(msg)); };
+  await state();
+  for (const batch of [1, 2]) {
+    for (let i = 0; i < 4; i++) {
+      chrome.webRequest.onBeforeRequest.fire({tabId:tab.id, url:"https://media.test/private",
+        type:"image", method:"GET", frameId:0, requestId:batch + "-" + i, documentId:script.documentId});
+    }
+    await state();
+    t.mock.timers.tick(100);
+    const result = await state();
+    assert(result.storageWarning && result.partial);
+    assert.equal(result.events.length, 2 + batch * 4);
+    assert.equal(signals.length, batch);
+    assert.deepEqual(signals.at(-1), {type:"activityChanged"});
+    assert.deepEqual(stored, {});
+  }
+});
+
+test("Chromium rejects an obsolete Clear before revoking a later allowance", async () => {
+  const {state, send, change} = createWorker();
+  const first = await state();
+  assert((await change("allow")).ok);
+  for (const controlRevision of [undefined, first.controlRevision]) {
+    assert(!(await send("clear", review(first, {controlRevision}))).ok);
+  }
+  assert((await state()).grant);
+  assert((await change("clear")).ok);
+  assert.equal((await state()).grant, null);
 });
 
 test("storage failure cannot disable the Chrome rule engine", async () => {

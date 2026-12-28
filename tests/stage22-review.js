@@ -58,8 +58,22 @@ async function* liveMapReview(tabId) {
     check(/canvas|page report/i.test($("#mapReports").innerText), "missing page report label");
     audit();
     yield {shot:"map-" + width};
+    const change = (selector, value, type) => {
+      $(selector).value = value;
+      $(selector).dispatchEvent(new Event(type, {bubbles:true}));
+    };
+    change("#mapFilter", "other", "change");
+    check(hosts().length === 1 && visible($(host)) && /2 requests/.test($("#mapPage").innerText), "other-host filter");
+    change("#mapSearch", "LOCALHOST", "input");
+    check(!hosts().length && visible($("#mapReset")), "combined filter has unexpected results");
+    audit();
+    yield press("#mapReset");
+    await until(() => hosts().length === 2 && document.activeElement === $("#mapSearch"), "reset failed");
     yield press(host, "Space");
     await until(() => sameRows(originals) && !visible($(activity)), "wrong filtered request IDs at " + width);
+    check(/Company unknown/.test($("#mapCompany").innerText), "unverified local company");
+    yield press(row(originals[0].id), "ArrowDown");
+    await until(() => document.activeElement === $(row(originals[1].id)), "keyboard request navigation");
     yield press("#mapRoot");
     await until(() => shown(activity).length === 4 && !shown(rows).length, "root did not restore all activity");
   }
@@ -105,8 +119,10 @@ async function* liveMapReview(tabId) {
   const [target, from] = await requests();
   check(from.status === 307 && from.hop === 1 && target.hop === 2 && from.chain === target.chain,
     "fixture did not record the redirect chain");
+  $("#mapFilter").value = "redirect";
+  $("#mapFilter").dispatchEvent(new Event("change"));
   yield press(host);
-  await until(() => visible($(row(from.id))), "missing redirected request");
+  await until(() => sameRows([from]), "expected the single redirected request");
   yield press(row(from.id));
   await until(() => evidence(307) && visible($("#mapFollow")), "redirect evidence unavailable");
   yield press("#mapFollow");
@@ -120,7 +136,12 @@ async function* liveMapReview(tabId) {
 
   // A new page on the same host can reuse event IDs. No selected path or
   // rows from the previous document should remain in view.
+  yield press("#mapDetail");
+  await until(() => visible($("#content .insight-details dd")), "missing redirect details");
   yield {fixture:"navigate"};
+  await until(() => visible($("#content [role=status]")) && !$("#content").innerText.includes("127.0.0.1") &&
+    !visible($("#content .insight-details dd")) && !shown("#content button").length, "stale full detail");
+  yield press("#back");
   await until(() => shown(activity).length === 2 && hosts().length === 1 &&
     !shown(hops).length && !shown(rows).length && !visible($("#mapEvidence")) &&
     !$("#home").innerText.includes("127.0.0.1"), "stale selection after navigation");

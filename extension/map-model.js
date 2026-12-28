@@ -64,5 +64,24 @@
     return start === end ? [] : chain.slice(start, end + 1);
   }
 
-  globalThis.MapModel = Object.freeze({build, route});
+  // Filter the destination list and its request rows together. The complete
+  // snapshot still supplies redirect neighbours, page reports and receipts.
+  function filter(view, mode, search) {
+    const query = search.trim().toLowerCase();
+    if (mode === "all" && !query) return view.groups;
+    const groups = [];
+    for (const {host, requests} of view.groups) {
+      const context = RequestInspector.destinationContext(host, view.site);
+      if (mode === "other" && context.relation !== "different") continue;
+      if (query && !host.toLowerCase().includes(query) &&
+          !context.company?.toLowerCase().includes(query)) continue;
+      const selected = mode === "redirect" ? requests.filter(e => e.outcome === "redirected") :
+        mode === "failed" ? requests.filter(e => e.outcome === "failed" || e.outcome === "cancelled") :
+        requests;
+      if (selected.length) groups.push({host, requests:selected});
+    }
+    return groups;
+  }
+
+  globalThis.MapModel = Object.freeze({build, route, filter});
 })();

@@ -36,7 +36,7 @@ ARCHIVES = {
         "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/9f23c1fb-a743-4cb6-b882-100a949c53ab/MicrosoftEdgeEnterpriseX64.msi",
         "9c8bfc0a2b32eb8843732d334fae4de72fb6801b5e0f8d45461d4a6244a2ab9c")
 }
-CANDIDATE = "0.22.0"
+CANDIDATE = "1.0.0"
 MINIMUM = {"firefox": 140, "chrome": 145, "edge": 145}
 TRACE_REVIEW = {browser: f"Verified Stage 17 {browser} live trace review" for browser in MINIMUM}
 WATCH_DESTINATIONS = {browser: f"Verified Stage 18 {browser} watch destinations" for browser in MINIMUM}
@@ -155,6 +155,7 @@ def report(line):
             re.fullmatch(r"Verified Stage 16 (?:chrome|edge|firefox) (?:saved comparison and explanations|tab protections)", line) or
             re.fullmatch(r"Verified Stage 15 (?:chrome|edge|firefox) destination evidence", line) or
             re.fullmatch(r"Verified Stage 14 (?:chrome|edge|firefox) destination investigation and guided undo", line) or
+            re.fullmatch(r"Page summary driver step [0-9]{1,2}", line) or
             re.fullmatch(r"History save (?:stored|busy|empty|error|ready|unknown)", line) or
             re.fullmatch(r"History comparison (?:open|focus|options|selectA|selectB|row|back) failed", line) or
             re.fullmatch(rf"Repeat gap {REPEAT_PASS} (?:invalid|future|boundary|late|clock)", line) or
@@ -415,8 +416,8 @@ def main():
     args = parser.parse_args()
     if not (sys.platform == "win32" and os.getenv("GITHUB_ACTIONS") == "true" and
             os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and
-            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-22"):
-        parser.error("Only run on the disposable GitHub-hosted Stage 22 Windows jobs")
+            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-27"):
+        parser.error("Only run on the disposable GitHub-hosted Stage 27 Windows jobs")
     os.chdir(ROOT)
     print(platform.platform(), platform.version(), args.browser, args.track)
     os.environ["PYTHON"] = sys.executable

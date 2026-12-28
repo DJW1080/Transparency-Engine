@@ -216,6 +216,9 @@ redirect.onclick = () => request(1, 'jump')
 
 
 class FixtureServer(ThreadingHTTPServer):
+    # Leave room for parallel image requests during eviction checks.
+    request_queue_size = 64
+
     # One pending (receiver path, digest) pair. The path distinguishes an
     # address from its hash. A missing digest requires no query.
     _expected = None

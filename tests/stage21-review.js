@@ -30,7 +30,8 @@ async function* pageSummary(width) {
   const rows = "#summaryRows button[data-id]";
   const ids = buttons => buttons.map(el => el.dataset.id);
   // Page reports are batched. Their IDs can fall either side of an image.
-  await until(() => activity().length >= 4, "missing page, two images or drawing");
+  await until(() => imageActivity().length >= 2 && activity().some(el => /canvas read/i.test(el.innerText)) &&
+    activity().some(el => el.dataset.host === "localhost" && !/canvas read/i.test(el.innerText)), "missing page, two images or drawing");
   const images = imageActivity();
   const drawings = activity().filter(el => /canvas read/i.test(el.innerText));
   check(images.length === 2 && drawings.length === 1 &&
@@ -51,7 +52,7 @@ async function* pageSummary(width) {
   check(visible(canvas) && /\b1 report\b/i.test(canvas.innerText) && /\b1 call\b/i.test(canvas.innerText),
     "wrong drawing report or call count");
   yield press("#back", "Tab", "page-summary");
-  check(document.activeElement === canvas, "Tab skipped drawing reports");
+  await focused("#summaryCanvas");
 
   const updated = () => visible($("#summaryUpdate")) && /new activity/i.test($("#summaryUpdate").innerText);
   for (const [kind, source, originals] of [

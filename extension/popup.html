@@ -37,7 +37,7 @@
   <main id="home">
     <div class="site-line">
       <div class="map-title">
-        <h2 id="mapTitle" hidden>Where did this page connect?</h2>
+        <h2 id="mapTitle" hidden>Request destinations</h2>
         <h2 id="site">Activity</h2>
       </div>
       <div class="mode">
@@ -90,8 +90,15 @@
         <p>Steps show request starts and page reports with the latest known outcomes. Tab controls and exports apply to the live page.</p>
       </section>
       <div id="mapPager" class="map-tools" hidden>
-        <input id="mapSearch" type="search" autocomplete="off" spellcheck="false" placeholder="Find a destination" aria-label="Find a destination">
-        <span id="mapPage"></span>
+        <select id="mapFilter" aria-label="Filter map requests">
+          <option value="all">All requests</option>
+          <option value="other">Other hosts</option>
+          <option value="redirect">Redirects</option>
+          <option value="failed">Failed or cancelled</option>
+        </select>
+        <input id="mapSearch" type="search" autocomplete="off" maxlength="254" spellcheck="false" placeholder="Host or company" aria-label="Find a hostname or possible company">
+        <button id="mapReset" hidden>Reset</button>
+        <span id="mapPage" role="status"></span>
         <button id="mapPrevPage" aria-label="Previous destinations"></button>
         <button id="mapNextPage" aria-label="Next destinations"></button>
       </div>
@@ -110,7 +117,8 @@
           <h3 id="mapSelectionTitle" aria-live="polite"></h3>
           <button id="mapShowAll">Show all</button>
         </div>
-        <div id="mapRequests"></div>
+        <p id="mapCompany"></p>
+        <div id="mapRequests" role="group" aria-labelledby="mapSelectionTitle"></div>
         <section id="mapEvidence" hidden>
           <strong id="mapFacts" aria-live="polite"></strong>
           <p id="mapContext"></p>

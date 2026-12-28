@@ -10,14 +10,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import package
 
-CANDIDATE = "0.22.0"
-REFERENCE = "0.21.0"
-MAP_FILES = ("map-model.js", "live-map.js", "live-map.css")
-# Validated 0.21.0 archives from docs/stage-21-validation.md.
+CANDIDATE = "1.0.0"
+REFERENCE = "0.22.0"
+# Validated 0.22.0 archives from docs/stage-22-validation.md.
 REFERENCE_SHA256 = {
-    "firefox": "6b92c2bd0983e8b4a613535f775f55c2a95f5659e93f153ca1034681383ba062",
-    "chrome": "9533a38e8ddc1eaa795ad1c1f64355b64e0e0cf817f1588704f8e1f42ebbe73d",
-    "edge": "d8b6c89d581e8cd95a79901af064788eae4cf92eff4e1cd16812ba40805cd0ad",
+    "firefox": "f290e4a333773e6e7382a6c6e3ae47ca71e6fae43f8fbf6da2de7fb7dffb993f",
+    "chrome": "197a754dcdd71f456cca9ac3cc1a91160ff70d1fc0944700d506791f0996b8af",
+    "edge": "c408b01c19a7f99123c18d016a9d427111d560a1af915f79fd3a4eef1608b7e9",
 }
 
 
@@ -34,7 +33,7 @@ def verify(path, previous, expected):
         reference["version"] = CANDIDATE
         if json.loads(archive.read("manifest.json")) != reference:
             raise ValueError("The manifest changed beyond the version bump")
-        if sorted(archive.namelist()) != sorted([*prior.namelist(), *MAP_FILES]):
+        if sorted(archive.namelist()) != sorted(prior.namelist()):
             raise ValueError(f"Unexpected change from the {REFERENCE} inventory")
     return sha256(path.read_bytes()).hexdigest()
 

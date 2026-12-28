@@ -57,6 +57,33 @@
     return companies.get(Policy.canonicalHost(host)) || null;
   }
 
+  // Keep page comparison, an exact provider reference and a broader blocking
+  // rule independent. None identifies the party handling an individual request.
+  function destinationContext(host, site) {
+    const name = Policy.canonicalHost(host);
+    const page = Policy.canonicalHost(site);
+    const relation = !name || !page ? "unknown" : name === page ? "same" : "different";
+    const provider = companies.get(name)?.name || null;
+    const label = provider ? "Possible company match · " + provider : "Company unknown";
+    const result = (basis, explanation) => Object.freeze({company:provider, label, explanation, relation, basis});
+    if (!name) return result("unsupported", "This hostname cannot be checked in the local directory.");
+    const same = relation === "same" ? "This is the page’s hostname. " : "";
+    if (provider) {
+      const shared = relation === "different" && companies.get(page)?.name === provider;
+      const match = shared ? "Both hostnames match the same provider in the local directory." :
+        "The local directory links this exact hostname to a provider.";
+      return result("reviewed", same + match + " The recipient is unknown.");
+    }
+    if (directory.has(name)) {
+      return result("service", same + "The local directory suggests a service here. Its operator is unverified.");
+    }
+    if (Policy.classify(name)) {
+      return result("listed", same + "Only a broader domain rule matches. It cannot identify this host’s operator.");
+    }
+    return result("unknown", same + "No local company match." +
+      (relation === "different" ? " Different hostnames can belong to one company." : ""));
+  }
+
   function add(hosts, name, area, note, source, url) {
     for (const host of hosts) directory.set(host, { name, area, note, source, url });
   }
@@ -321,6 +348,38 @@
   function applicable(rule, host, request) {
     return rule && rule.hosts.includes(host) && rule.types.includes(request.type) &&
       rule.methods.includes(request.method);
+  }
+
+  // Only a compatible captured route supports advice about a specific feature.
+  // A host can serve unrelated features, even under the same provider.
+  const featureChecks = new Map([
+    ["Identity matching", "A reused identifier could link visits. Check each redirect for a change of destination."],
+    ["Measurement", "A service may measure visits or actions. Compare requests before and after changing a privacy setting."],
+    ["Advertising", "An ad tag could associate actions with a visit. Look for a separate event request after the script."],
+    ["Tag loading", "Tags can load more scripts. Look for later requests, keeping in mind that timing alone cannot link them."],
+    ["Sign-in tools", "Blocking this script could hide sign-in options. Check whether the prompt appeared before you chose to sign in."],
+    ["Payments", "Blocking this script could interrupt checkout. Check whether it appeared before you chose a payment method."],
+    ["Bot checks", "Blocking the challenge script could prevent a form from working. Avoid resubmitting the form to test."],
+    ["Media", "Check whether the player was requested before you pressed play. Blocking it could disable video controls."],
+    ["Diagnostics", "Look for a later error report. The script request alone cannot establish that an error was reported."],
+    ["Page resources", "Check for later font requests. Blocking the stylesheet could change how text appears."]
+  ]);
+
+  function reviewGuidance(event) {
+    if (event.type === "main_frame") return "Check the navigation and any redirect steps before judging the final destination.";
+    const rule = endpoints.get(event.endpoint);
+    if (applicable(rule, event.host, event) && featureChecks.has(rule.area)) return featureChecks.get(rule.area);
+    if (event.type === "beacon" || event.type === "ping") {
+      return "Compare when background reports appear with and without a harmless action. Timing alone cannot establish a cause.";
+    }
+    if (["POST", "PUT", "PATCH", "DELETE"].includes(event.method)) {
+      return "This method can change site data. Compare saved activity without submitting a form again.";
+    }
+    if (event.type === "script") return "Check for later requests. Blocking a script can also disable a page feature.";
+    if (event.type === "image" || event.type === "imageset") {
+      return "A visible image and a tracking pixel can look alike here. Check whether the request repeats on other pages.";
+    }
+    return "Compare saved visits for this hostname. Repetition alone cannot establish tracking.";
   }
 
   function matchEndpoint(request, host) {
@@ -641,6 +700,6 @@
   }
   globalThis.RequestInspector = Object.freeze({
     version: 1, navigation, capture, matchesStep, recordStage, finish, summarise, coverage, outcomes, count, explain,
-    describe, company, context, outcome, chain, open, takePreview
+    describe, company, destinationContext, reviewGuidance, context, outcome, chain, open, takePreview
   });
 })();

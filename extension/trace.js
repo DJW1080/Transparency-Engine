@@ -21,9 +21,12 @@
     if (e.kind === "request") return e.method + " · " + e.host;
     if (e.kind === "call") return e.api + " called";
     if (TraceLog.isAudio(e.api)) return "Audio read · " + e.api;
+    if (TraceLog.isDevice(e.api)) return "Device read · " + e.api;
+    if (TraceLog.isGeometry(e.api)) return "Layout read · " + e.api;
     return e.api === "email" ? "Email field read" : "Canvas read · " + e.api;
   }
   function script(e) {
+    if (TraceLog.isDevice(e.api) || TraceLog.isGeometry(e.api)) return "Script host not collected";
     return e.script ? "Possible script host · " + e.script : "Script host unavailable";
   }
   const resource = type => type === "xmlhttprequest" ? "fetch or XHR" : type;
@@ -747,7 +750,8 @@
     const result = log.comparison;
     const options = watch?.reviewOptions || {};
     const categories = [options.email && "Email fields", options.canvas && "Canvas images",
-      options.audio && "Audio buffers"].filter(Boolean);
+      options.audio && "Audio buffers", options.device && "Device capabilities",
+      options.geometry && "Element layout"].filter(Boolean);
     const reports = categories.length > 0;
     const action = reports ? "Compare activity" : "Compare requests";
     $("mark").hidden = log.marked || Boolean(log.dropped);
@@ -858,7 +862,7 @@
       panel.append(make("h4","What you can do"), make("p",info.advice),
         make("p","To limit future requests, select the request in the shield and review its block options. Blocking may interrupt the site."));
     } else {
-      const explanation = !log.markId ? info.data : event.kind === "call" ?
+      const explanation = !log.markId || TraceLog.isDevice(event.api) || TraceLog.isGeometry(event.api) ? info.data : event.kind === "call" ?
         "The page reported a network API call. Its arguments, destination and outcome are unknown." :
         TraceLog.isAudio(event.api) ?
           "The page reported access to audio samples. Trace has no samples and cannot tell why they were accessed." :
@@ -1136,8 +1140,8 @@
     $("events").replaceChildren();
     $("details").replaceChildren();
     $("filter").value = "all";
-    $("email").checked = $("audio").checked = $("query").checked = $("test").checked = $("hashTest").checked = false;
-    $("canvas").checked = true;
+    for (const id of options) $(id).checked = id === "canvas";
+    $("hashTest").checked = false;
     $("counts").textContent = $("gaps").textContent = "";
     $("clock").textContent = "";
     $("label").textContent = "Watch off";
@@ -1150,7 +1154,7 @@
     checkPage(message);
   }
   const ended = () => stop("The page disconnected or changed. This trace was erased.");
-  const options = ["canvas","audio","email","query","test"];
+  const options = ["canvas","audio","email","device","geometry","query","test"];
   function update() {
     if (!$("test").checked) $("hashTest").checked = false;
     $("hashTest").disabled = Boolean(watch) || !$("test").checked;
@@ -1181,12 +1185,12 @@
   async function start(repeat, baseline = false, durationMs = 0) {
     if (watch || (!durationMs && !repeat && $("start").disabled)) return;
     const action = durationMs ? ActionCheck.create(durationMs) : null;
-    const [canvas, audio, email, query, test] = options.map(id => !action && !repeat && $(id).checked);
+    const [canvas, audio, email, device, geometry, query, test] = options.map(id => !action && !repeat && $(id).checked);
     const hashTest = test && $("hashTest").checked;
     const reads = canvas && email ? "both" : canvas ? "canvas" : email ? "email" : "";
-    const mode = [reads, audio && "audio"].filter(Boolean).join("+") || "network";
+    const mode = [reads, audio && "audio", device && "device", geometry && "geometry"].filter(Boolean).join("+") || "network";
     const session = watch = {cleanup: [], until:Date.now()+300000, repeat, baseline, action, durationMs, generation:0};
-    if (!action && !repeat) session.reviewOptions = {email, canvas, audio, query, test, hashTest};
+    if (!action && !repeat) session.reviewOptions = {email, canvas, audio, device, geometry, query, test, hashTest};
     update();
     const listen = (event, fn, ...args) => {
       event.addListener(fn, ...args);
@@ -1217,7 +1221,8 @@
           from.frameId !== 0 || !Policy.host(from.url)) return;
       session.port = port;
       const { documentId } = from;
-      const log = session.log = TraceLog.create({tabId, documentId, email, canvas, audio, query, test, hashTest, repeat, action, browser:browserName});
+      const log = session.log = TraceLog.create({tabId, documentId, email, canvas, audio, device, geometry, query, test,
+        hashTest, repeat, action, browser:browserName});
       listen(port.onDisconnect, disconnected);
       listen(port.onMessage, msg => {
         if (watch !== session) return;
@@ -1229,7 +1234,8 @@
           $("label").textContent = action ? "Watching · One action · Requests only" :
             baseline ? "Watching · Controlled test · Requests only" :
             repeat ? "Watching · Repeat a test · Requests only" : "Watching · " + [canvas && "Canvas", audio && "Audio",
-            email && "Email fields", query && "URL check", test && "Test address", hashTest && "SHA-256"].filter(Boolean).join(" + ");
+            email && "Email fields", device && "Device capabilities", geometry && "Element layout", query && "URL check",
+            test && "Test address", hashTest && "SHA-256"].filter(Boolean).join(" + ");
           $("options").hidden = $("more").hidden = true;
           $("live").hidden = $("running").hidden = false;
           $("message").hidden = true;

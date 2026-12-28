@@ -43,6 +43,14 @@ function changed(tabId) {
   }, 60);
 }
 
+function writeFailed() {
+  storageWarning = true;
+  // Once the stale key is gone, another failed batch can leave no
+  // storage event. Ask open views to reread their own tab without
+  // broadcasting any activity, hostnames or tab identifiers.
+  chrome.runtime.sendMessage?.({type:"activityChanged"}).catch(() => {});
+}
+
 async function flush() {
   const entries = {}, removed = [];
   for (const id of dirty) {
@@ -54,7 +62,7 @@ async function flush() {
     if (removed.length) await chrome.storage.session.remove(removed);
     if (Object.keys(entries).length) await chrome.storage.session.set(entries);
   } catch {
-    storageWarning = true;
+    writeFailed();
     for (const page of pages.values()) page.partial = true;
     // Deleting a stale snapshot is a valid fallback. Let Clear know if
     // that also fails, so it cannot acknowledge an unconfirmed deletion.
@@ -121,7 +129,7 @@ const overlaps = (block, site, event) => Policy.matchesBlock(block, site, event,
 
 async function notifyControls() {
   try { await chrome.storage.session.set({ controls: crypto.randomUUID() }); }
-  catch { storageWarning = true; }
+  catch { writeFailed(); }
 }
 
 async function editRules(remove, add) {
@@ -438,6 +446,9 @@ async function command(msg) {
     return;
   }
   if (type === "clear") {
+    if (!msg.controlRevision || msg.controlRevision !== controlRevisions.get(tabId)) {
+      throw new Error("The page or tab protections changed. Refresh and choose again.");
+    }
     await editRules(grantsFor(tabId));
     controlRevisions.delete(tabId);
     TabNavigation.resetCanvas(chrome.tabs, tabId, p);

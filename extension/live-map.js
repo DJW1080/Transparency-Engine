@@ -66,6 +66,7 @@ SOFTWARE.
   // Keep focused controls attached across updates, including new arrivals
   // above a request, or a response arriving for a previously pending row.
   function reconcile(container, rows, key, update) {
+    const focused = document.activeElement;
     const old = new Map([...container.children].map(b => [b.dataset.key, b]));
     let cursor = container.firstElementChild;
     for (const row of rows) {
@@ -78,6 +79,9 @@ SOFTWARE.
       cursor = button.nextElementSibling;
     }
     for (const other of old.values()) other.remove();
+    if (focused !== document.activeElement && focused?.isConnected && container.contains(focused)) {
+      focused.focus({preventScroll:true});
+    }
   }
 
   function endpoint(button, name, host, label, selected) {
@@ -104,6 +108,7 @@ SOFTWARE.
 
   function create({detail, tabControls, fail}) {
     const panel = $("liveMap"), graph = $("mapGraph"), search = $("mapSearch");
+    const mode = $("mapFilter");
     const root = node("button"), destinations = node("div", "", "map-destinations");
     root.id = "mapRoot";
     const empty = node("p", "", "map-empty");
@@ -139,11 +144,16 @@ SOFTWARE.
       following = false;
     }
 
+    function resetFilters() {
+      search.value = "";
+      mode.value = "all";
+      page = 0;
+    }
+
     function reset() {
       pause();
       replay = null;
-      page = 0;
-      search.value = "";
+      resetFilters();
       $("mapReports").open = false;
       clearSelection();
       // IDs start over on a new document. Do not recycle old buttons or
@@ -155,7 +165,7 @@ SOFTWARE.
       delete root.dataset.icon;
       $("mapDetail").onclick = $("mapFollow").onclick = null;
       $("mapEvidence").hidden = $("mapSelection").hidden = true;
-      for (const id of ["mapFacts","mapContext","mapLimit","mapPosition","mapSelectionTitle"]) write($(id), "");
+      for (const id of ["mapFacts","mapContext","mapLimit","mapPosition","mapSelectionTitle","mapCompany","mapPage"]) write($(id), "");
       $("home").removeAttribute("data-focused");
       $("home").removeAttribute("data-replay");
     }
@@ -170,22 +180,30 @@ SOFTWARE.
       $("mapHistory").disabled = $("trace").disabled = true;
     }
 
+    // Returning from the rules panel as part of a map action should leave
+    // the replay cursor where the user paused it.
+    let returning = false;
+    function revealActivity() {
+      if ($("rules").hidden) return;
+      returning = true;
+      try { $("activityTab").click(); }
+      finally { returning = false; }
+    }
     function overview() {
       pause();
-      if (!$("rules").hidden) $("activityTab").click();
+      revealActivity();
       clearSelection();
-      search.value = "";
-      page = 0;
+      resetFilters();
       paint();
     }
     root.onclick = overview;
     $("mapShowAll").onclick = () => { overview(); root.focus(); };
     $("activityTab").addEventListener("click", () => {
-      if (model && (host || replay)) { reset(); paint(); }
+      if (!returning && model && (host || replay || search.value || mode.value !== "all")) { reset(); paint(); }
     });
     function choose(group) {
       pause();
-      if (!$("rules").hidden) $("activityTab").click();
+      revealActivity();
       following = false;
       host = group.host;
       picked = null;
@@ -194,6 +212,7 @@ SOFTWARE.
     }
     function select(event, route = false) {
       pause();
+      if (route) resetFilters();
       host = Policy.canonicalHost(event.host) || event.host;
       picked = event.id;
       following = route;
@@ -203,14 +222,14 @@ SOFTWARE.
       $("mapEvidence").scrollIntoView({block:"nearest"});
     }
 
-    function drawGraph(view, route) {
+    function drawGraph(view, route, groups) {
       const chain = following && route.length > 1;
       following = chain;
       $("mapRoute").hidden = !chain;
       graph.classList.toggle("map-chain", chain);
       root.hidden = chain;
       graph.setAttribute("aria-label", chain ? "Recorded redirect hops" : "Requests grouped by destination");
-      $("mapPager").hidden = chain || (view.groups.length <= pageSize && !search.value);
+      $("mapPager").hidden = chain || !view.groups.length;
       if (chain) {
         empty.hidden = true;
         const current = route.findIndex(e => e.id === picked);
@@ -224,20 +243,23 @@ SOFTWARE.
         write($("mapHint"), "Each arrow joins consecutive browser observations in the same redirect chain.");
         return;
       }
-      endpoint(root, "File", view.site, rootText + (host ? " · Show all" : ""), !host);
-      // A redirect can move the selection beyond a previous search.
-      if (host && !host.includes(search.value.trim().toLowerCase())) search.value = "";
-      const query = search.value.trim().toLowerCase();
-      const groups = view.groups.filter(group => group.host.includes(query));
+      const filtered = Boolean(search.value) || mode.value !== "all";
+      const overview = !host && !filtered;
+      endpoint(root, "File", view.site, rootText + (overview ? "" : " · Show all"), overview);
+      $("mapReset").hidden = !filtered;
       if (host) page = Math.floor(groups.findIndex(group => group.host === host) / pageSize);
       page = Math.max(0, Math.min(page, Math.ceil(groups.length / pageSize) - 1));
       const start = page * pageSize;
       const showing = groups.slice(start, start + pageSize);
-      write($("mapPage"), groups.length ? (start + 1) + "–" + (start + showing.length) + " of " + groups.length : "0 results");
+      const count = groups.reduce((n, g) => n + g.requests.length, 0);
+      const range = groups.length > pageSize ? (start + 1) + "–" + (start + showing.length) + " of " : "";
+      $("mapPage").hidden = !filtered && !range && !replay;
+      write($("mapPage"), total(count, "request") + " · " + range + total(groups.length, "host"));
+      $("mapPrevPage").hidden = $("mapNextPage").hidden = groups.length <= pageSize;
       $("mapPrevPage").disabled = !page;
       $("mapNextPage").disabled = start + showing.length >= groups.length;
       empty.hidden = showing.length > 0;
-      write(empty, query ? "No matching destinations" : "Waiting for a request");
+      write(empty, filtered ? "No matching requests" : "Waiting for a request");
       reconcile(destinations, showing, g => "host-" + g.host, (button, group) => {
         const [name, label] = describe(group.requests);
         button.dataset.host = group.host;
@@ -245,9 +267,12 @@ SOFTWARE.
         button.onclick = () => choose(group);
       });
       const source = view.site.length > 13 ? "Page · " + view.site + ". " : "";
-      write($("mapHint"), source + (showing.length ?
-        "Select a destination to see its requests. Arrows group activity and do not confirm delivery." :
-        query ? "Try part of a hostname or clear the search." : "No browser request is visible at this point."));
+      const hint = mode.value === "other" ? "Different hostnames may belong to one company." :
+        mode.value === "redirect" ? "Select a redirect to follow its recorded hops." :
+        mode.value === "failed" ? "A failed request may still have sent data." :
+        "Arrows group requests and do not confirm delivery.";
+      write($("mapHint"), source + (showing.length ? hint + (filtered ? " Filters apply only to the map." : "") :
+        filtered ? "Reset the filters to show all destinations." : "No browser request is visible at this point."));
     }
 
     function drawReports(view) {
@@ -270,10 +295,8 @@ SOFTWARE.
         return;
       }
       const evidence = RequestEvidence.explain(event);
-      const company = RequestInspector.company(event.host);
       write($("mapFacts"), "Activity " + event.id + " · " + evidence.observed);
-      write($("mapContext"), RequestInspector.context(event) + " · " +
-        (company ? "Possible company match · " + company.name : "Company unknown"));
+      write($("mapContext"), RequestInspector.context(event) + " · " + RequestInspector.reviewGuidance(event));
       write($("mapLimit"), evidence.unknown);
       write($("mapDetail"), replay ? "Live details" : "Full details");
       $("mapDetail").onclick = () => detail(event);
@@ -307,10 +330,13 @@ SOFTWARE.
       const list = $("mapRequests");
       if (!group) {
         write($("mapSelectionTitle"), "");
+        write($("mapCompany"), "");
         list.replaceChildren();
         return;
       }
       write($("mapSelectionTitle"), "Requests to " + group.host);
+      const info = RequestInspector.destinationContext(group.host, state.site);
+      write($("mapCompany"), info.label + ". " + info.explanation);
       const top = list.scrollTop, height = list.scrollHeight;
       reconcile(list, [...group.requests].reverse(), e => e.id, (button, e) => {
         if (!button.dataset.id) {
@@ -332,7 +358,8 @@ SOFTWARE.
       if (!model || closed) return;
       const events = replay ? state.events.slice(0, replay.cursor) : state.events;
       const view = replay ? MapModel.build({...state, events}) : model;
-      const group = view.groups.find(item => item.host === host);
+      const groups = MapModel.filter(view, mode.value, search.value);
+      const group = groups.find(item => item.host === host);
       if (!group) clearSelection();
       const event = group?.requests.find(e => e.id === picked);
       if (!event) picked = null;
@@ -354,7 +381,7 @@ SOFTWARE.
         $("mapPrevious").disabled = !replay.cursor;
         $("mapNext").disabled = replay.cursor === replay.length;
       }
-      drawGraph(view, route);
+      drawGraph(view, route, groups);
       drawReports(view);
       drawRequests(group);
       drawEvidence(event, route);
@@ -385,8 +412,7 @@ SOFTWARE.
       replay.cursor = cursor;
       const e = state.events[cursor - 1];
       clearSelection();
-      search.value = "";
-      page = 0;
+      resetFilters();
       if (e?.kind === "request") {
         host = Policy.canonicalHost(e.host) || e.host;
         picked = e.id;
@@ -433,6 +459,23 @@ SOFTWARE.
       paint();
     }
     search.oninput = () => filter(0);
+    mode.onchange = () => filter(0);
+    $("mapReset").onclick = () => { overview(); search.focus(); };
+    for (const list of [destinations, $("mapRequests"), $("mapReportList")]) {
+      list.addEventListener("keydown", event => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const button = event.target.closest("button");
+        if (!button) return;
+        const next = event.key === "Home" ? list.firstElementChild :
+          event.key === "End" ? list.lastElementChild :
+          ["ArrowDown", "ArrowRight"].includes(event.key) ? button.nextElementSibling :
+          ["ArrowUp", "ArrowLeft"].includes(event.key) ? button.previousElementSibling : null;
+        if (next) {
+          event.preventDefault();
+          next.focus();
+        }
+      });
+    }
     $("mapPrevPage").onclick = () => filter(page - 1);
     $("mapNextPage").onclick = () => filter(page + 1);
     return {render, bindTab, close, pause};
