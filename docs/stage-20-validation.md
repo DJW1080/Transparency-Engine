@@ -94,7 +94,7 @@ Repeat the relevant focused, saved keyboard and full exercises for each addition
 
 ## Windows verification
 
-The [Stage 20 workflow](../.github/workflows/stage-20-windows.yml) ran on GitHub-hosted Windows Server 2025. [Run 51743816980](https://github.com/DJW1080/Transparency-Engine/actions/runs/51743816980) covers eight configurations and seven distinct browser builds. Current and pinned Edge both used 159.0.4402.55. Each job checked all three package inventories and hashes and rebuilt its target ZIP twice with identical bytes.
+The [Stage 20 workflow](https://github.com/DJW1080/Transparency-Engine/blob/v0.20.0/.github/workflows/stage-20-windows.yml) ran on GitHub-hosted Windows Server 2025. [Run 51743816980](https://github.com/DJW1080/Transparency-Engine/actions/runs/51743816980) covers eight configurations and seven distinct browser builds. Current and pinned Edge both used 159.0.4402.55. Each job checked all three package inventories and hashes and rebuilt its target ZIP twice with identical bytes.
 
 **All eight configurations passed, six on the first attempt.** Edge 145 passed on its second attempt and current Edge 159 on its third. Only failed jobs were rerun. All attempts used the same commit, ZIPs and timing checks.
 

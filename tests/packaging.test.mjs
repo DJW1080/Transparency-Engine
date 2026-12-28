@@ -18,7 +18,7 @@ test("Edge builds separately with the same protection and permissions as Chrome"
   const original = file("chrome/manifest.json");
   assert.deepEqual(file("chrome/LICENSE"), readFileSync(join(dir,"LICENSE")));
   const chrome = JSON.parse(original);
-  assert.equal(chrome.version, "0.20.0");
+  assert.equal(chrome.version, "0.21.0");
   build("--edge");
   assert.equal(readdirSync(join(dir, "output/chrome")).length,55);
   assert.equal(readdirSync(join(dir, "output/edge")).length,55);
@@ -29,7 +29,7 @@ test("Edge builds separately with the same protection and permissions as Chrome"
   assert(!("update_url" in edge));
   assert.deepEqual({...edge, description:chrome.description}, chrome);
   assert.deepEqual(file("chrome/manifest.json"), original);
-  for (const name of ["standard.json", "rules.js", "background.js", "popup-insights.js", "receipt-insights.js"]) {
+  for (const name of ["standard.json", "rules.js", "background.js", "receipt-insights.js"]) {
     assert.deepEqual(file("edge/" + name), file("chrome/" + name));
   }
   const firefox = name => readFileSync(join(dir, "extension", name));
@@ -41,8 +41,8 @@ test("Edge builds separately with the same protection and permissions as Chrome"
   }
   const traceScripts = ["policy.js","identify.js","evidence.js","repeat-test.js","action-check.js",
     "trace-log.js","trace-review.js","trace-review-view.js","trace.js"];
-  for (const name of ["inspector.js","compare.js","comparison-view.js","destination-history.js",
-    "destination-history-view.js",...traceScripts]) {
+  for (const name of ["popup-insights.js","popup-insights.css","inspector.js","compare.js","comparison-view.js",
+    "destination-history.js","destination-history-view.js",...traceScripts]) {
     for (const browser of ["chrome","edge"]) assert.deepEqual(file(browser+"/"+name),firefox(name));
   }
   for (const source of [firefox("trace.html"),file("chrome/trace.html"),file("edge/trace.html")]) {

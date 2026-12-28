@@ -2,6 +2,18 @@
 
 Open the shield to see a page's network activity and canvas signals, change protection and save a signed receipt. The Firefox, Chrome and Microsoft Edge desktop pilots run locally without an account. Each browser profile has its own settings and signing key.
 
+## Stage 21 · What happened on this page?
+
+**0.21.0 unsigned desktop test builds** · [Firefox](output/transparency-engine-0.21.0-firefox.zip) · [Chrome](output/transparency-engine-0.21.0-chrome.zip) · [Edge](output/transparency-engine-0.21.0-edge.zip)
+
+Open the shield and choose **Page summary**. See what the page reported reading and which hosts appeared in browser requests. Choose a destination to check the original rows, possible company matches and available tab controls.
+
+In the local example, the page reported reading a drawing. The browser recorded one page load and two image requests. Nothing in those counts shows that the drawing was sent.
+
+[Try the example](docs/stage-21.md) · [Checks and hashes](docs/stage-21-validation.md) · [Usability pilot](docs/stage-21-pilot.md) · [Privacy](docs/privacy.md)
+
+![The page summary separates a drawing read from three requests across two hosts.](docs/screenshots/stage-21-summary.png)
+
 ## Stage 20 · What did the page do around my action?
 
 **0.20.0 unsigned desktop test builds** · [Firefox](output/transparency-engine-0.20.0-firefox.zip) · [Chrome](output/transparency-engine-0.20.0-chrome.zip) · [Edge](output/transparency-engine-0.20.0-edge.zip)

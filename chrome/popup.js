@@ -63,7 +63,12 @@
     parent.append(list);
   }
 
-  function show(title) {
+  const summary = PopupInsights.pageReview({
+    command, show, detail, fail, getState:() => state, setState:latest => { state = latest; }
+  });
+  function show(title, reviewing = false) {
+    sequence++;
+    if (!reviewing) summary.close();
     tabControls.closeProtections();
     pending = null;
     if (!$("home").hidden) lastFocus = document.activeElement;
@@ -76,13 +81,17 @@
   }
 
   async function back() {
+    summary.close();
     tabControls.closeProtections();
     pending = null;
     $("error").hidden = true;
-    $("sub").hidden = true;
-    $("home").hidden = false;
+    // Keep the previous document's controls hidden until a fresh render.
     content.replaceChildren();
-    await refresh();
+    try { if (!await refresh({returnHome:true})) return; }
+    catch (error) {
+      if (!$("back").hidden) show("Page unavailable");
+      throw error;
+    }
     const previous = lastFocus?.isConnected ? lastFocus :
       $("activity").querySelector('[data-id="' + lastFocus?.dataset.id + '"]');
     (previous || $("activityTab")).focus({ preventScroll: true });
@@ -144,14 +153,14 @@
   function detail(event) {
     const at = new Date(event.time).toLocaleString("en-AU");
     if (event.kind === "canvas") {
-      show("Canvas read");
+      show("Canvas read", true);
       table(content, [["Source", "Page signal"], ["Frame host", event.host], ["Reported", at],
         ["Canvas API", event.api], ["Calls", String(event.count)]]);
       paragraph(content, "What this means", "A page reported reading a drawing. Image editors and fingerprinting scripts can both do this. The purpose here is unknown.");
       paragraph(content, "Limits", "Scripts can imitate or suppress this signal. No pixels were recorded. This cannot establish that an image was sent.");
       return;
     }
-    PopupInsights.detail(event, state, show);
+    PopupInsights.detail(event, state, title => show(title, true));
     const buttons = [];
     if (event.canAllow && event.method === "GET" && event.type !== "main_frame") {
       buttons.push(button("allow", "Allow in this tab", () => confirmAllow(event), true));
@@ -167,8 +176,8 @@
   async function checkOutcome() {
     const selected = pending;
     const current = ++sequence;
-    const update = await command("state");
-    if (!selected || current !== sequence || pending !== selected || update.pageId !== state.pageId) return;
+    const update = await summary.read();
+    if (!update || !selected || current !== sequence || pending !== selected || update.pageId !== state.pageId) return;
     const latest = update.events.find(e => e.id === selected.id);
     if (!latest) return;
     state = update;
@@ -231,6 +240,7 @@
     $("notice").classList.toggle("warning", Boolean(state.ruleWarning || state.storageWarning));
     $("notice").hidden = !warnings.length;
     $("accessPanel").hidden = access;
+    summary.home(state);
     tabControls.render(state);
     $("grant").hidden = !grant || sessionUnknown;
     if (grant) $("grantMessage").textContent = "GET " + resource(grant.type) + " requests to " + grant.host +
@@ -252,12 +262,17 @@
     if (!site) switchView(false);
   }
 
-  async function refresh() {
+  async function refresh({returnHome = false} = {}) {
     const current = ++sequence;
     const next = await command("state");
-    if (current !== sequence || $("home").hidden) return;
+    if (current !== sequence || $("back").hidden || ($("home").hidden && !returnHome)) return false;
+    if (returnHome) {
+      $("sub").hidden = true;
+      $("home").hidden = false;
+    }
     state = next;
     render();
+    return true;
   }
 
   function references(record) {
@@ -335,7 +350,10 @@
       button("inspectExport", "Inspect", () => RequestInspector.open(record)));
   }
 
-  $("back").onclick = () => back().catch(fail);
+  function goBack() {
+    if (!$("back").hidden && !summary.back()) back().catch(fail);
+  }
+  $("back").onclick = goBack;
   $("activityTab").onclick = () => switchView(false);
   $("matches").onclick = () => matches().catch(fail);
   $("settings").onclick = settings;
@@ -357,13 +375,15 @@
     actions(button("confirmClear", "Clear activity", () => PopupInsights.clearActivity(tabId, () => change("clear")), true), button("cancel", "Cancel", back));
   };
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && !$("sub").hidden) back().catch(fail);
+    if (event.key === "Escape" && !$("sub").hidden) goBack();
   });
 
   function updated() {
+    if ($("back").hidden) return;
     if (pending) checkOutcome().catch(fail);
     else if (!$("home").hidden) refresh().catch(fail);
     else {
+      summary.check();
       tabControls.refreshProtections().catch(fail);
       tabControls.checkPicker().catch(fail);
     }
@@ -374,7 +394,7 @@
     if (target !== null) document.body.classList.add("standalone");
     tabId = target === null ? (await chrome.tabs.query({ active: true, currentWindow: true }))[0].id : Number(target);
     PopupInsights.bindTrace(tabId, fail);
-    PopupInsights.watchTab(tabId, updated);
+    PopupInsights.watchTab(tabId, updated, summary.tabClosed);
     chrome.storage.session.onChanged.addListener(changes => {
       if (changes["page:" + tabId] || changes.controls) updated();
     });

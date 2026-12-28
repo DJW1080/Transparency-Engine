@@ -1,6 +1,6 @@
 # Chrome desktop pilot
 
-For Chrome 145+, [download 0.20.0](../output/transparency-engine-0.20.0-chrome.zip) and follow the [Stage 20 installation and comparison guide](stage-20.md). For a local build, load `output/chrome` unpacked. [Review the test results](stage-20-validation.md).
+For Chrome 145+, [download 0.21.0](../output/transparency-engine-0.21.0-chrome.zip) and follow the [Stage 21 installation and page summary guide](stage-21.md). For a local build, load `output/chrome` unpacked. [Review the test results](stage-21-validation.md).
 
 ## Archived 0.8.0 instructions
 

@@ -204,6 +204,73 @@ test("the test probe reports only the first positive whole-millisecond lead per 
   assert.equal(probe.finish(), null);
 });
 
+test("the first future start gets only a clock comparison, never a corrected time", t => {
+  const probe = installActionProbe();
+  t.after(() => probe.restore());
+  const original = performance;
+  t.after(() => { globalThis.performance = original; });
+  const check = ActionCheck.create(10000);
+  for (const [elapsed, comparison] of [
+    [199.75,"before-receipt"], [200.5,"at-receipt"], [201,"between"],
+    [202.25,"at-start"], [203,"after-start"], [NaN,"unavailable"]
+  ]) {
+    check.erase();
+    assert(check.begin(1000, 0));
+    globalThis.performance = {timeOrigin:1000, now:() => elapsed};
+    probe.begin();
+    check.observe(1, 1200.9, 1200);
+    check.observe(2, 1202.9, 1200);
+    check.observe(3, 1399, 1200);
+    assert.equal(check.gap, "future");
+    assert.equal(check.periodOf(2), undefined);
+    assert.equal(probe.finish(), "2-5ms");
+    assert.deepEqual(probe.clocks, {wall:"original", monotonic:comparison});
+  }
+  probe.begin();
+  check.observe(4, 1200, 1200);
+  assert.equal(probe.finish(), null);
+  assert.equal(probe.clocks, null);
+});
+
+test("a broken diagnostic clock cannot mask the one-tick rejection", t => {
+  const checkProbe = installActionProbe();
+  t.after(() => checkProbe.restore());
+  const check = ActionCheck.create(10000);
+  const original = performance;
+  t.after(() => { globalThis.performance = original; });
+  const sampled = [];
+  globalThis.performance = {timeOrigin:1000, now() {
+    sampled.push(check.gap);
+    throw Error("private diagnostic");
+  }};
+  checkProbe.begin();
+  period(check, 1000, () => {
+    check.observe(1, 1200.9, 1200);
+    check.observe(2, 1201, 1200);
+    check.observe(3, 1202, 1200);
+  });
+  assert.deepEqual(sampled, ["future"]);
+  assert.equal(checkProbe.finish(), "1ms");
+  assert.deepEqual(checkProbe.clocks, {wall:"original", monotonic:"unavailable"});
+  assert.equal(check.gap, "future");
+});
+
+test("an injected clock is identified at observation even after restoration", t => {
+  const probe = installActionProbe();
+  t.after(() => probe.restore());
+  const {check, send} = watch(t);
+  probe.begin();
+  period(check, 1000, () => assert(send(1500, {timeStamp:1501})));
+  assert.equal(probe.originalClock, false);
+  t.mock.restoreAll();
+  assert.equal(probe.originalClock, true);
+  assert.equal(probe.finish(), "1ms");
+  assert.deepEqual(probe.clocks, {wall:"replaced", monotonic:"after-start"});
+  assert.equal(check.gap, "future");
+  probe.restore();
+  assert.equal(probe.clocks, null);
+});
+
 test("one duration, three separate starts and no overlapping periods", () => {
   for (const duration of [0, 5000, "10000", NaN]) {
     assert.throws(() => ActionCheck.create(duration), RangeError);

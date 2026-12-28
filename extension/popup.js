@@ -57,7 +57,12 @@
     content.append(list);
   }
 
-  function show(title) {
+  const summary = PopupInsights.pageReview({
+    command, show, detail, fail, getState:() => state, setState:latest => { state = latest; }
+  });
+  function show(title, reviewing = false) {
+    sequence++;
+    if (!reviewing) summary.close();
     tabControls.closeProtections();
     clearTimeout(expiry);
     pendingDetail = null;
@@ -71,13 +76,17 @@
   }
 
   async function back() {
+    summary.close();
     tabControls.closeProtections();
     pendingDetail = null;
     $("error").hidden = true;
-    $("sub").hidden = true;
-    $("home").hidden = false;
+    // Keep the previous document's controls hidden until a fresh render.
     content.replaceChildren();
-    await refresh();
+    try { if (!await refresh({returnHome:true})) return; }
+    catch (error) {
+      if (!$("back").hidden) show("Page unavailable");
+      throw error;
+    }
     const previous = lastFocus?.isConnected ? lastFocus :
       $("activity").querySelector('[data-id="' + lastFocus?.dataset.id + '"]');
     (previous || $("activityTab")).focus({ preventScroll: true });
@@ -116,7 +125,7 @@
 
   function detail(e) {
     if (e.kind === "canvas") {
-      show("Canvas read");
+      show("Canvas read", true);
       const at = new Date(e.time).toLocaleString("en-AU");
       table([["Source", "Page signal"], ["Frame host", e.host], ["Reported", at],
         ["Canvas API", e.api], ["Calls", String(e.count)]]);
@@ -125,7 +134,7 @@
       return;
     }
     const decision = (e.action === "block" ? "Block" : "Allow") + " · " + reason[e.reason];
-    PopupInsights.detail(e, state, show, decision);
+    PopupInsights.detail(e, state, title => show(title, true), decision);
     if (e.outcome === "unconfirmed") {
       pendingDetail = e;
       // An entry may have settled between the last render and this click.
@@ -155,8 +164,8 @@
   async function checkOutcome() {
     const selected = pendingDetail;
     const current = ++sequence;
-    const update = await command("state");
-    if (!selected || current !== sequence || pendingDetail !== selected || update.pageId !== state.pageId) return;
+    const update = await summary.read();
+    if (!update || !selected || current !== sequence || pendingDetail !== selected || update.pageId !== state.pageId) return;
     const latest = update.events.find(e => e.id === selected.id);
     if (!latest) return;
     state = update;
@@ -206,6 +215,7 @@
     $("notice").textContent = warnings.join(" ");
     $("notice").hidden = !warnings.length;
     $("accessPanel").hidden = access;
+    summary.home(state);
     tabControls.render(state);
     clearTimeout(expiry);
     $("grant").hidden = !grant;
@@ -238,13 +248,18 @@
     if (rules) rulesView();
   }
 
-  async function refresh() {
+  async function refresh({returnHome = false} = {}) {
     const current = ++sequence;
     const result = await command("state");
-    if (current !== sequence || $("home").hidden) return;
+    if (current !== sequence || $("back").hidden || ($("home").hidden && !returnHome)) return false;
+    if (returnHome) {
+      $("sub").hidden = true;
+      $("home").hidden = false;
+    }
     if (!state) $("mode").disabled = false;
     state = result;
     render();
+    return true;
   }
 
   function settings() {
@@ -328,7 +343,10 @@
     hashes(receipt);
   }
 
-  $("back").onclick = () => back().catch(fail);
+  function goBack() {
+    if (!$("back").hidden && !summary.back()) back().catch(fail);
+  }
+  $("back").onclick = goBack;
   $("activityTab").onclick = () => switchTab(false);
   $("rulesTab").onclick = () => switchTab(true);
   $("settings").onclick = () => state && settings();
@@ -347,12 +365,14 @@
     actions(button("confirmClear", "Clear activity", () => PopupInsights.clearActivity(tabId, () => change("clear")), true), button("cancel", "Cancel", back));
   };
   document.addEventListener("keydown", e => {
-    if (e.key === "Escape" && !$("sub").hidden) back().catch(fail);
+    if (e.key === "Escape" && !$("sub").hidden) goBack();
   });
   function updated() {
+    if ($("back").hidden) return;
     if (pendingDetail) checkOutcome().catch(fail);
     else if (!$("home").hidden) refresh().catch(fail);
     else {
+      summary.check();
       tabControls.refreshProtections().catch(fail);
       tabControls.checkPicker().catch(fail);
     }
@@ -362,7 +382,7 @@
     const target = new URLSearchParams(location.search).get("tabId");
     tabId = target === null ? (await browser.tabs.query({ active: true, currentWindow: true }))[0].id : Number(target);
     PopupInsights.bindTrace(tabId, fail);
-    PopupInsights.watchTab(tabId, updated);
+    PopupInsights.watchTab(tabId, updated, summary.tabClosed);
     browser.storage.onChanged.addListener((data, area) => {
       if (area === "local" || data["page:" + tabId] || data["blocks:" + tabId]) updated();
     });

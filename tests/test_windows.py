@@ -11,8 +11,8 @@ from unittest.mock import patch
 from tools.windows import (ARCHIVES, EDGE_159, check_observer, prepare, report, run, verify_stage12,
                            verify_stage13, verify_stage14, verify_version)
 
-CANDIDATE = "0.20.0"
-PREVIOUS = "0.19.0"
+CANDIDATE = "0.21.0"
+PREVIOUS = "0.20.0"
 
 
 class ObserverReplayTests(unittest.TestCase):
@@ -212,6 +212,54 @@ class BrowserVersionTests(unittest.TestCase):
             report("Verified Stage 20 private page activity")
         self.assertEqual(output.getvalue().splitlines(), safe)
 
+    def test_stage21_requires_a_separate_run_on_the_same_installed_build(self):
+        from tools import windows
+        for browser, track, name in self.tracks:
+            installed = f"{name} extension {CANDIDATE}\n"
+            saved = (name + "\n" if browser == "firefox" else "") + installed
+            saved += f"Verified Stage 13 {browser} saved destination search\n"
+            result = f"Verified Stage 21 {browser} page summary\n"
+            summary = installed + result
+            windows.verify_stage21(browser, track, summary, saved)
+            other = "edge" if browser != "edge" else "chrome"
+            for bad in (installed, result, result + installed, name + "\n" + summary,
+                        name + "\n" + result, summary + installed, summary + result,
+                        installed + result.replace(browser, other), installed + "private " + result,
+                        summary.strip() + " private", summary + "Verified Stage 21\n",
+                        summary + "Focused live review passed.", summary + f"Verified Stage 20 {browser} page activity",
+                        summary.replace(CANDIDATE, PREVIOUS), summary.replace(CANDIDATE, CANDIDATE + "-dev"),
+                        summary.replace(name, name + "1"), saved + result):
+                with self.subTest(browser=browser, track=track, bad=bad), self.assertRaises(ValueError):
+                    windows.verify_stage21(browser, track, bad, saved)
+            for bad in (saved.replace(CANDIDATE, PREVIOUS), saved.replace(name, name + "1")):
+                with self.subTest(browser=browser, track=track, bad=bad), self.assertRaises(ValueError):
+                    windows.verify_stage21(browser, track, summary, bad)
+
+    def test_stage21_cannot_be_spliced_into_saved_or_full_reviews(self):
+        from tools import windows
+        header = f"Chromium 159.0.8154.112 extension {CANDIDATE}\n"
+        saved = header + "Verified Stage 16 chrome saved comparison and explanations\n"
+        live = header + ("Verified Stage 16 chrome tab protections\n"
+                         "Verified Stage 17 chrome live trace review\n"
+                         "Verified Stage 18 chrome watch destinations\n"
+                         "Verified Stage 19 chrome marked requests\n"
+                         "Verified Stage 20 chrome page activity\n")
+        result = "Verified Stage 21 chrome page summary\n"
+        for search, full in ((saved + result, live), (saved, live + result)):
+            with self.subTest(search=search, full=full), self.assertRaises(ValueError):
+                windows.verify_live("chrome", "current", search, full)
+
+    def test_stage21_only_forwards_exact_public_summary_lines(self):
+        safe = [f"Verified Stage 21 {browser} page summary" for browser in ("firefox", "chrome", "edge")]
+        with redirect_stdout(StringIO()) as output:
+            for line in safe:
+                report(line)
+                report(line + " private.test")
+                report(line + "\nprivate")
+                report("private " + line)
+            report("Verified Stage 21 private page summary")
+        self.assertEqual(output.getvalue().splitlines(), safe)
+
     def test_chromium_requires_deliberate_lead_and_fresh_clean_action_on_same_build(self):
         for browser, track, name in self.tracks:
             if browser == "firefox":
@@ -219,12 +267,20 @@ class BrowserVersionTests(unittest.TestCase):
             header = f"{name} extension {CANDIDATE}\n"
             result = f"Verified Stage 12 {browser} full comparison\n"
             lead = "Stage 12 future lead injected over20ms\n"
+            clocks = "Stage 12 clocks injected wall replaced monotonic between\n"
             withdrawn = "Verified Stage 12 injected future start withdrew both findings.\n"
             clean = "Verified Stage 12 fresh clean comparison after injection.\n"
-            log = header + lead + withdrawn + clean + result
+            log = header + lead + clocks + withdrawn + clean + result
             for bucket in ("1ms","2-5ms","6-20ms","over20ms"):
                 verify_stage12(browser, track, log.replace("over20ms", bucket), header)
+            for relation in ("before-receipt", "at-receipt", "between", "at-start", "after-start", "unavailable"):
+                verify_stage12(browser, track, log.replace("between", relation), header)
             for bad in (log.replace(lead, ""), log.replace("over20ms", "7ms"), log.replace(lead, lead*2),
+                        log.replace(clocks, ""), log.replace(clocks, clocks*2), log.replace("replaced", "original"),
+                        log.replace("between", "1ms"), log.replace(lead + clocks, clocks + lead),
+                        log.replace(lead, lead + "Stage 12 control shop period 1\n"),
+                        log.replace(clocks + withdrawn, withdrawn + clocks), log + "Stage 12 clocks",
+                        log + "Stage 12 clocks shop period 1 wall original monotonic at-start",
                         log.replace(clean, clean*2), log.replace(withdrawn, ""), log.replace(clean, ""),
                         log.replace(withdrawn + clean, clean + withdrawn), log + "Testing Stage 12 real timing warning future",
                         log + "Stage 12 future lead controls period 3 1ms", log.replace(clean, clean.strip() + " private\n"),
@@ -370,6 +426,7 @@ class BrowserVersionTests(unittest.TestCase):
         candidate = f"{browser} extension {CANDIDATE}"
         previous = f"{browser} extension {PREVIOUS}"
         evidence = ("\nStage 12 future lead injected over20ms\n"
+                    "Stage 12 clocks injected wall replaced monotonic after-start\n"
                     "Verified Stage 12 injected future start withdrew both findings.\n"
                     "Verified Stage 12 fresh clean comparison after injection.\n"
                     "Verified Stage 12 edge full comparison\n")
@@ -390,11 +447,13 @@ class BrowserVersionTests(unittest.TestCase):
             result = f"Verified Stage 12 {browser} {expected} comparison\n"
             if browser != "firefox":
                 header += ("Stage 12 future lead injected 1ms\n"
+                           "Stage 12 clocks injected wall replaced monotonic unavailable\n"
                            "Verified Stage 12 injected future start withdrew both findings.\n"
                            "Verified Stage 12 fresh clean comparison after injection.\n")
             wrong = result.replace(expected, "limited" if expected == "full" else "full")
             verify_stage12(browser, track, header + result)
             for log in (header, header + wrong, header + result + wrong, header + result.replace(browser, "other"),
+                        header + result + "Stage 12 clocks controls period 3 wall original monotonic at-start",
                         banner + "\n" + result, header.replace(CANDIDATE, PREVIOUS) + result):
                 with self.subTest(log=log), self.assertRaises(ValueError):
                     verify_stage12(browser, track, log)
@@ -447,6 +506,12 @@ class BrowserVersionTests(unittest.TestCase):
                   "Stage 12 future lead injected over20ms",
                   "Stage 12 future lead shop period 3 2-5ms",
                   "Stage 12 future lead empty period 1 6-20ms",
+                  "Stage 12 clocks controls period 2 wall original monotonic before-receipt",
+                  "Stage 12 clocks shop period 1 wall original monotonic at-receipt",
+                  "Stage 12 clocks empty period 3 wall original monotonic between",
+                  "Stage 12 clocks declined period 2 wall original monotonic at-start",
+                  "Stage 12 clocks injected wall replaced monotonic after-start",
+                  "Stage 12 clocks injected wall replaced monotonic unavailable",
                   "Observer fixture inline pass 0 setup",
                   "Observer fixture fetch pass 2 query",
                   "Observer fixture status pass 3 otherEncoding",
@@ -462,6 +527,10 @@ class BrowserVersionTests(unittest.TestCase):
                 report(line + private)
                 output.assert_not_called()
         for line in ("Stage 12 future lead shop period 3 12345678ms",
+                     "Stage 12 clocks shop period 4 wall original monotonic at-start",
+                     "Stage 12 clocks private period 2 wall original monotonic between",
+                     "Stage 12 clocks injected wall 12345678 monotonic between",
+                     "Stage 12 clocks injected wall replaced monotonic 12345678",
                      "Observer fixture error pass 1 post", "Observer fixture fetch pass 4 post",
                      "Observer fixture status pass 1 secret", "Observer fixture invalid pass 1 query"):
             report(line)
@@ -509,6 +578,20 @@ class BrowserVersionTests(unittest.TestCase):
             output.reset_mock()
             report(line)
             output.assert_called_once_with(line, flush=True)
+
+    @patch("tools.windows.subprocess.Popen")
+    def test_failed_summary_reports_only_driver_line_numbers(self, launch):
+        launch.return_value = nullcontext(SimpleNamespace(
+            stdout=['  File "private/path/stage21.py", line 62, in run\n',
+                    "    at private (private/path/stage21.mjs:45:7)\n",
+                    "AssertionError: private\n"], returncode=1))
+        with redirect_stdout(StringIO()) as output, self.assertRaises(RuntimeError):
+            run("python", "-uB", "tests/stage21.py", "--browser", "chrome")
+        self.assertEqual(output.getvalue().splitlines(), [
+            "Running python -uB tests/stage21.py --browser",
+            'Failure location stage21.py", line 62',
+            "Failure location stage21.mjs:45",
+        ])
 
     @patch("tools.windows.subprocess.Popen")
     def test_diagnostics_do_not_hide_driver_failures_or_expose_details(self, launch):

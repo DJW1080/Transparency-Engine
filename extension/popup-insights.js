@@ -64,6 +64,259 @@
     while (list.childElementCount > state.events.length) list.lastElementChild.remove();
   }
 
+  // Summarise only this page's retained events. The links use the original
+  // activity IDs, which can have gaps and are distinct from receipt positions.
+  function shieldSummary(state) {
+    if (!state.site || !state.pageId) return null;
+    let report;
+    try { report = RequestInspector.summarise(state); }
+    catch { return null; }
+    const ids = new Set(), canvasIds = [];
+    let reads = 0;
+    for (const event of state.events) {
+      if (!Number.isSafeInteger(event.id) || event.id < 1 || ids.has(event.id)) return null;
+      ids.add(event.id);
+      if (event.kind !== "canvas") continue;
+      if (!Number.isSafeInteger(event.count) || event.count < 1 || event.count > 10000) return null;
+      reads += event.count;
+      canvasIds.push(event.id);
+    }
+    const warnings = RequestInspector.coverage(state);
+    if (state.storageWarning) warnings.push("Storage unavailable. Some activity may be missing.");
+    if (state.blocksWarning || state.settingsWarning || state.ruleWarning || state.sessionWarning || state.modeWarning) {
+      warnings.push("Some protection settings could not be checked.");
+    }
+    const destinations = report.groups.map(({host, area, events}) => ({
+      resource:events.every(e => e.type === events[0].type) ? resource(events[0].type) : null,
+      host, area, company:RequestInspector.company(host)?.name || null, ids:events.map(e => e.id)
+    })).sort((a,b) => b.ids.length - a.ids.length || a.host.localeCompare(b.host));
+    return {site:state.site, pageId:state.pageId, access:state.access, warnings, reads, canvasIds,
+      requestCount:report.requests.length, destinations};
+  }
+
+  // A later outcome or another request may arrive while reading. Never
+  // follow a stale link into a new page, a cleared timeline or an evicted row.
+  function summaryCurrent(summary, state, next = shieldSummary(state)) {
+    if (!next || summary.pageId !== next.pageId || summary.site !== next.site || summary.access !== next.access) return false;
+    const hosts = new Map();
+    for (const item of next.destinations) {
+      for (const id of item.ids) hosts.set(id, item.host);
+    }
+    const canvas = new Set(next.canvasIds);
+    return summary.canvasIds.every(id => canvas.has(id)) &&
+      summary.destinations.every(group => group.ids.every(id => hosts.get(id) === group.host));
+  }
+
+  function pageReview({command, show, detail, fail, getState, setState}) {
+    const $ = id => document.getElementById(id);
+    const entry = $("openSummary");
+    const pageSize = 20;
+    const total = (n, noun) => n + " " + noun + (n === 1 ? "" : "s");
+    const counts = summary => total(summary.requestCount, "request") + " · " +
+      total(summary.destinations.length, "destination");
+    const newer = "New activity. Reopen Page summary to include it.";
+    let active, group, offset, selected, hasNew, revision = 0, applied = 0;
+    const outcome = event => RequestInspector.outcome(event) + (event.outcome === "failed" ? " · Cause unknown" : "");
+
+    function home(state) {
+      const summary = shieldSummary(state);
+      entry.hidden = !state.site;
+      entry.disabled = !summary;
+      $("summaryCounts").textContent = summary ? counts(summary) : "Summary unavailable";
+      entry.onclick = () => {
+        entry.focus();
+        active = {...summary};
+        hasNew = false;
+        overview();
+        check();
+      };
+    }
+
+    function close() {
+      active = group = selected = null;
+    }
+
+    // Freeze membership while the reader moves between views. Update the
+    // status of retained requests in place so focus stays on the same button.
+    function accept(latest) {
+      const next = latest && shieldSummary(latest);
+      if (!next || !summaryCurrent(active, latest, next)) {
+        show("Page summary");
+        const message = node("p", latest ?
+          "The page, site access or retained activity changed. Go back to see current activity." :
+          "This page is unavailable. Reopen the shield to check the current tab.", "protection-warning");
+        message.setAttribute("role", "status");
+        $("content").append(message);
+        return false;
+      }
+      setState(latest);
+      active.warnings = next.warnings;
+      hasNew = latest.events.length > active.requestCount + active.canvasIds.length;
+      updateStatus();
+      if (group?.host && !selected) {
+        const events = new Map(latest.events.map(e => [e.id, e]));
+        for (const button of $("summaryRows").querySelectorAll("[data-id]")) {
+          const label = button.querySelector("span > span");
+          const text = outcome(events.get(Number(button.dataset.id)));
+          if (label.textContent !== text) label.textContent = text;
+        }
+      }
+      return true;
+    }
+
+    function updateStatus() {
+      const warning = $("summaryWarning"), update = $("summaryUpdate");
+      if (!warning || !update) return;
+      warning.hidden = !active.warnings.length;
+      warning.textContent = active.warnings.join(" ");
+      const notice = hasNew ? newer : "";
+      if (notice !== update.textContent) update.textContent = notice;
+    }
+
+    async function read(button) {
+      const current = active;
+      if (!current) return command("state");
+      const id = ++revision;
+      const latest = await command("state").catch(() => null);
+      if (active !== current || (button && !button.isConnected)) return;
+      // Use the newer validated state if replies reach the popup out of order.
+      if (id < applied) return button ? getState() : undefined;
+      applied = id;
+      if (accept(latest)) return latest;
+    }
+
+    function check() {
+      if (active) read().catch(fail);
+    }
+
+    function link(title, label, count, action) {
+      const button = node("button", "", "summary-link");
+      const text = node("span", "");
+      text.append(node("strong", title), node("span", label));
+      button.append(text, node("span", count, "summary-total"));
+      button.onclick = action;
+      return button;
+    }
+
+    function panel(id) {
+      const view = node("section", "", "summary-view");
+      view.id = id;
+      $("content").append(view);
+      const warning = node("p", "", "protection-warning");
+      warning.id = "summaryWarning";
+      view.append(warning);
+      const update = node("p", "", "summary-update");
+      update.id = "summaryUpdate";
+      update.setAttribute("role", "status");
+      view.append(update);
+      updateStatus();
+      return view;
+    }
+
+    function overview(restore) {
+      show("Page summary", true);
+      const view = panel("pageSummary");
+      const heading = node("div", "", "summary-intro");
+      heading.append(node("strong", active.site), node("span", counts(active) + " at opening"));
+      view.append(heading, node("h3", "What did the page report?"));
+      if (active.reads) {
+        const canvas = link("Drawing reads", total(active.canvasIds.length, "report") + " from the page",
+          total(active.reads, "call"), () => rows({ids:active.canvasIds}, 0));
+        canvas.id = "summaryCanvas";
+        view.append(canvas, node("p", "Scripts can hide or imitate reads. A read alone cannot show that a drawing was sent."));
+      } else {
+        view.append(node("p", "No drawing reads were recorded. Other access may go unseen."));
+      }
+      view.append(node("h3", "Request destinations"));
+      const list = node("div", "");
+      list.id = "summaryDestinations";
+      if (!active.requestCount) {
+        view.append(node("p", "No requests were recorded. This does not rule out other activity."));
+      } else {
+        view.append(node("p", "Includes failed and cached requests. A company match cannot tell us what arrived or how it was used."));
+        for (const item of active.destinations) {
+          const label = [item.company ? "May involve " + item.company : "No company match"];
+          if (item.area !== "Unresolved") label.push(item.area + " possible");
+          else if (item.resource) label.unshift(item.resource[0].toUpperCase() + item.resource.slice(1));
+          const button = link(item.host, label.join(" · "), total(item.ids.length, "request"), () => rows(item, 0));
+          button.dataset.host = item.host;
+          list.append(button);
+        }
+        view.append(list);
+      }
+      view.append(node("p", (active.requestCount ? "Open a request for evidence and tab block options. " : "") +
+        "For field or audio checks, go back and open Trace.", "summary-help"));
+      if (restore) {
+        const target = restore.host ? [...list.children].find(b => b.dataset.host === restore.host) : $("summaryCanvas");
+        target.focus();
+      }
+    }
+
+    function rows(item, start, restore) {
+      group = item;
+      offset = start;
+      selected = null;
+      show(item.host ? "Requests to " + item.host : "Drawing reads", true);
+      const view = panel("summaryRows");
+      const ids = item.ids.slice().reverse();
+      const events = new Map(getState().events.map(e => [e.id, e]));
+      const end = Math.min(ids.length, start + pageSize);
+      view.append(node("strong", (start + 1) + "–" + end + " of " + ids.length + " · Newest first"),
+        node("p", item.host ? "Choose a request to see what the browser observed and what remains unknown." :
+          "Each activity row can include several calls. No pixels were recorded."));
+      for (const id of ids.slice(start, end)) {
+        const event = events.get(id);
+        const title = item.host ? event.method + " " + resource(event.type) : event.api + " · " + event.host;
+        const label = item.host ? outcome(event) : total(event.count, "call");
+        const button = link(title, label, "Activity " + id, () => openRow(id, button).catch(fail));
+        button.dataset.id = id;
+        view.append(button);
+      }
+      if (ids.length > pageSize) {
+        const nav = node("div", "", "summary-pages");
+        for (const [label, index] of [["Previous", start - pageSize], ["Next", end]]) {
+          const button = node("button", label);
+          button.id = "summary" + label;
+          button.disabled = index < 0 || index >= ids.length;
+          button.onclick = () => rows(item, index);
+          nav.append(button);
+        }
+        view.append(nav);
+      }
+      if (restore) view.querySelector('[data-id="' + restore + '"]').focus();
+      else view.querySelector("[data-id]").focus({preventScroll:true});
+    }
+
+    async function openRow(id, button) {
+      const latest = await read(button);
+      if (!latest || !button.isConnected) return;
+      selected = id;
+      detail(latest.events.find(e => e.id === id));
+    }
+
+    function back() {
+      if (!group) return false;
+      if (selected) rows(group, offset, selected);
+      else {
+        overview(group);
+        group = null;
+      }
+      return true;
+    }
+    function tabClosed() {
+      // A standalone popup can outlive its target. Leave no route back into
+      // that tab's controls or old timeline, even via Escape or a late read.
+      show("Tab closed");
+      $("settings").disabled = $("back").hidden = true;
+      $("activity").replaceChildren();
+      entry.onclick = null;
+      const message = node("p", "Open the shield on another page.");
+      message.setAttribute("role", "status");
+      $("content").append(message);
+    }
+    return {home, back, close, check, read, tabClosed};
+  }
+
   function observation(event, decision) {
     const answers = RequestEvidence.explain(event);
     if (decision && event.action === "block") {
@@ -694,14 +947,14 @@
   }
 
   const extension = globalThis.browser ?? globalThis.chrome;
-  function watchTab(tabId, update) {
+  function watchTab(tabId, update, closed) {
     window.addEventListener("focus", update);
     extension.permissions.onAdded.addListener(update);
     extension.permissions.onRemoved.addListener(update);
     extension.tabs.onUpdated.addListener((id, changes) => {
       if (id === tabId && (changes.status || changes.url)) update();
     });
-    extension.tabs.onRemoved.addListener(id => { if (id === tabId) update(); });
+    extension.tabs.onRemoved.addListener(id => { if (id === tabId) closed(); });
   }
   function privacyTools(content, button, paragraph) {
     paragraph(content, "Local history", "Only snapshots you choose to save in Inspect go into local history. Anyone using this browser profile can read them. Open history to review or delete them.");
@@ -754,6 +1007,7 @@
 
   const privacy = "Receipts can include initiating and destination hosts, times, preparation to send, response starts, outcomes and fixed endpoint labels. They exclude paths, queries, cookies, request bodies and browser request IDs.";
   globalThis.PopupInsights = Object.freeze({
+    shieldSummary, summaryCurrent, pageReview,
     row, timeline, detail, refreshDetail, bindInspect, bindTrace, stopTrace, clearActivity, resource, privacy, privacyTools, tabControls, watchTab, pickerCurrent, protectionCheck
   });
 })();

@@ -25,6 +25,18 @@ async function startProbe(trace) {
   timing = await trace.evaluateHandle(installActionProbe);
 }
 
+async function finishProbe(label) {
+  const {lead, clocks, originalClock} = await timing.evaluate(p =>
+    ({lead:p.finish(), clocks:p.clocks, originalClock:p.originalClock}));
+  if (lead) {
+    console.log("Stage 12 future lead", label, lead);
+    console.log("Stage 12 clocks", label, "wall", clocks.wall, "monotonic", clocks.monotonic);
+    if (label === "injected") assert.equal(clocks.wall, "replaced");
+  }
+  assert(originalClock, "Trace clock was not restored");
+  return lead;
+}
+
 async function restoreHook(handle) {
   try { await handle.evaluate(p => p.restore()); }
   finally { await handle.dispose(); }
@@ -188,8 +200,7 @@ try {
         null, {polling:100, timeout:14000});
       // Only emit known reasons, never copy page or assertion text into CI.
       const status = await trace.innerText("#actionStatus");
-      const lead = await timing.evaluate(p => p.finish());
-      if (lead) console.log("Stage 12 future lead", scenario, "period", i + 1, lead);
+      const lead = await finishProbe(scenario + " period " + (i + 1));
       for (const [reason, message] of [
         ["future", "A request appeared to start after it was received."],
         ["invalid", "The browser did not supply a usable request start time."],
@@ -269,9 +280,7 @@ try {
     } finally {
       await restoreHook(restore);
     }
-    const lead = await timing.evaluate(p => p.finish());
-    assert(lead, "Missing injected future-start diagnostic");
-    console.log("Stage 12 future lead injected", lead);
+    assert(await finishProbe("injected"), "Missing injected future-start diagnostic");
     assert.doesNotMatch(await trace.innerText("#actionResults"), /Only in action period/);
     assert.deepEqual(await trace.locator("#actionResults article strong").allInnerTexts(), ["Inconclusive", "Inconclusive"]);
     console.log("Verified Stage 12 injected future start withdrew both findings.");
