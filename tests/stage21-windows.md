@@ -35,6 +35,8 @@ Verified Stage 12 fresh clean comparison after injection.
 
 The first injection tests a late warning after results appear. The driver closes the first browser, starts a second process with a pristine profile and verifies the same browser and extension versions. The second injection introduces a single 1 ms lead in Quiet 2 and checks that Trace stops before offering the action. The driver inspects the unassigned row and uses the restart button. The final comparison must then pass all three periods with the original clock and fresh observations.
 
+Distinguish startup failures from evidence failures. Initial navigation in the full Chromium suite and worker discovery and navigation at Stage 12 startup have a 30-second allowance. Once Trace starts, each observation period still lasts 10 seconds. A job that stops during startup cannot count as a completed comparison.
+
 If any ordinary control reports a lead, record the period, size range and [clock labels](../docs/stage-21-timing.md). Even a 1 ms lead invalidates a clean comparison. Keep these failures separate from the two deliberate injections and from the five-pass URL query exercise.
 
 Count a clean pair only when all 16 jobs pass on their first attempts. Retain the original job links for failures, cancellations and any later retries. A retry cannot replace an independent matrix.
