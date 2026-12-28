@@ -513,7 +513,62 @@ test("a one-tick future start withdraws a displayed result without adding a link
   webRequest.onBeforeRequest.fire(hit(4, trial.address(3), {timeStamp:1501.000}));
   assert.match(text(ui.repeatResults), /Inconclusive/);
   assert.doesNotMatch(text(ui.repeatResults), /Address followed the changes|View row 4/);
+  assert(!ui.repeatTiming.hidden);
+  assert.doesNotMatch(ui.repeatWarning.textContent, /During pass/);
   ui.stop.onclick();
+  assert(ui.repeatTiming.hidden);
+  assert.equal(ui.repeatWarning.textContent, "");
+});
+
+test("one tick ahead offers a fresh trial immediately in both address tests, without extending the watch", async () => {
+  let now = 1000;
+  Date.now.mock.mockImplementation(() => now);
+  for (const baseline of [false, true]) {
+    const first = await RepeatTest.prepare(baseline), next = await RepeatTest.prepare(baseline);
+    const trials = [first, next];
+    const {ui,webRequest,timers} = await view({prepare:async () => trials.shift(), sampleMode:async () => "standard"});
+    await ui[baseline ? "baseline" : "repeat"].onclick();
+    await flush();
+    const [expiry] = timers;
+    assert(expiry && ui.repeatTiming.hidden);
+    ui.startPass.onclick();
+    now += 30;
+    webRequest.onBeforeRequest.fire(hit(1, first.address(1), {timeStamp:now + 0.999}));
+    assert(ui.repeatTiming.hidden);
+    now += 30;
+    ui.endPass.onclick();
+    now += 30;
+    ui.startPass.onclick();
+    now += 30;
+    webRequest.onBeforeRequest.fire(hit(2, first.address(2), {timeStamp:now + 1}));
+    assert(!ui.repeatTiming.hidden);
+    assert.match(ui.repeatWarning.textContent, /Inconclusive.*During pass 2/);
+    assert.doesNotMatch(ui.repeatWarning.textContent, /@|te-|https:/);
+    assert.equal(trials.length, 1, "no automatic restart");
+    ui.restartRepeat.onclick();
+    assert.equal(first.address(1) + first.address(2), "");
+    assert.equal(ui.repeatAddress.value, "");
+    await flush();
+    assert(timers.has(expiry));
+    assert(ui.repeatTiming.hidden && ui.repeatResults.hidden);
+    assert.equal(ui.repeatWarning.textContent, "");
+    assert.equal(ui.events.children.length, 0);
+    assert.equal(ui.repeatAddress.value, next.address(1));
+    assert.match(ui.passStatus.textContent, /Pass 1 .*Ready/);
+    ui.restartRepeat.onclick();
+    assert.equal(ui.repeatAddress.value, next.address(1));
+    ui.stop.onclick();
+    assert.equal(timers.size, 0);
+  }
+});
+
+test("an invalid receipt clock cannot produce an assigned repeat observation", async () => {
+  const {log,trial} = await experiment({requestNow:() => NaN});
+  log.beginPass();
+  log.network(hit(1, trial.address(1)), "start");
+  assert.equal(log.timingReason, "clock");
+  assert.equal(log.observation(1), undefined);
+  assert.equal(log.futureStart, false);
 });
 
 test("Clear cannot revive a watch that has lost website access", async () => {

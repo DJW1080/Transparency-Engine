@@ -30,13 +30,13 @@ A separate local check with seven destinations passed in all three browsers. It 
 
 ## Packages
 
-The 502 JavaScript tests and 52 Python tests passed. Firefox lint reported zero errors, warnings or notices. The [candidate checks](../tests/candidate.py) compared each build with its source and the verified 0.21.0 reference ZIP. Two further builds matched the candidate bytes. Manifest differences are limited to the version. The map uses the existing browser events, permission set, tab controls and signed report format.
+The 507 JavaScript tests and 55 Python tests passed. Firefox lint reported zero errors, warnings or notices. The [candidate checks](../tests/candidate.py) compared each build with its source and the verified 0.21.0 reference ZIP. Two further builds matched the candidate bytes. Manifest differences are limited to the version. The map uses the existing browser events, permission set, tab controls and signed report format.
 
 | Unsigned ZIP | Files | SHA-256 |
 | --- | ---: | --- |
-| [Firefox](../output/transparency-engine-0.22.0-firefox.zip) | 51 | `2d4a89fc1bc7a2469d6f63bf058bb90ddc767efc6034eea214373376145bfadc` |
-| [Chrome](../output/transparency-engine-0.22.0-chrome.zip) | 58 | `d73e8c5c70286d606bebf0e099fd147df642a525802eaf1a96491974b0579908` |
-| [Edge](../output/transparency-engine-0.22.0-edge.zip) | 58 | `d986040d9015bb9ab577154b3465d8ed3a53710d96ee206e5cf54aa28d3afcb6` |
+| [Firefox](../output/transparency-engine-0.22.0-firefox.zip) | 51 | `f290e4a333773e6e7382a6c6e3ae47ca71e6fae43f8fbf6da2de7fb7dffb993f` |
+| [Chrome](../output/transparency-engine-0.22.0-chrome.zip) | 58 | `197a754dcdd71f456cca9ac3cc1a91160ff70d1fc0944700d506791f0996b8af` |
+| [Edge](../output/transparency-engine-0.22.0-edge.zip) | 58 | `c408b01c19a7f99123c18d016a9d427111d560a1af915f79fd3a4eef1608b7e9` |
 
 ## Reproduction
 
@@ -56,34 +56,20 @@ python3 -B tests/stage21.py --browser all
 python3 -B tests/firefox.py --addon output/transparency-engine-0.22.0-firefox.zip --rounds 100
 node tests/chrome.mjs --rounds 100
 node tests/chrome.mjs --edge --rounds 100
+node tests/chrome.mjs --edge --digest-recovery
 ```
 
 ## Windows
 
-**The expanded live map passed all 16 first attempts** on Windows Server 2025. The complete suites passed 15 of 16 on the first attempt. [Run 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191) finished 8/8 after one Edge retry. [Run 2](https://github.com/DJW1080/Transparency-Engine/actions/runs/52332412182) passed 8/8 without a retry.
+Two new runs of the [Windows workflow](../.github/workflows/stage-22-windows.yml) are pending for the revised 0.22.0 packages. The [initial builds and results](https://github.com/DJW1080/Transparency-Engine/blob/30f8e95d86801c52453d611eee3f20b528cf4e27/docs/stage-22-validation.md#windows) remain available with their original hashes.
 
-The [first run](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191/attempts/1) tested [260a2ce](https://github.com/DJW1080/Transparency-Engine/commit/260a2cec4e9fa7e7f4a3ec194fafd240f616f087). The [second run](https://github.com/DJW1080/Transparency-Engine/actions/runs/52332412182/attempts/1) tested [6572dd4](https://github.com/DJW1080/Transparency-Engine/commit/6572dd49b6fb842c04aa6f2e2c446e51bda78d3a) on fresh runners. The [only change](https://github.com/DJW1080/Transparency-Engine/compare/260a2cec4e9fa7e7f4a3ec194fafd240f616f087...6572dd49b6fb842c04aa6f2e2c446e51bda78d3a) was the [test checklist](../tests/stage22-windows.md). All 16 original jobs matched the three [package hashes](#packages) and rebuilt their target ZIP twice with identical bytes.
+### Edge 159 timing recovery
 
-| Browser on Windows | Configuration | Run 1, first attempt | Run 2, first attempt |
-| --- | --- | --- | --- |
-| Firefox 162.0 | Current | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191/job/161844072866) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52332412182/job/161854597355) |
-| Firefox 140.0 | Minimum | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191/job/161844072763) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52332412182/job/161854597611) |
-| Firefox 153.0 | Document identity boundary | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191/job/161844072973) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52332412182/job/161854597390) |
-| Chrome for Testing 159.0.8154.112 | Current | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191/job/161844072916) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52332412182/job/161854597411) |
-| Chrome for Testing 145.0.7632.117 | Minimum | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191/job/161844072721) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52332412182/job/161854596761) |
-| Microsoft Edge 159.0.4402.55 | Current | [Failed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191/job/161844072893) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52332412182/job/161854597210) |
-| Microsoft Edge 145.0.3800.97 | Minimum | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191/job/161844072799) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52332412182/job/161854597412) |
-| Microsoft Edge 159.0.4402.55 | Pinned 159 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191/job/161844072238) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52332412182/job/161854597367) |
+In the [original Windows job](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191/job/161844072893), the three-pass address test saw a start time later than receipt in pass 1. It continued in the same process after five usable samples, even though 19 of 49 readings were suspect. The same example encountered a second warning in pass 3. The original logs cannot establish the clock difference or its cause.
 
-### What the runs covered
+- **In the extension**, a start even one whole millisecond after receipt remains unassigned. Affected results stay **Inconclusive**. Both address tests now show the warning immediately, including the pass that was open at receipt. **Clear rows and restart** erases the rows and rotates the addresses without extending the five-minute watch. No action is automatically repeated.
+- **In the Chrome and Edge test driver**, the three-pass and five-pass suites now start in separate browser processes with empty profiles. Before opening a watch, the driver requires ten consecutive usable timestamp samples within 60 attempts on a separate loopback tab. No probe enters a pass or carries a test address. These checks run only in the test driver.
+- A real timing warning must still yield **Inconclusive**. Before the one permitted fresh trial the driver closes the affected browser and checks the replacement clock. A second warning for that example fails the job. A wrong conclusion, missing request or receiver mismatch fails immediately. The separately injected five-pass fault checks restart within the same watch.
+- The [test probe](../tests/stage12-probe.mjs) records a range for the first lead, which clock function was active and how a later monotonic reading compared with the original observation. Only fixed labels and counts enter the public diagnostics. No clock correction or tolerance is applied.
 
-- Both sets of eight jobs checked the expanded map, keyboard navigation, live arrivals, replay, redirects, tab blocking and undo, clearing and source tab closure. The [map exercise](../tests/stage22.py) also required eight arrivals at the local receiver. The native toolbar and **Expand** checks ran separately on Linux.
-- The initial jobs completed **808 protection cycles**. Each run covered 102 in Firefox, 101 in Chrome and 201 in Edge. The first Edge failure occurred after its 100 cycles. The total excludes the extra 100 from its retry.
-- All 16 jobs passed the page summary and action checks. Firefox 140 kept comparisons inconclusive where document identity was unavailable. Both pinned Edge jobs also passed the separate test with a deliberately interrupted five-pass comparison.
-- Every configuration passed the independent observer's 24 cases and 21 receiver checks in both runs, including the retry for current Edge in run 1.
-
-### Edge 159 timing warning
-
-[Current Edge in run 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191/job/161844072893) passed the map, then encountered two timing warnings in the three-pass address query test. In the first trial, pass 1 recorded a request start later than its receipt. The driver took 49 local samples to obtain five consecutive usable timestamps. It counted 19 future or invalid starts. The fresh trial recorded another future start in pass 3. Trace returned **Inconclusive** both times. The [test stopped](https://github.com/DJW1080/Transparency-Engine/blob/260a2cec4e9fa7e7f4a3ec194fafd240f616f087/tests/chrome.mjs#L1159-L1181) because the same example had two timing gaps.
-
-The [retry on the same commit](https://github.com/DJW1080/Transparency-Engine/actions/runs/52329352191/job/161849959717) and [current Edge in run 2](https://github.com/DJW1080/Transparency-Engine/actions/runs/52332412182/job/161854597210) passed without that warning. The logs do not establish the cause or size of the clock difference. The [two-run repeatability goal](../tests/stage22-windows.md) remains open because one job needed a retry.
+On Linux, the installed Edge 159 test rejected a deliberate clock mismatch in pass 3, restarted with fresh addresses and completed five new passes. A separate local simulation imposed a 1 ms lead in the three-pass query test. One warning led to a fresh process that passed all 24 observations and 21 receiver checks. Injecting the lead again in that process correctly failed the test.

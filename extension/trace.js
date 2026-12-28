@@ -170,14 +170,28 @@
     results.append(make("p","Check a separate receiver record for arrival. Forwarding, later access, retention or sale need independent evidence."));
     results.hidden = false;
   }
+  function showRepeatTiming(log) {
+    const warning = $("repeatWarning");
+    $("repeatTiming").hidden = !log?.futureStart;
+    if (!log?.futureStart) {
+      warning.textContent = "";
+      return;
+    }
+    const when = log.futurePass ? "During pass " + log.futurePass + ", the browser" : "The browser";
+    const message = "Inconclusive. " + when + " reported a start time later than the time Trace received the request. " +
+      "Trace left it unassigned. More passes cannot resolve this. Restarting replaces both test addresses " +
+      "and keeps the original time limit. Trace won’t repeat your action.";
+    if (warning.textContent !== message) warning.textContent = message;
+  }
   function showPass(log) {
+    showRepeatTiming(log);
     const pass = log?.pass;
     const controlled = log?.sequence.length === 5;
     const plan = $("passPlan");
     plan.hidden = !controlled;
     plan.replaceChildren();
     $("quickSequence").hidden = controlled;
-    $("passGuide").hidden = !controlled || !pass;
+    $("passGuide").hidden = !controlled || !pass || log.futureStart;
     $("passGuide").textContent = controlled && pass ? guidance[pass-1] : "";
     if (controlled) {
       const times = log.durations;
@@ -1250,8 +1264,12 @@
             const hadGap = log.timingGap;
             const hadIdentity = !repeat && !action && !log.missingId;
             const priorGap = action?.gap;
-            const hadFutureStart = action?.futureStart;
+            const hadFutureStart = action?.futureStart ?? log.futureStart;
             const added = log.network(d,phase);
+            if (repeat && !hadFutureStart && log.futureStart) {
+              showRepeatTiming(log);
+              $("passGuide").hidden = true;
+            }
             // A missing identity can rule out a finding without adding a row.
             if (action && phase === "start" && session.started && session.step !== "declined") {
               if (session.step === "results") {
@@ -1325,6 +1343,7 @@
     sampleMode(watch);
     showPass(watch.log);
     if (watch.log.finished) checkResults(watch);
+    else if (watch.log.futureStart) $("restartRepeat").focus();
     else $("selectRepeat").focus();
   };
   $("stop").onclick = () => stop("Stopped and erased this trace.");
@@ -1342,6 +1361,9 @@
     render();
   }
   $("clear").onclick = clearRows;
+  $("restartRepeat").onclick = () => {
+    if (watch?.repeat && watch.log?.futureStart && !$("repeatTiming").hidden) clearRows();
+  };
   $("restartAction").onclick = () => {
     if (watch?.action?.futureStart && !$("restartAction").hidden) clearRows();
   };

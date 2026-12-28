@@ -35,6 +35,9 @@ input {margin:0;width:17px;height:17px;accent-color:var(--blue)}
 #passPlan li[data-done] {border-color:#95c8bc;color:#075447;background:#dcf5ed}
 #passPlan li[aria-current] {color:white;background:#086459;border-color:#086459;outline:2px solid currentColor;outline-offset:-4px}
 #passGuide {color:#075447;font-weight:600}
+#repeatTiming {margin:12px 0;padding:12px 16px;border-left:4px solid #ad5b06;background:#fff5dc;color:#633600}
+#repeatWarning {margin:0 0 10px}
+#restartRepeat {max-width:100%;white-space:normal}
 .controlledSummary {font-weight:650;color:#13344c}
 #repeatResults article[data-result="variable"] h3 {color:#864209}
 #repeatResults article:is([data-result="literal"],[data-result="sha256"]) h3 {color:#075e54}

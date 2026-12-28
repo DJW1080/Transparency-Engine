@@ -111,6 +111,19 @@ CHROMIUM_TIMING = (
     "Verified Stage 12 quiet restart after injected 1ms lead.",
     "Verified Stage 12 fresh clean comparison after injection."
 )
+REPEAT_RESULT = "Repeat a test passed 24 live observations, 21 receiver checks, signed evidence separation and erasure."
+BASELINE_RESULT = "Baseline passed 25 live passes, 24 receiver checks, signed evidence separation and erasure."
+CHROMIUM_REPEATS = (
+    "Verified fresh ABA browser profile.", REPEAT_RESULT,
+    "Verified fresh AABBA browser profile.", BASELINE_RESULT,
+)
+DIGEST_RECOVERY = (
+    "Verified injected timing gap was inconclusive.",
+    "Verified repeat restart with fresh addresses.",
+    "Verified digest timing gap and five fresh SHA-256 passes.",
+)
+REPEAT_PASS = r"(?:ABA [123]|AABBA [1-5])"
+LEAD_RANGE = r"(?:1ms|2-5ms|6-20ms|over20ms)"
 MONOTONIC_RELATION = r"(?:before-receipt|at-receipt|between|at-start|after-start|unavailable)"
 MILESTONES = {
     "Testing fixture and browser launch", "Testing extension worker shutdown", "Testing receipt download completion",
@@ -120,8 +133,9 @@ MILESTONES = {
     "Testing nested frame and revisit", "Testing browser shutdown", "Testing relaunch with the same profile",
     "Testing popup after restart", "Testing Strict mode and session rules after restart", "Testing profile cleanup",
     "Testing real timing warning before digest injection.", "Testing injected timing warning.",
-    "Testing real timing warning.", "Verified injected timing gap was inconclusive.",
-    "Verified real timing gap was inconclusive.", "Verified digest timing gap and five fresh SHA-256 passes.",
+    "Testing real timing warning.", "Verified real timing gap was inconclusive.",
+    *DIGEST_RECOVERY,
+    *CHROMIUM_REPEATS,
     *CHROMIUM_TIMING,
     *TRACE_REVIEW.values(),
     *WATCH_DESTINATIONS.values(),
@@ -129,8 +143,6 @@ MILESTONES = {
     *PAGE_ACTIVITY.values(),
     *PAGE_SUMMARY.values(),
     *LIVE_MAP.values(),
-    "Repeat a test passed 24 live observations, 21 receiver checks, signed evidence separation and erasure.",
-    "Baseline passed 25 live passes, 24 receiver checks, signed evidence separation and erasure.",
     "Strict persisted after a browser restart.",
     "Cached Back and Forward produced fresh, partial timelines with correct signed attribution.",
     "Tab block and signed attribution verified after HTTP 204 and cached Back and Forward."
@@ -145,12 +157,13 @@ def report(line):
             re.fullmatch(r"Verified Stage 14 (?:chrome|edge|firefox) destination investigation and guided undo", line) or
             re.fullmatch(r"History save (?:stored|busy|empty|error|ready|unknown)", line) or
             re.fullmatch(r"History comparison (?:open|focus|options|selectA|selectB|row|back) failed", line) or
-            re.fullmatch(r"Repeat gap (?:ABA [123]|AABBA [1-5]) (?:invalid|future|boundary|late|clock)", line) or
+            re.fullmatch(rf"Repeat gap {REPEAT_PASS} (?:invalid|future|boundary|late|clock)", line) or
+            re.fullmatch(rf"Repeat clock {REPEAT_PASS} lead {LEAD_RANGE} "
+                         rf"wall (?:original|replaced) monotonic {MONOTONIC_RELATION}", line) or
             re.fullmatch(r"Observer failure (?:launch|worker|ready|page|report|process) (?:timeout|driver|parse|exit)", line) or
             re.fullmatch(r"Observer fixture (?:(?:inline|incomplete|report|invalid) pass 0 setup|"
                          r"(?:fetch|status|operation) pass [123] (?:readOnly|unrelated|query|digest|post|noRead|independent|otherEncoding))", line) or
-            re.fullmatch(r"Stage 12 future lead (?:(?:shop|empty|declined|controls) period [123]|injected) "
-                         r"(?:1ms|2-5ms|6-20ms|over20ms)", line) or
+            re.fullmatch(rf"Stage 12 future lead (?:(?:shop|empty|declined|controls) period [123]|injected) {LEAD_RANGE}", line) or
             re.fullmatch(r"Stage 12 clocks (?:(?:shop|empty|declined|controls) period [123]|injected) "
                          r"wall (?:original|replaced) monotonic " + MONOTONIC_RELATION, line) or
             re.fullmatch(r"Stage 12 control (?:shop|empty|declined|controls) period [123]", line) or
@@ -158,7 +171,8 @@ def report(line):
             re.fullmatch(r"Verified Stage 13 (?:chrome|edge|firefox) saved destination search", line) or
             re.fullmatch(r"Verified Stage 12 (?:chrome|edge|firefox) (?:limited|full) comparison", line) or
             re.fullmatch(r"Testing Stage 12 real timing warning (?:future|invalid|late|boundary|clock|timer)", line) or
-            re.fullmatch(r"Testing timestamp recovery over [0-9]{1,2} loopback requests with [0-9]{1,2} future or invalid starts", line) or
+            re.fullmatch(r"Testing timestamp readiness over (?:[1-5][0-9]|60) loopback requests with "
+                         r"(?:[0-9]|[1-5][0-9]|60) future or invalid starts", line) or
             re.fullmatch(r"Testing (?:ABA|AABBA) (?:query|digest|noRead|independent|readOnly|unrelated|post|otherEncoding|variable)", line) or
             re.fullmatch(r"Verified 0 / 2 / 0 at the server across (?:100|1) cycle\(s\)\.", line) or
             re.fullmatch(r"Checked 0, 1, 0 image requests at the local server over (?:100|1) round\(s\)", line) or
@@ -335,7 +349,7 @@ def verify_stage12(browser, track, log, saved=None):
         if re.search(r"Verified Stage 12|Stage 12 (?:future lead|clocks|real timing warning|eviction)", line):
             events.append(line)
     if browser != "firefox":
-        if not events or not re.fullmatch(r"Stage 12 future lead injected (?:1ms|2-5ms|6-20ms|over20ms)", events[0]):
+        if not events or not re.fullmatch(rf"Stage 12 future lead injected {LEAD_RANGE}", events[0]):
             raise ValueError("Missing injected future start measurement")
         lead = lines.index(events[0])
         if len(events) < 2 or lines[lead + 1] != events[1] or not re.fullmatch(
@@ -347,6 +361,28 @@ def verify_stage12(browser, track, log, saved=None):
         events = events[end:]
     if events != [f"Verified Stage 12 {browser} {expected} comparison"]:
         raise ValueError("Missing, mixed or incorrect Stage 12 comparison result")
+
+
+def verify_repeats(browser, log):
+    # Only the full Chromium run opens a separate profile per sequence.
+    expected = (REPEAT_RESULT, BASELINE_RESULT) if browser == "firefox" else CHROMIUM_REPEATS
+    events = []
+    for line in log.splitlines():
+        if re.search(r"Verified fresh |Repeat a test passed|Baseline passed", line):
+            events.append(line)
+        if browser != "firefox" and line.startswith(("Testing ABA ", "Testing AABBA ")):
+            required = 1 if line.startswith("Testing ABA ") else 3
+            if len(events) != required or events[-1] != expected[required - 1]:
+                raise ValueError("Address trial outside its fresh browser profile")
+    if tuple(events) != expected:
+        raise ValueError("Missing, duplicate or misordered repeat profiles or results")
+
+
+def verify_digest_recovery(log):
+    events = tuple(line for line in log.splitlines() if re.search(
+        r"Verified (?:injected timing gap|repeat restart|digest timing gap)", line))
+    if events != DIGEST_RECOVERY:
+        raise ValueError("Expected one inconclusive injection, fresh address restart and completed digest test")
 
 
 def verify_observer(browser, track, log):
@@ -431,10 +467,7 @@ def main():
                   else f"Verified 0 / 2 / 0 at the server across {rounds} cycle(s).")
         if cycles not in log.splitlines():
             raise ValueError("Missing requested protection cycles")
-        if "Repeat a test passed 24 live observations, 21 receiver checks" not in log:
-            raise ValueError("Missing repeat results")
-        if "Baseline passed 25 live passes, 24 receiver checks" not in log:
-            raise ValueError("Missing controlled test results")
+        verify_repeats(browser, log)
         if browser == "edge" and "Testing AABBA query" not in log.splitlines():
             raise ValueError("Missing Edge five-pass query exercise")
         legacy = browser == "firefox" and args.track == "minimum"
@@ -452,8 +485,7 @@ def main():
         if args.track == "edge-159":
             recovery = run(*driver, "--digest-recovery")
             verify_version(browser, args.track, recovery)
-            if "Verified digest timing gap and five fresh SHA-256 passes." not in recovery:
-                raise ValueError("Missing digest timing regression results")
+            verify_digest_recovery(recovery)
         check_observer(browser, args.track)
         print("Automated checks passed", browser, args.track, rounds, "cycle(s)")
 

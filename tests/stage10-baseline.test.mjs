@@ -155,6 +155,109 @@ test("the test probe reports the attempted pass without reassigning queued or re
   assert.equal(TraceLog, original);
 });
 
+async function repeatWatch(probe, baseline = false) {
+  const log = TraceLog.create({tabId:5,documentId:"current",browser:"Chrome",repeat:true});
+  log.attachTrial(await RepeatTest.prepare(baseline));
+  probe?.begin();
+  assert(log.beginPass());
+  let serial = 0;
+  const send = (timeStamp, extra = {}) => log.network({tabId:5,frameId:0,documentId:"current",
+    requestId:String(++serial),method:"GET",type:"xmlhttprequest",timeStamp,
+    url:"https://shop.test/?private=" + encodeURIComponent(log.currentAddress()),...extra}, "start");
+  return {log, send};
+}
+
+test("a repeat diagnostic keeps only labels and records clock identity before restoration", async t => {
+  const probe = installRepeatProbe();
+  t.after(() => probe.restore());
+  assert.equal(probe.diagnostic(), null);
+  const {log, send} = await repeatWatch(probe);
+  const original = Date.now;
+  const start = Date.now() + 60000;
+  assert(!send(start, {frameId:1}));
+  assert.equal(probe.diagnostic(), null);
+  assert(send(start));
+  assert.equal(log.observation(1), undefined);
+  assert.deepEqual(probe.gap(), {pass:1, reason:"future"});
+  assert.equal(probe.diagnostic().lead, "over20ms");
+  assert.equal(probe.diagnostic().wall, "original");
+  log.clear();
+  assert.equal(probe.diagnostic(), null);
+  log.attachTrial(await RepeatTest.prepare(true));
+  probe.begin();
+  assert(log.beginPass());
+  try {
+    Date.now = () => original() - 5000;
+    assert(send(original()));
+  } finally { Date.now = original; }
+  const diagnostic = probe.diagnostic();
+  assert.equal(diagnostic.wall, "replaced");
+  assert.equal(diagnostic.lead, "over20ms");
+  assert.deepEqual(Object.keys(diagnostic).sort(), ["lead","monotonic","wall"]);
+  assert.doesNotMatch(JSON.stringify([probe.gap(), diagnostic]), /private|shop|example|[0-9]{3}|te-/);
+  log.erase();
+  assert.equal(probe.diagnostic(), null);
+  probe.restore();
+  assert.equal(probe.diagnostic(), null);
+});
+
+test("the repeat probe buckets the first lead using the exact receipt reading without extra wall samples", async t => {
+  let now = 1000;
+  t.mock.method(Date, "now", () => now++);
+  const plain = await repeatWatch();
+  now = 1200;
+  plain.send(1201.9);
+  const after = now;
+  const original = performance;
+  t.after(() => { globalThis.performance = original; });
+  const probe = installRepeatProbe();
+  t.after(() => probe.restore());
+  for (const [lead, bucket, elapsed, order] of [
+    [1,"1ms",199.9,"before-receipt"], [2,"2-5ms",200.9,"at-receipt"],
+    [5,"2-5ms",201.9,"between"], [6,"6-20ms",206.9,"at-start"],
+    [20,"6-20ms",221,"after-start"], [21,"over20ms",NaN,"unavailable"],
+    [5000,"over20ms",null,"unavailable"]
+  ]) {
+    now = 1000;
+    const {log, send} = await repeatWatch(probe);
+    const samples = [];
+    globalThis.performance = {timeOrigin:1000, now() {
+      samples.push(log.timingReason);
+      if (elapsed === null) throw Error("private clock information");
+      return elapsed;
+    }};
+    now = 1100;
+    send(1100.99);
+    assert.equal(log.observation(1).pass, 1);
+    assert.equal(probe.diagnostic(), null);
+    now = 1200;
+    send(1200.9 + lead);
+    assert.equal(now, after);
+    assert.equal(log.observation(2), undefined);
+    send(50000);
+    assert.deepEqual(samples, ["future"]);
+    assert.deepEqual(probe.diagnostic(), {lead:bucket, wall:"original", monotonic:order});
+    assert.deepEqual(probe.gap(), {pass:1, reason:"future"});
+    globalThis.performance = original;
+  }
+});
+
+test("a later future start adds a diagnostic without overwriting the first repeat gap", async t => {
+  const probe = installRepeatProbe();
+  t.after(() => probe.restore());
+  const first = await repeatWatch(probe, true);
+  first.send(NaN);
+  assert.equal(probe.diagnostic(), null);
+  first.send(Date.now() + 60000);
+  assert.deepEqual(probe.gap(), {pass:1, reason:"invalid"});
+  assert.equal(probe.diagnostic().lead, "over20ms");
+  const next = await repeatWatch(probe);
+  assert.equal(probe.diagnostic(), null);
+  next.send(Date.now() + 60000);
+  probe.restore();
+  assert.equal(probe.diagnostic(), null);
+});
+
 test("a missing document cannot masquerade as baseline variation",async t => {
   const {log} = await exercise(t,(log,pass,address,request) => {
     log.network(request(address,pass === 2 ? {documentId:undefined} : {}),"start");

@@ -35,3 +35,7 @@ Use a separate desktop profile with access to the local test site. These builds 
 The extension retains up to 200 entries per page. Page changes, access changes, clearing or losing the start of a replay can reset the view. Closing the observed tab ends the map. A restricted site or an empty map cannot establish that no traffic occurred.
 
 ![Two redirect steps on the same hostname, shown separately.](screenshots/stage-22-redirect.png)
+
+### If Trace reports a timing problem
+
+During **Repeat a test** or **Start controlled test**, the browser can report a request start later than the time Trace received it. Trace leaves that request unassigned and reports **Inconclusive**. Review the rows before choosing **Clear rows and restart**. This replaces both fictional addresses and keeps the original five-minute deadline. Restart only if it is safe to perform the action again. Trace never sends it for you.

@@ -8,8 +8,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from tools.windows import (ARCHIVES, EDGE_159, check_observer, prepare, report, run, verify_stage12,
-                           verify_stage13, verify_stage14, verify_version)
+from tools.windows import (ARCHIVES, EDGE_159, check_observer, prepare, report, run, verify_digest_recovery,
+                           verify_repeats, verify_stage12, verify_stage13, verify_stage14, verify_version)
 
 CANDIDATE = "0.22.0"
 PREVIOUS = "0.21.0"
@@ -85,6 +85,73 @@ class ObserverReplayTests(unittest.TestCase):
                 run.side_effect = [current, self.pinned + self.result]
                 check_observer("chrome", "current")
         prepare_browser.assert_not_called()
+
+
+class RepeatTimingTests(unittest.TestCase):
+    quick = "Verified fresh ABA browser profile.\n"
+    controlled = "Verified fresh AABBA browser profile.\n"
+    repeat = "Repeat a test passed 24 live observations, 21 receiver checks, signed evidence separation and erasure.\n"
+    baseline = "Baseline passed 25 live passes, 24 receiver checks, signed evidence separation and erasure.\n"
+    injected = "Verified injected timing gap was inconclusive.\n"
+    restart = "Verified repeat restart with fresh addresses.\n"
+    completed = "Verified digest timing gap and five fresh SHA-256 passes.\n"
+
+    def test_chromium_requires_each_fresh_profile_before_its_sequence(self):
+        quick = self.quick + "Testing ABA query\n" + self.repeat
+        controlled = self.controlled + "Testing AABBA digest\n" + self.baseline
+        log = quick + controlled
+        verify_repeats("firefox", self.repeat + self.baseline)
+        for browser in ("chrome", "edge"):
+            verify_repeats(browser, log)
+            warning = "Verified real timing gap was inconclusive.\n" + self.restart + "Testing ABA query\n"
+            verify_repeats(browser, log.replace(self.repeat, warning + self.repeat))
+            for marker in (self.quick, self.repeat, self.controlled, self.baseline):
+                for replacement in ("", marker * 2, "private " + marker, marker.strip() + " private\n"):
+                    with self.subTest(browser=browser, marker=marker, replacement=replacement), self.assertRaises(ValueError):
+                        verify_repeats(browser, log.replace(marker, replacement))
+            for bad in (controlled + quick, self.quick + self.controlled + self.repeat + self.baseline,
+                        "Testing ABA query\n" + log, quick + "Testing AABBA query\n" + controlled,
+                        log.replace("Testing AABBA digest", "Testing ABA digest"), log + "Testing AABBA query\n"):
+                with self.subTest(browser=browser, bad=bad), self.assertRaises(ValueError):
+                    verify_repeats(browser, bad)
+
+    def test_isolated_digest_requires_exactly_one_restart_between_injection_and_success(self):
+        log = self.injected + self.restart + "Testing AABBA digest\n" + self.completed
+        verify_digest_recovery(log)
+        for marker in (self.injected, self.restart, self.completed):
+            for replacement in ("", marker * 2, "private " + marker, marker.strip() + " private\n"):
+                with self.subTest(marker=marker, replacement=replacement), self.assertRaises(ValueError):
+                    verify_digest_recovery(log.replace(marker, replacement))
+        for bad in (self.restart + self.injected + self.completed, self.injected + self.completed + self.restart,
+                    log.replace("injected timing", "real timing")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                verify_digest_recovery(bad)
+
+    def test_repeat_clock_and_recovery_diagnostics_only_forward_fixed_public_labels(self):
+        safe = [self.quick.strip(), self.controlled.strip(), self.restart.strip()]
+        safe += [f"Repeat clock {seq} {n} lead {lead} wall {wall} monotonic {relation}"
+                 for seq in ("ABA", "AABBA") for n in range(1, len(seq) + 1)
+                 for lead in ("1ms", "2-5ms", "6-20ms", "over20ms") for wall in ("original", "replaced")
+                 for relation in ("before-receipt", "at-receipt", "between", "at-start", "after-start", "unavailable")]
+        example = "Repeat clock ABA 1 lead 1ms wall original monotonic at-start"
+        readiness = "Testing timestamp readiness over 10 loopback requests with 0 future or invalid starts"
+        safe.extend([readiness, readiness.replace("10 loopback", "60 loopback")])
+        with redirect_stdout(StringIO()) as output:
+            for line in safe:
+                report(line)
+                report("private " + line)
+                report(line + " me@example.test")
+                report(line + "\nprivate")
+            for bad in ("ABA 0", "ABA 01", "ABA 4", "AABBA 6", "ABB 1", "example.test 1"):
+                report(example.replace("ABA 1", bad))
+            for field in ("1ms", "original", "at-start"):
+                report(example.replace(field, "1797201234567"))
+            report(example.replace("1ms", "2ms"))
+            report(readiness.replace("10 loopback", "61 loopback"))
+            report(readiness.replace("0 future", "123 future"))
+            report("Verified fresh private browser profile.")
+            report("Verified repeat restart with private addresses.")
+        self.assertEqual(output.getvalue().splitlines(), safe)
 
 
 class BrowserVersionTests(unittest.TestCase):

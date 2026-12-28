@@ -63,10 +63,10 @@ async function storeShot(page, name) {
   await page.setViewportSize(size);
 }
 
-async function launch() {
+async function launch(profileDir = profile) {
   // Use the same unpacked directory across restarts. Reinstalling the
   // extension would discard the dynamic rule whose persistence we test.
-  const ctx = await chromium.launchPersistentContext(profile, {
+  const ctx = await chromium.launchPersistentContext(profileDir, {
     channel: values.edge ? "msedge" : "chromium",
     executablePath: values.edge ? process.env.MSEDGE : process.env.CHROMIUM,
     headless: true, acceptDownloads: true,
@@ -84,7 +84,7 @@ async function launch() {
 
 async function extensionWorker(ctx) {
   const predicate = w => w.url().endsWith("/" + manifest.background.service_worker);
-  return ctx.serviceWorkers().find(predicate) || ctx.waitForEvent("serviceworker", { predicate });
+  return ctx.serviceWorkers().find(predicate) || ctx.waitForEvent("serviceworker", { predicate, timeout:30000 });
 }
 
 async function openPopup(ctx, page) {
@@ -946,10 +946,9 @@ async function checkTrace(page, popup, change) {
   console.log("Verified opt-in trace, request comparison, stop, navigation cleanup, synthetic flow cases and alias lifecycle.");
 }
 
-// After a real timing warning, check the browser clock in a separate tab
-// before using our one fresh trial. The loopback counter endpoint takes no
+// Check a new browser before starting the watch. The loopback counter takes no
 // test values. Its requests never enter the watched tab or the pass totals.
-async function checkRecoveryClock(trace, url) {
+async function checkRepeatClock(trace, url) {
   const probe = await trace.context().newPage();
   try {
     await probe.goto(url + "hits");
@@ -983,9 +982,9 @@ async function checkRecoveryClock(trace, url) {
           const result = await clock.evaluate(c => c.counts());
           return result.seen === n && result;
         }, "clock probe observation");
-        if (counts.stable >= 5 || n === 60) {
-          console.log("Testing timestamp recovery over", n, "loopback requests with", counts.ahead, "future or invalid starts");
-          assert(counts.stable >= 5, "Browser timestamps remained uncertain");
+        if (counts.stable >= 10 || n === 60) {
+          console.log("Testing timestamp readiness over", n, "loopback requests with", counts.ahead, "future or invalid starts");
+          assert(counts.stable >= 10, "Browser timestamps remained uncertain");
           return;
         }
         await delay(250);
@@ -1020,16 +1019,40 @@ async function checkRepeatEviction(page, trace, links, verdict) {
   }
 }
 
-async function checkRepeatedAddress(page, popup, change, url, baseline = false) {
+// Separate each sequence from the long-running protection suite and from
+// the other sequence. A real clock gap retires the process before the one
+// permitted fresh trial. A second gap in that example still fails the job.
+async function runAddressSuite(url, version, baseline) {
   const cases = JSON.parse(await readFile("tests/repeat-cases.json", "utf8"));
   const sequence = baseline ? "AABBA" : "ABA";
+  const pending = digestRecovery ? ["digest"] :
+    baseline ? ["query", "digest", "independent", "variable", "post"] : Object.keys(cases);
+  const suite = {cases, sequence, pending, baseline, uncertain:new Set(), secrets:new Set()};
+  while (pending.length) {
+    const ctx = await launch(await mkdtemp(join(temporary, sequence + "-")));
+    try {
+      assert.equal(ctx.browser().version(), version);
+      const page = ctx.pages()[0];
+      await page.goto(url, {timeout:30000});
+      const {popup, change} = await openPopup(ctx, page);
+      assert.equal(await popup.evaluate(() => chrome.runtime.getManifest().version), manifest.version);
+      assert.equal(await (await extensionWorker(ctx)).evaluate(() => BuildTarget.browser), browserName);
+      if (!suite.uncertain.size) console.log("Verified fresh", sequence, "browser profile.");
+      await checkRepeatedAddress(page, popup, change, url, suite);
+    } finally {
+      await ctx.close();
+    }
+  }
+}
+
+async function checkRepeatedAddress(page, popup, change, url, suite) {
+  const {cases, sequence, pending, baseline, uncertain, secrets} = suite;
   const start = baseline ? "#baseline" : "#repeat";
   await page.goto(url + (baseline ? "repeat?passes=5" : "repeat"));
   await popup.reload();
   const trace = await openTool(popup, "#trace", "trace.html");
   const address = trace.locator("#repeatAddress");
   const sha = value => createHash("sha256").update(value).digest("hex");
-  const secrets = new Set();
   function checkClean(value, stored = false) {
     const data = JSON.stringify(value);
     if (stored) assert(!/classification|"pass":|"category":|followed the changes|Same value each time|Baseline varied|"AABBA"/.test(data));
@@ -1043,21 +1066,22 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
   assert(await trace.isVisible(start), sequence + " test unavailable in Trace");
   if (baseline) await storeShot(trace, "baseline-options");
   const timing = await trace.evaluateHandle(installRepeatProbe);
+  await checkRepeatClock(trace, url);
   await trace.click(start);
   await address.waitFor();
   await trace.emulateMedia({media:"print"});
   assert(await trace.isHidden("#live") && await trace.isVisible("#tracePrintNotice"));
   await trace.emulateMedia({media:"screen"});
   assert(await trace.isHidden("#compareBox") && await trace.isHidden("#experiment"));
-  async function clearTrial() {
-    await trace.click("#clear");
+  async function clearTrial(restart = false) {
+    await trace.click(restart ? "#restartRepeat" : "#clear");
     await trace.locator("#startPass:enabled").waitFor();
     assert.equal(await timing.evaluate(p => p.gap()), null);
+    assert.equal(await timing.evaluate(p => p.diagnostic()), null);
+    assert(await trace.isHidden("#repeatTiming"));
+    assert(await address.inputValue() && !secrets.has(await address.inputValue()), "Restart reused a test address");
     assert.equal(await trace.locator("#repeatResults h3,#events .request").count(),0);
   }
-  const pending = digestRecovery ? ["digest"] :
-    baseline ? ["query", "digest", "independent", "variable", "post"] : Object.keys(cases);
-  const uncertain = new Set();
   const timingWarning = "A request start arrived late or its timing was uncertain.";
   while (pending.length) {
     const scenario = pending.shift();
@@ -1069,6 +1093,14 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
       const gap = await timing.evaluate(p => p.gap());
       if (gap && !reported) {
         console.log("Repeat gap", sequence, gap.pass, gap.reason);
+        if (gap.reason === "future") {
+          const {lead, wall, monotonic} = await timing.evaluate(p => p.diagnostic());
+          console.log("Repeat clock", sequence, gap.pass, "lead", lead, "wall", wall, "monotonic", monotonic);
+          assert.equal(wall, inject ? "replaced" : "original");
+          if (inject) assert.equal(lead, "over20ms");
+          assert(await trace.isVisible("#restartRepeat"));
+          assert.match(await trace.innerText("#repeatWarning"), /Inconclusive/);
+        }
         reported = true;
       }
       return gap;
@@ -1175,9 +1207,12 @@ async function checkRepeatedAddress(page, popup, change, url, baseline = false) 
       console.log(inject ? "Verified injected timing gap was inconclusive." : "Verified real timing gap was inconclusive.");
       assert(!uncertain.has(scenario),"The same example had two timing gaps");
       uncertain.add(scenario);
-      await checkRecoveryClock(trace, url);
-      await clearTrial();
+      await clearTrial(gap.reason === "future");
+      if (gap.reason === "future") console.log("Verified repeat restart with fresh addresses.");
       pending.unshift(scenario);
+      // The deliberate fault must demonstrate recovery in the same watch.
+      // Real warnings require new browser clocks, never a corrected timestamp.
+      if (!inject) return;
       continue;
     }
     if (digestRecovery) assert(uncertain.has("digest"), "The simulated timing gap went unreported");
@@ -1647,7 +1682,7 @@ async function checkRestores(ctx, url) {
   await page.addInitScript(() => {
     addEventListener("pageshow", event => { window.restored = event.persisted; });
   });
-  await page.goto(first);
+  await page.goto(first, {timeout:30000});
   const { popup, tabId, change } = await openPopup(ctx, page);
   const popupUrl = popup.url();
   await popup.goto("about:blank");
@@ -1908,8 +1943,6 @@ async function exercise(ctx, url) {
   console.log("Verified opt-in URL and audio signals, history, alias review and tab block at the receiver.");
   await checkTabProtections(page, popup, state, tabId, url, setMode, expectHits, images);
   await checkAuditRegressions(page, popup, state, change, url);
-  await checkRepeatedAddress(page, popup, change, url);
-  await checkRepeatedAddress(page, popup, change, url, true);
 
   // A separate site and a DNS-style destination allow testing both exact
   // hostname matching and the documented subdomain scope on the top frame.
@@ -1989,17 +2022,17 @@ try {
   browser = await launch();
   const version = browser.browser().version();
   console.log(values.edge ? browserName : "Chromium", version, "extension", manifest.version);
-  if (values.review || values.repeat || values.baseline || digestRecovery) {
+  if (values.review) {
     const page = browser.pages()[0];
     await page.goto(url);
     const {popup, change} = await openPopup(browser, page);
-    if (values.review) {
-      const trace = await openTool(popup, "#trace", "trace.html");
-      await checkLiveReview(page, popup, trace, change);
-      console.log("Focused live review passed.");
-    }
-    if (values.repeat) await checkRepeatedAddress(page, popup, change, url);
-    if (values.baseline || digestRecovery) await checkRepeatedAddress(page, popup, change, url, true);
+    const trace = await openTool(popup, "#trace", "trace.html");
+    await checkLiveReview(page, popup, trace, change);
+    console.log("Focused live review passed.");
+  } else if (values.repeat || values.baseline || digestRecovery) {
+    await browser.close();
+    if (values.repeat) await runAddressSuite(url, version, false);
+    if (values.baseline || digestRecovery) await runAddressSuite(url, version, true);
   } else if (values.restore) {
     await checkRestores(browser, url);
   } else {
@@ -2018,6 +2051,9 @@ try {
     } finally {
       clearTimeout(timer);
     }
+    await browser.close();
+    await runAddressSuite(url, version, false);
+    await runAddressSuite(url, version, true);
   }
   assert.deepEqual(failures, []);
 } catch (error) {

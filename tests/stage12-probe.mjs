@@ -62,12 +62,57 @@ export function installActionProbe() {
 export function installRepeatProbe() {
   const factory = globalThis.TraceLog;
   if (typeof factory?.create !== "function") throw Error("Trace log not loaded");
-  let active, attempted;
+  const originalNow = Date.now;
+  let active, attempted, diagnostic = null, originalNetwork;
+
+  // Playwright serialises this function by itself. As in installActionProbe,
+  // sample only after the original decision, without changing the verdict.
+  function sampleOrder(received, start) {
+    try {
+      const sample = Math.floor(performance.timeOrigin + performance.now());
+      if (!Number.isFinite(sample)) return "unavailable";
+      if (sample < received) return "before-receipt";
+      if (sample === received) return "at-receipt";
+      if (sample < start) return "between";
+      return sample === start ? "at-start" : "after-start";
+    } catch { return "unavailable"; }
+  }
+
+  function detach() {
+    if (active) active.network = originalNetwork;
+    active = originalNetwork = diagnostic = null;
+  }
   globalThis.TraceLog = Object.freeze({
     ...factory,
     create(options) {
-      const log = factory.create(options);
-      if (options.repeat) active = log;
+      if (!options.repeat) return factory.create(options);
+      detach();
+      let received;
+      const log = factory.create({...options, requestNow() {
+        // Use the same reading as passFor. A later Date.now() could miss
+        // a one-tick lead, particularly on a busy Windows runner.
+        const now = Date.now();
+        if (active === log) received = now;
+        return now;
+      }});
+      active = log;
+      const network = originalNetwork = log.network;
+      log.network = function(details, phase) {
+        const hadFuture = log.futureStart;
+        try {
+          const added = network.call(this, details, phase);
+          if (!hadFuture && log.futureStart) {
+            const start = Math.floor(details.timeStamp), lead = start - received;
+            if (!Number.isFinite(lead) || lead <= 0) throw Error("Invalid repeat timing diagnostic");
+            diagnostic = {
+              lead:lead === 1 ? "1ms" : lead <= 5 ? "2-5ms" : lead <= 20 ? "6-20ms" : "over20ms",
+              wall:Date.now === originalNow ? "original" : "replaced",
+              monotonic:sampleOrder(received, start)
+            };
+          }
+          return added;
+        } finally { received = undefined; }
+      };
       return log;
     }
   });
@@ -85,9 +130,12 @@ export function installRepeatProbe() {
       }
       return {pass:attempted, reason};
     },
+    diagnostic() {
+      return active?.futureStart ? {...diagnostic} : null;
+    },
     restore() {
       globalThis.TraceLog = factory;
-      active = null;
+      detach();
     }
   };
 }

@@ -85,7 +85,8 @@
       limit:"The trace skips message bodies and headers. What the service received, kept or used later remains unknown."};
   }
 
-  function create({ tabId, documentId, email, canvas, audio, query, test, hashTest = false, repeat, action, browser }) {
+  function create({ tabId, documentId, email, canvas, audio, query, test, hashTest = false, repeat, action, browser,
+    requestNow = () => Date.now() }) {
     if (action && repeat) throw new TypeError("Choose one Trace experiment");
     if (repeat || action) email = canvas = audio = query = test = false;
     if (!documentId) action?.invalidate("document");
@@ -127,6 +128,9 @@
     const observations = new Map();
     const intervals = [];
     let trial, routesReady, closed = 0, open = false, missingId = false, timingReason = null;
+    // Zero means that the first disagreement arrived outside an open pass.
+    // Keep it separate from timingReason so an earlier gap cannot hide it.
+    let futurePass = null;
     function attachTrial(prepared) {
       if (!repeat || trial) return false;
       trial = prepared;
@@ -159,7 +163,13 @@
       // Browser timestamps may be fractional. A start in the same
       // millisecond as a boundary cannot reliably be placed on either side.
       const time = Math.floor(timeStamp);
-      if (time > Date.now()) {
+      const received = requestNow();
+      if (!Number.isFinite(received)) {
+        timingReason ??= "clock";
+        return 0;
+      }
+      if (time > received) {
+        futurePass ??= open ? closed + 1 : 0;
         timingReason ??= "future";
         return 0;
       }
@@ -298,6 +308,7 @@
       closed = intervals.length = 0;
       open = missingId = false;
       timingReason = null;
+      futurePass = null;
       observations.clear();
       events.length = dropped = 0;
       since = performance.now();
@@ -329,6 +340,8 @@
       get missingId() { return missingId || !documentId; },
       get timingGap() { return timingReason !== null; },
       get timingReason() { return timingReason; },
+      get futureStart() { return futurePass !== null; },
+      get futurePass() { return futurePass; },
       get testAddress() { return testAddress; },
       get markerReady() { return markerReady; },
       get markerState() { return markerState; },
