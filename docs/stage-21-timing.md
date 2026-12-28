@@ -2,6 +2,21 @@
 
 The [Stage 20 Windows runs](stage-20-validation.md#edge-timing-results) stopped three times when a request appeared to start 1 ms after Trace received it. Each failure occurred in a new Trace page after a separate deliberate timing error. Those logs establish the size of the disagreement. They do not identify its cause.
 
+## What Stage 21 reproduced
+
+On 28 December 2026, both Windows jobs running Edge 159.0.4402.55 passed the [first matrix](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888). In the second matrix, [current Edge](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991/job/161631398183) and [pinned Edge](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991/job/161631398322) both passed the installed page summary exercise. Both then stopped in the second quiet period of the [Stage 12 controls](https://github.com/DJW1080/Transparency-Engine/blob/0d71016079864cdf72188f1f21430e4ec86bf2ad/tests/stage12.mjs#L362-L369). Each reported the same two lines.
+
+```text
+Stage 12 future lead controls period 2 1ms
+Stage 12 clocks controls period 2 wall original monotonic at-receipt
+```
+
+The earlier deliberate fault had run in a different Trace page. In each failing control, the wall clock function matched the one present at probe installation. The later monotonic sample rounded down to the same millisecond as receipt. The browser’s reported start was one millisecond ahead of both. The extension returned **Inconclusive** and the clean-comparison assertion failed.
+
+This narrows the investigation. The logs provide no evidence that the earlier clock override was still active. They cannot distinguish clock precision, clock adjustment or another source of disagreement. Two jobs on the same Edge build also cannot tell us how often this happens on other builds.
+
+For a follow-up, isolate the second quiet period on that build. Compare one local request at a time with the existing concurrent requests, both with and without a prior deliberate fault. Count disagreements by size and clock ordering. Keep the original timestamps and the rule that an ambiguous sample cannot support a finding.
+
 ## What to look for
 
 The [Chrome and Edge driver](../tests/stage12.mjs) still requires a clean action comparison. A lead of 1 ms still makes the comparison **Inconclusive** and fails that exercise. There is no automatic retry.

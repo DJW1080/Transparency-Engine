@@ -17,7 +17,7 @@ The [shared keyboard exercise](../tests/stage21-review.js) passed on nine deskto
 - Used keyboard input at 320 CSS pixels, including 200% zoom on Firefox. Checked horizontal fit, focus restoration and hidden fixture data. Navigated to a new document on the same host, then closed the source tab. Checked that old activity did not reappear on Back or Escape.
 - The [unit tests](../tests/stage21-summary.test.mjs) separately check exact company attribution, unknown subdomains, multiple calls in a report, every request outcome, incomplete coverage, duplicate IDs and the 200-entry boundary. No external company endpoint is needed for these tests.
 
-## Regression results
+## Linux regression results
 
 The full suites passed on all three versions in the right-hand column, including 100 protection cycles each. The server saw zero, one and zero image requests across the Firefox phases. Chrome and Edge each produced zero, two and zero. Each browser also passed the independent tab block and undo exercise. Optional image arrivals were 1, 0, 1 while the unrelated stock check reached the receiver in all three periods.
 
@@ -64,6 +64,30 @@ node tests/chrome.mjs --rounds 100
 node tests/chrome.mjs --edge --rounds 100
 ```
 
+## Windows verification
+
+**The installed Stage 21 page summary passed in all 16 jobs. The full suites passed in 14 of 16.** Run 1 passed all eight configurations. Run 2 passed six, with two failures on Edge 159 in the older action comparison. No jobs were retried. The [two-run reliability goal](../tests/stage21-windows.md) remains unmet.
+
+Both [Windows Server 2025 runs](../.github/workflows/stage-21-windows.yml) used fresh GitHub-hosted runners on 28 December 2026. [Run 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888) tested [bd30874](https://github.com/DJW1080/Transparency-Engine/commit/bd30874746cc46359a1a99f5b5661ec0440d25ea). It finished before [run 2](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991) started on [0d71016](https://github.com/DJW1080/Transparency-Engine/commit/0d71016079864cdf72188f1f21430e4ec86bf2ad). The [only change](https://github.com/DJW1080/Transparency-Engine/compare/bd30874746cc46359a1a99f5b5661ec0440d25ea...0d71016079864cdf72188f1f21430e4ec86bf2ad) was the repeatability checklist. All 16 logs showed the same three [ZIP hashes](#package-verification) and two matching rebuilds of each job’s target.
+
+| Windows browser | Configuration | [Run 1](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888) | [Run 2](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991) |
+| --- | --- | --- | --- |
+| Firefox 162.0 | Current | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888/job/161626649314) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991/job/161631398288) |
+| Firefox 140.0 | Minimum | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888/job/161626652164) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991/job/161631397961) |
+| Firefox 153.0 | Document identity boundary | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888/job/161626649461) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991/job/161631398054) |
+| Chrome for Testing 159.0.8154.112 | Current | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888/job/161626649172) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991/job/161631397936) |
+| Chrome for Testing 145.0.7632.117 | Minimum | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888/job/161626649229) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991/job/161631398025) |
+| Microsoft Edge 159.0.4402.55 | Current | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888/job/161626649395) | [Failed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991/job/161631398183) |
+| Microsoft Edge 145.0.3800.97 | Minimum | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888/job/161626648691) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991/job/161631397683) |
+| Microsoft Edge 159.0.4402.55 | Pinned 159 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888/job/161626649223) | [Failed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52266100991/job/161631398322) |
+
+The successful jobs completed **608 protection cycles** across the two runs, 404 in the first and 204 in the second. The two failed jobs stopped before their 100-cycle exercises. Firefox 140 passed its compatibility checks by leaving all eight quick and five controlled verdicts inconclusive when document identity was unavailable.
+
+### Timing findings
+
+- **Edge 159, run 2.** Current and pinned Edge used the same build on separate runners. Both passed Page summary, then stopped in the second quiet period of the Stage 12 controls. In each case the reported request start was 1 ms ahead of receipt. Trace returned **Inconclusive**, which failed the clean-comparison assertion. The [clock observations](stage-21-timing.md#what-stage-21-reproduced) narrow the investigation but leave the cause unresolved.
+- **Chrome 159, run 1.** The [five-pass variable example](https://github.com/DJW1080/Transparency-Engine/actions/runs/52264657888/job/161626649172) saw a future timestamp on its first pass. The driver verified an inconclusive result, checked five fresh local requests with no invalid or future starts and completed the example again. This happened within the same job. The Stage 12 controls passed.
+
 ## Outstanding checks
 
-The [Windows workflow](../.github/workflows/stage-21-windows.yml) is prepared for eight configurations. The Windows runs, [usability pilot](stage-21-pilot.md) and physical Windows 11 screen-reader and native toolbar checks are pending. The [prior Windows Edge timing discrepancy](stage-20-validation.md#edge-timing-results) remains open. Keep the 1 ms rejection rule and require two independent consecutive Windows matrices to pass on the first attempt using identical ZIPs.
+Investigate the [Edge discrepancy](stage-21-timing.md) and repeat the two independent Windows runs with identical packages and the 1 ms safeguard intact. The [usability pilot](stage-21-pilot.md) and physical Windows 11 screen-reader and native toolbar checks are pending.
