@@ -67,6 +67,11 @@ button:disabled {opacity:.55;cursor:default}
 #stop {color:#9e3519;border-color:#d3aa9d}
 #clock {font-variant-numeric:tabular-nums;color:#087359}
 #live {margin-top:16px}
+#autoInvestigation {padding:14px 18px;margin-bottom:16px;border:1px solid #a4cac5;border-left:4px solid #086459;border-radius:10px;overflow-wrap:anywhere}
+#autoTitle {font-size:19px;color:#064f49}
+#autoInvestigation p {margin:5px 0 0}
+#autoFinding {font-weight:650}
+#autoInvestigation button:enabled:hover {background:#def4eb}
 #compareBox {padding:16px 20px;border-radius:10px;border:1px solid #ccdef2;background:#f6faff;margin-bottom:26px}
 #compareBox>.line>div:first-child {flex:1 1 380px}
 #compareTitle {font-size:18px;letter-spacing:-.02em}

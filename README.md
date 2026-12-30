@@ -2,6 +2,28 @@
 
 Open the shield to see a page's network activity and canvas signals, change protection and save a signed receipt. The Firefox, Chrome and Microsoft Edge desktop pilots run locally without an account. Each browser profile has its own settings and signing key.
 
+## 2.0.0 · Desktop review
+
+[Download the review kit](output/Transparency-Engine-2.0.0-Review-Kit.zip) · [Try the offline examples](output/Transparency-Engine-2.0.0-Review.html) · [Install and test](docs/stage-31.md) · [Privacy](docs/privacy.md)
+
+Open the extracted **Open review.html** file in a browser. Follow a redirect from a fictional news article, compare two checkout actions or inspect a click with no immediate request. The demo uses the extension’s map and local analysis without accessing live sites.
+
+The desktop extensions now group requests and canvas reports around clicks and submit events. Select a destination to see the original evidence and what the provider match means. Findings stay in memory by default. Optional signed reports can include action times and readable site history.
+
+[Firefox ZIP](output/transparency-engine-2.0.0-firefox.zip) · [Chrome ZIP](output/transparency-engine-2.0.0-chrome.zip) · [Edge ZIP](output/transparency-engine-2.0.0-edge.zip). These are unsigned review builds.
+
+![The expanded extension shows the destination map alongside a click, its nearby activity and original evidence links.](docs/screenshots/stage-31-map.png)
+
+## 1.1.0 · Stage 28 · Automatic investigations
+
+**Unsigned desktop test builds** · [Firefox](output/transparency-engine-1.1.0-firefox.zip) · [Chrome](output/transparency-engine-1.1.0-chrome.zip) · [Edge](output/transparency-engine-1.1.0-edge.zip) · [Walkthrough and checks](docs/stage-28.md) · [Privacy](docs/privacy.md)
+
+Browse a permitted page. The extension checks activity locally even with the shield closed. Open **Automatic investigation** under the live map to see what stood out and go straight to each original event. A canvas read near a request, for example, shows timing alone. It cannot establish that the request contained the drawing.
+
+Findings stay in memory by default. For automatic signed reports, choose **Settings and privacy → Save signed reports**, select 1, 7 or 30 days and choose **Apply auto-save**. This affects new or reloaded pages across permitted sites. **Saved receipts** shows manual and automatic snapshots together. Anyone using the same browser profile can read them. Optional Trace watches still require a start, and their findings stay out of reports.
+
+[See an automatic investigation on a local test page](docs/screenshots/stage-28-investigation.png)
+
 ## 1.0.0 · Stages 23–27
 
 [Firefox](output/transparency-engine-1.0.0-firefox.zip) · [Chrome](output/transparency-engine-1.0.0-chrome.zip) · [Edge](output/transparency-engine-1.0.0-edge.zip) · [Installation and local test](docs/store/reviewer-guide.md) · [Checks and hashes](docs/stage-27.md) · [Privacy](docs/privacy.md)
@@ -334,8 +356,8 @@ A **Canvas read** is a page-reported call to `toDataURL`, `toBlob` or `getImageD
 - The extension makes no network calls of its own. It has no analytics, server, membership check, public reporting or automatic bypass. It discards full URLs, query strings and paths from records. It does not request headers, cookies, form contents, message bodies or image pixels. Optional email access signals record the category of a script read without collecting the field value.
 - Up to 200 entries per current page in up to 48 tabs are kept in memory using [Firefox session storage](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/session). A new document starts a fresh timeline. A failed navigation or HTTP 204 response leaves the current page in place. Returning to a cached page starts a fresh timeline marked partial. A linked top-level redirect keeps the earlier steps of that same navigation. Closing the tab discards its timeline. Earlier entries can be evicted. The panel indicates known gaps. Capture can also miss events.
 - If saved settings cannot be read, Firefox temporarily applies Strict without saved site rules. If session storage cannot be read, saved tab blocks may be unavailable. The shield warns about missing protection. The background retries on later requests and commands.
-- Mode and saved hostname rules persist in extension local storage. If you register an alias, the separate local IndexedDB [alias book](docs/tracing.md#check-an-alias) persists until you delete its records. A non-extractable signing key is created in local IndexedDB on first inspection or export. The background keeps each pending preview in memory for up to 15 seconds. Only the designated inspector or print tab can receive it, once. Preview tabs and downloaded files may outlive the timeline. Treat hostnames, times and signed exports as sensitive. The public key can link receipts.
-- The signature protects a snapshot at export. The PDF is a readable summary. Use the original JSON and separately saved references to verify integrity. See [offline verification and its limits](docs/receipts.md).
+- Mode, saved hostname rules and the automatic report preference persist in extension local storage. If you register an alias, the separate local IndexedDB [alias book](docs/tracing.md#check-an-alias) persists until you delete its records. A non-extractable signing key is created in local IndexedDB on first inspection, export or automatic signing. The background keeps each pending preview in memory for up to 15 seconds. Only the designated inspector or print tab can receive it, once. Preview tabs and downloaded files may outlive the timeline. Treat hostnames, times and signed exports as sensitive. The public key can link receipts.
+- The signature protects the snapshot as it was signed. The PDF is a readable summary. Use the original JSON and separately saved references to verify integrity. See [offline verification and its limits](docs/receipts.md).
 - Scope excludes top-level blocking, private windows, Firefox restricted pages, unsupported protocols, traffic without a tab, other apps and server-side transfers. Standard mode uses a deliberately short list. The opt-in audio signal covers two buffer APIs. Hardware probing and page geometry remain outside this pilot.
 
 ### Firefox development

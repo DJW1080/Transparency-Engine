@@ -11,8 +11,8 @@ from unittest.mock import patch
 from tools.windows import (ARCHIVES, EDGE_159, check_observer, prepare, report, run, verify_digest_recovery,
                            verify_repeats, verify_stage12, verify_stage13, verify_stage14, verify_version)
 
-CANDIDATE = "1.0.0"
-PREVIOUS = "0.22.0"
+CANDIDATE = "2.0.0"
+PREVIOUS = "1.0.0"
 FRESH_PROFILE = "Verified Stage 12 fresh browser profile before controls."
 QUIET_RESTART = "Verified Stage 12 quiet restart after injected 1ms lead."
 
@@ -310,7 +310,7 @@ class BrowserVersionTests(unittest.TestCase):
             installed = f"{name} extension {CANDIDATE}\n"
             saved = (name + "\n" if browser == "firefox" else "") + installed
             saved += f"Verified Stage 13 {browser} saved destination search\n"
-            result = f"Verified Stage 22 {browser} live trace map\n"
+            result = f"Verified Stage 22 {browser} live trace map and automatic signed investigation\n"
             summary = f"Verified Stage 21 {browser} page summary\n"
             trace_map = installed + result
             windows.verify_stage22(browser, track, trace_map, saved)
@@ -334,14 +334,14 @@ class BrowserVersionTests(unittest.TestCase):
                          "Verified Stage 18 chrome watch destinations\n"
                          "Verified Stage 19 chrome marked requests\n"
                          "Verified Stage 20 chrome page activity\n")
-        for result in ("Verified Stage 21 chrome page summary\n", "Verified Stage 22 chrome live trace map\n"):
+        for result in ("Verified Stage 21 chrome page summary\n", "Verified Stage 22 chrome live trace map and automatic signed investigation\n"):
             for search, full in ((saved + result, live), (saved, live + result)):
                 with self.subTest(search=search, full=full), self.assertRaises(ValueError):
                     windows.verify_live("chrome", "current", search, full)
 
     def test_popup_checks_only_forward_exact_public_result_lines(self):
         safe = [f"Verified Stage {stage} {browser} {result}"
-                for stage, result in ((21, "page summary"), (22, "live trace map"))
+                for stage, result in ((21, "page summary"), (22, "live trace map and automatic signed investigation"))
                 for browser in ("firefox", "chrome", "edge")]
         with redirect_stdout(StringIO()) as output:
             for line in safe:
@@ -350,7 +350,7 @@ class BrowserVersionTests(unittest.TestCase):
                 report(line + "\nprivate")
                 report("private " + line)
             report("Verified Stage 21 private page summary")
-            report("Verified Stage 22 private live trace map")
+            report("Verified Stage 22 private live trace map and automatic signed investigation")
         self.assertEqual(output.getvalue().splitlines(), safe)
 
     def test_quiet_restart_forwards_only_the_exact_public_result(self):

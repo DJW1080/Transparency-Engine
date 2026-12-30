@@ -34,6 +34,9 @@ async function checkAccess(page, popup) {
   await until(() => check("watching"), "device and layout trace");
   assert(await page.evaluate(smoke + "\nstage24('probe')"));
   await until(() => check("reports"), "device and layout reports");
+  assert(await check("lead"));
+  await trace.click("#autoRead");
+  assert(await check("source"));
   await trace.click("#stop");
   assert(await check("defaults"));
   await trace.close();

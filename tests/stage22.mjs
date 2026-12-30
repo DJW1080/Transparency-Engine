@@ -18,6 +18,12 @@ const ctx = await chromium.launchPersistentContext(join(temporary, "profile"), {
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1", "--no-proxy-server"]
 });
 
+async function clickImages(page, pair = true) {
+  await page.locator(pair ? "#pair" : "#request").click();
+  const expected = pair ? "2 of 2 images received" : "Attempt 1: image received";
+  await until(async () => await page.locator("#result").textContent() === expected, "image response");
+}
+
 try {
   const errors = [];
   ctx.on("weberror", event => errors.push(event.error().message));
@@ -31,7 +37,7 @@ try {
   const installed = await worker.evaluate(() => chrome.runtime.getManifest().version);
   console.log(edge ? "Microsoft Edge" : "Chromium", ctx.browser().version(), "extension", installed);
   assert.equal(installed, version);
-  assert.deepEqual(await page.evaluate(() => request(2)), [true, true]);
+  await clickImages(page);
   const tabId = await worker.evaluate(async url => (await chrome.tabs.query({})).find(t => t.url === url).id, site);
   assert(Number.isInteger(tabId));
   const target = new URL("popup.html?tabId=" + tabId, worker.url()).href;
@@ -58,6 +64,8 @@ try {
     if (width) await popup.setViewportSize({width, height:width >= 1000 ? 900 : 590});
     else if (shot) {
       if (screenshots) await popup.screenshot({path:join(screenshots, name + "-" + shot + ".png"), fullPage:true, scale:"css"});
+    } else if (fixture === "click") {
+      await clickImages(page, false);
     } else if (fixture === "image" || fixture === "blocked") {
       assert.deepEqual(await page.evaluate(() => request(1)), [fixture === "image"]);
     } else if (fixture === "redirect") {
@@ -66,6 +74,14 @@ try {
     else if (fixture === "close") await page.close();
     else await popup.locator(selector).press(key, {timeout:10000});
   }
+  await popup.goto(new URL("inspector.html#history", worker.url()).href);
+  assert.deepEqual(await popup.evaluate(() => SnapshotHistory.list()), []);
+  const next = await ctx.newPage();
+  await next.goto(site);
+  await clickImages(next);
+  await popup.bringToFront();
+  await popup.evaluate(review + "\nverifyAutomaticReport()");
+  if (screenshots) await popup.screenshot({path:join(screenshots, name + "-automatic-report.png"), fullPage:true});
   assert.deepEqual(errors, []);
 } finally {
   await ctx.close();

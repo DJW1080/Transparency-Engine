@@ -1,7 +1,15 @@
 // Run in the packaged extension. Let each browser deliver native key events.
 // The independent state read gives the original event IDs, including any
 // interleaved canvas reports. A position in the visible list is not an ID.
-async function* liveMapReview(tabId) {
+function singleClick(markers, legacy) {
+  if (legacy) return !markers?.length;
+  const marker = markers?.[0];
+  return markers?.length === 1 && marker?.kind === "click" &&
+    Object.keys(marker).sort().join() === "kind,time" && Number.isFinite(Date.parse(marker.time)) &&
+    new Date(marker.time).toISOString() === marker.time;
+}
+
+async function* liveMapReview(tabId, legacy = false) {
   const $ = selector => document.querySelector(selector);
   const all = selector => [...document.querySelectorAll(selector)];
   const visible = el => el?.getClientRects().length;
@@ -17,10 +25,10 @@ async function* liveMapReview(tabId) {
   }
   function audit() {
     check(!visible($("#error")), "popup error");
-    const overflow = shown("html,body,#home,#liveMap,#mapGraph,#mapReports,#mapRequests,#mapEvidence,#mapGraph button")
+    const overflow = shown("html,body,#home,#liveMap,#mapGraph,#actionStory,#actionStory button,#autoReview,#autoFindings,#mapReports,#mapRequests,#mapEvidence,#mapGraph button")
       .find(el => el.scrollWidth > el.clientWidth + 1);
     check(!overflow, "horizontal overflow at " + innerWidth + "px in " + (overflow?.id || overflow?.tagName));
-    check(!/fixture-private|pixel\.png|\/jump\b|target\.png|trace-example|data:image|(?:localhost|127\.0\.0\.1):\d+/i
+    check(!/fixture-private|pixel\.png|\/jump\b|target\.png|trace-example|data:image|(?:localhost|127\.0\.0\.1):\d+|Request two images together/i
       .test(document.body.outerHTML + location.href), "private fixture data in popup");
     check(!performance.getEntriesByType("resource").some(r => /^https?:/.test(r.name)), "map contacted a site");
   }
@@ -30,10 +38,13 @@ async function* liveMapReview(tabId) {
     check(visible(button) && !button.disabled && button.tabIndex >= 0, "unavailable control " + selector);
     return {selector, key};
   }
-  async function requests() {
+  async function state() {
     const api = globalThis.browser ?? globalThis.chrome;
     const response = await api.runtime.sendMessage({type:"state", tabId});
-    const events = (response.value ?? response).events;
+    return response.value ?? response;
+  }
+  async function requests() {
+    const {events} = await state();
     check(events.filter(e => e.kind === "canvas").length === 1, "expected one canvas report");
     return events.filter(e => e.kind === "request" && e.host === "127.0.0.1").reverse();
   }
@@ -45,11 +56,17 @@ async function* liveMapReview(tabId) {
   const sameRows = events => shown(rows).map(b => b.dataset.id).join() === events.map(e => e.id).join();
   const evidence = status => visible($("#mapEvidence")) && $("#mapEvidence").innerText.includes("127.0.0.1") &&
     $("#mapEvidence").innerText.includes(String(status));
+  const storyLink = "#actionStory button[data-request-id]";
+  const storyReady = () => visible($(storyLink)) && /click/i.test($("#actionStory").innerText) &&
+    $("#actionStory").innerText.includes("127.0.0.1");
 
   await until(() => visible($("#home #liveMap")) && shown(activity).length === 4 &&
     visible($("#mapReports")) && hosts().length === 2, "missing default map, requests or report");
   const originals = await requests();
   check(originals.length === 2 && originals.every(e => e.type === "image"), "wrong fixture requests");
+  check(singleClick((await state()).interactions, legacy), "unexpected click metadata");
+  if (legacy) check(!visible($(storyLink)), "action associated without document identity");
+  else await until(storyReady, "missing click and image destination on the live map");
   for (const width of [1200, 600, 320]) {
     yield {width};
     await until(() => innerWidth === width && hosts().length === 2, "responsive map at " + width);
@@ -58,6 +75,34 @@ async function* liveMapReview(tabId) {
     check(/canvas|page report/i.test($("#mapReports").innerText), "missing page report label");
     audit();
     yield {shot:"map-" + width};
+    if (!legacy && width >= 600) {
+      check(storyReady(), "action story hidden after resizing");
+      yield {shot:"action-story-" + width};
+    }
+    if (!legacy && width === 600) {
+      const picked = Number($(storyLink).dataset.requestId);
+      check(originals.some(e => e.id === picked), "action link does not reference an image request");
+      yield press(storyLink);
+      await until(() => sameRows(originals) && evidence(200) && $(row(picked))?.getAttribute("aria-pressed") === "true",
+        "action link did not open the original image request");
+      yield press("#mapRoot");
+      await until(() => shown(activity).length === 4, "map unavailable after action evidence");
+    }
+    check(visible($("#autoReview")) && $("#autoStatus").innerText === "Memory only" &&
+      $("#autoTitle").innerText.includes("2 findings"), "default automatic investigation");
+    yield press("#autoReview summary");
+    await until(() => shown("#autoFindings li").length === 2, "missing automatic findings");
+    audit();
+    if (width === 600) {
+      yield {shot:"map-investigation"};
+      const link = "#autoFindings li:last-child button:last-child";
+      check($(link).innerText.includes("Activity " + originals[0].id + " "), "automatic evidence ID");
+      yield press(link);
+      await until(() => evidence(200) && sameRows(originals), "automatic finding lost its source");
+      yield press("#mapRoot");
+      await until(() => shown(activity).length === 4, "map unavailable after automatic finding");
+    }
+    yield press("#autoReview summary");
     const change = (selector, value, type) => {
       $(selector).value = value;
       $(selector).dispatchEvent(new Event(type, {bubbles:true}));
@@ -101,6 +146,8 @@ async function* liveMapReview(tabId) {
 
   yield press("#mapReplay");
   await until(() => visible($("#mapPrevious")), "missing replay controls");
+  check(!visible($("#autoReview")), "live investigation leaked into replay");
+  check(!visible($("#actionStory")), "live action leaked into replay");
   const current = $(host).innerText;
   yield press("#mapPrevious");
   await until(() => visible($(host)) && $(host).innerText !== current, "replay did not step over the last image");
@@ -111,6 +158,7 @@ async function* liveMapReview(tabId) {
   yield press("#mapResume");
   await until(() => visible($(host)) && /4 image requests/.test($(host).innerText),
     "return to live omitted the new image");
+  if (!legacy) await until(storyReady, "return to live lost the action");
 
   // The fixture redirects between two paths on the same host. A map that
   // deduplicates redirect steps by hostname would hide the second request.
@@ -145,12 +193,14 @@ async function* liveMapReview(tabId) {
   await until(() => shown(activity).length === 2 && hosts().length === 1 &&
     !shown(hops).length && !shown(rows).length && !visible($("#mapEvidence")) &&
     !$("#home").innerText.includes("127.0.0.1"), "stale selection after navigation");
+  check(!(await state()).interactions?.length && !visible($(storyLink)), "click survived navigation");
   audit();
 
   // Only the local image fixture is repeated. Its receiver counts arrivals
   // independently of the browser and the map's protection comparison.
-  yield {fixture:"image"};
+  yield {fixture:"click"};
   await until(() => visible($(host)), "missing destination on the new page");
+  if (!legacy) await until(storyReady, "new page did not record its own click");
   yield press(host);
   await until(() => shown(rows).length === 1, "missing original image");
   const image = shown(rows)[0].dataset.id;
@@ -188,9 +238,62 @@ async function* liveMapReview(tabId) {
     !$("#liveMap").textContent.includes("127.0.0.1") && !$("#home").innerText.includes("127.0.0.1") &&
     !$("#mapDetail").onclick && !$("#mapFollow").onclick, "stale records or controls after clear");
   audit();
+  check(!all("#autoFindings li").length, "clear kept findings");
+  check(!(await state()).interactions?.length && !visible($("#actionStory")) && !all(storyLink).length,
+    "clear kept the click or its evidence");
+  yield press("#autoReview summary");
+  yield press("#autoSettings");
+  await until(() => visible($("#autoDays")), "consent unavailable");
+  check($("#autoDays").value === "0", "automatic retention started enabled");
+  $("#autoDays").value = "1";
+  yield {shot:"auto-settings"};
+  yield press("#applyAuto");
+  await until(() => visible($("#autoStatus")) && /Next page/.test($("#autoStatus").innerText),
+    "opt-in must wait for a new page");
   yield {fixture:"close"};
   await until(() => /closed/i.test(document.body.innerText) &&
     !visible($("#liveMap")) && !/localhost|127\.0\.0\.1/.test(document.body.innerText), "map survived tab close");
+}
+
+// Inspect a real background save with no map or popup loaded during capture.
+async function verifyAutomaticReport(legacy = false) {
+  const end = performance.now() + 10000;
+  const $ = selector => document.querySelector(selector);
+  const check = (ok, label) => { if (!ok) throw Error("Stage 28: " + label); };
+  async function until(test, reason) {
+    while (performance.now() < end) {
+      if (await test()) return;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    check(false, reason);
+  }
+  await until(async () => (await SnapshotHistory.list()).length > 0, "signed report missing");
+  const rows = await SnapshotHistory.list();
+  check(rows.length === 1 && rows[0].automatic && rows[0].site === "localhost", "unexpected history");
+  const row = rows[0];
+  check(Math.abs(row.expires - Date.now() - 86400000) < 60000, "wrong retention");
+  const receipt = await SnapshotHistory.read(row.id);
+  check(!/fixture-private|pixel[.]png|trace-example|data:image|localhost:|127[.]0[.]0[.]1:|Request two images together/.test(JSON.stringify(receipt)),
+    "private data leaked into report");
+  check(singleClick(receipt.snapshot.interactions, legacy), "unexpected signed click metadata");
+  check(receipt.snapshot.investigation.findings.some(f => f.kind === "repeat" && f.host === "127.0.0.1"),
+    "missing signed repeated requests");
+  await until(() => $("#historyList .historyAuto") && $("#historyList .openHistory"), "missing history label");
+  $("#historyList .openHistory").click();
+  await until(() => !$("#report").hidden && !$("#investigationPanel").hidden &&
+    $("#investigationFindings button") && /Signature matches/.test($("#origin").innerText),
+    "Inspector did not reproduce verified findings");
+  const story = $("#savedStory");
+  if (legacy) check(!story?.getClientRects().length, "saved click without document identity");
+  else check(story?.getClientRects().length && /click/i.test(story.innerText) && story.innerText.includes("127.0.0.1") &&
+    story.scrollWidth <= story.clientWidth + 1, "missing or overflowing signed click story");
+  if (!legacy) {
+    const link = story.querySelector("button[data-request-id]");
+    const row = receipt.snapshot.events.findIndex(event => String(event.id) === link?.dataset.requestId) + 1;
+    check(link && row > 0, "missing signed row link");
+    link.click();
+    await until(() => document.activeElement === $('#groups tr[data-row="' + row + '"]'), "wrong signed action row");
+  }
 }
 
 // Run in a separate bundled extension page with the test website active.

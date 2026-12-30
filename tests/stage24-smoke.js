@@ -23,7 +23,9 @@ function stage24(step, memory) {
       return true;
     case "defaults":
       return $("canvas").checked && !$("device").checked && !$("geometry").checked &&
-        !$("events").children.length && !$("details").textContent;
+        !$("events").children.length && !$("details").textContent &&
+        $("autoInvestigation").hidden && !$("autoFinding").textContent && !$("autoReport").textContent &&
+        !$("autoScope").textContent && !$("autoRead").onclick && !$("autoRequest").onclick;
     case "watching":
       return !$("live").hidden && $("label").textContent.includes("Device capabilities + Element layout");
     case "reports": {
@@ -34,6 +36,21 @@ function stage24(step, memory) {
       return expected.every(label => rows.some(row => row.includes(label))) &&
         rows.every(row => row.includes("Script host not collected")) &&
         (memory || (!$("gaps").hidden && !rows.some(row => row.includes("deviceMemory"))));
+    }
+    case "lead": {
+      const latest = document.querySelector("#events button.read");
+      const label = latest?.querySelector("span").textContent.split(" · ").slice(1).join(" · ");
+      return Boolean(label && $("autoRead").getClientRects().length && !$("autoRead").disabled &&
+        $("autoReport").innerText.includes("Page report · " + label) &&
+        $("autoScope").innerText.includes("imitate or hide reports") &&
+        !document.querySelector('#events [aria-pressed="true"]'));
+    }
+    case "source": {
+      const selected = document.querySelector('#events button.read[aria-pressed="true"]');
+      return Boolean(selected && selected === document.querySelector("#events button.read") &&
+        document.activeElement === $("details") &&
+        $("details").querySelector(".label").innerText.endsWith("Row " + selected.dataset.id) &&
+        $("autoReport").innerText.includes($("details").querySelector("h3").innerText));
     }
     default: throw Error("Unexpected device check");
   }

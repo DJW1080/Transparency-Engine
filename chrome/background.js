@@ -1,7 +1,7 @@
 /* Shared Manifest V3 worker. The browser enforces the rules while this
  * worker sleeps. Activity describes events the browser or a page reported. */
 "use strict";
-importScripts("target.js", "policy.js", "identify.js", "rules.js", "engine.js", "receipts.js", "previews.js", "navigation.js");
+importScripts("target.js", "policy.js", "identify.js", "rules.js", "engine.js", "receipts.js", "previews.js", "navigation.js", "history.js", "investigation.js", "automatic.js");
 
 const dnr = chrome.declarativeNetRequest;
 const origins = ["http://*/*", "https://*/*"];
@@ -28,7 +28,23 @@ let access = false, flushTimer;
 
 // Register listeners synchronously. Preserve delivery order across worker
 // startup and serialise edits to Chrome's rule tables.
-let queue = initialise();
+function capture(p, includeInteractions = false) {
+  return {
+    ...ChromeEngine.snapshot(p, mode),
+    ...(includeInteractions && automatic.interactionsAvailable(p) && p.interactions?.length
+      ? {interactions:p.interactions.slice()} : {}),
+    browser: BuildTarget.browser, version: chrome.runtime.getManifest().version,
+    policyVersion: BuildTarget.policyVersion, fullHostAccess: access,
+    partial: p.partial || !access || storageWarning || ruleWarning,
+    scope: "Current page, observed HTTP(S) requests and untrusted canvas reports. " +
+      "Failures have no confirmed cause. Tab-wide rule matches are excluded."
+  };
+}
+const automatic = AutoReview.create({api:chrome, pages, changed, snapshot:p => capture(p, true),
+  allowed:() => access && !storageWarning && !ruleWarning});
+let queue = Promise.all([initialise(), automatic.ready]).then(() => {
+  for (const [id, page] of pages) if (page.autoEpoch && (!page.autoResult || page.awaitingAction)) automatic.batch(id, page);
+});
 function run(fn) {
   const task = queue.then(fn);
   queue = task.catch(() => {});
@@ -36,6 +52,7 @@ function run(fn) {
 }
 
 function changed(tabId) {
+  automatic.invalidate(pages.get(tabId));
   dirty.add(tabId);
   flushTimer ??= setTimeout(() => {
     flushTimer = undefined;
@@ -54,8 +71,11 @@ function writeFailed() {
 async function flush() {
   const entries = {}, removed = [];
   for (const id of dirty) {
-    if (pages.has(id)) entries["page:" + id] = pages.get(id);
-    else removed.push("page:" + id);
+    if (pages.has(id)) {
+      const page = pages.get(id);
+      automatic.batch(id, page);
+      entries["page:" + id] = page;
+    } else removed.push("page:" + id);
   }
   dirty.clear();
   try {
@@ -71,6 +91,7 @@ async function flush() {
 }
 
 function forget(tabId) {
+  automatic.discard(pages.get(tabId));
   controlRevisions.delete(tabId);
   if (pages.delete(tabId)) changed(tabId);
 }
@@ -179,7 +200,13 @@ async function initialise() {
       if (!key.startsWith("page:")) continue;
       const id = Number(key.slice(5));
       if (live && !live.has(id)) { changed(id); continue; }
-      if (!access) item.partial = true;
+      if (!access) {
+        item.partial = true;
+        if (item.autoEpoch || item.interactions?.length) {
+          automatic.discard(item);
+          changed(id);
+        }
+      }
       pages.set(id, item);
     }
   } catch { storageWarning = true; }
@@ -225,12 +252,14 @@ chrome.tabs.onUpdated.addListener((tabId, change) => {
 });
 
 function permissionsChanged() {
+  for (const page of pages.values()) automatic.discard(page);
   controlRevisions.clear();
   run(async () => {
     access = await chrome.permissions.contains({ origins }).catch(() => false);
     controlRevisions.clear();
     navigation.markGap();
     for (const [id, p] of pages) {
+      automatic.discard(p);
       p.partial = true;
       changed(id);
     }
@@ -256,7 +285,9 @@ async function observe(d, phase, serial) {
   let p = pages.get(tabId);
   if (phase === "start" && d.type === "main_frame") {
     controlRevisions.delete(tabId);
-    navigation.start(d, host, mode, !access || storageWarning);
+    if (p?.autoEpoch || p?.interactions?.length) changed(tabId);
+    automatic.discard(p);
+    navigation.start(d, host, mode, !access || storageWarning, automatic.epoch());
     return;
   }
   if (phase === "start") {
@@ -314,6 +345,8 @@ async function signal(msg, sender) {
     p.instrumented = true;
     if (p.documentId !== sender.documentId) controlRevisions.delete(id);
     p.documentId = sender.documentId;
+  } else if (msg.type === "interaction") {
+    if (navigation.has(id) || !automatic.interaction(p, msg, sender)) return;
   } else {
     if (!p || msg.type !== "canvas" || (sender.frameId === 0 && p.documentId !== sender.documentId)) return;
     if (!TabNavigation.currentBatch(p,msg) || !ChromeEngine.canvas(p, host, msg.api, msg.count)) return;
@@ -383,6 +416,7 @@ async function setTabRule(tabId, p, eventId, block) {
 }
 
 async function command(msg) {
+  if (msg.type === "autoSave") return automatic.configure(msg);
   const { type, tabId } = msg;
   if (!Number.isSafeInteger(tabId) || tabId < 0) throw new Error("Choose a browser tab.");
   // Clear and a mode change also revoke allowances. Never remove a cached
@@ -421,13 +455,15 @@ async function command(msg) {
     const [grant] = sessionWarning ? [] : grantsFor(tabId);
     const blocks = sessionWarning ? [] : blocksFor(tabId).map(ChromeRules.scope);
     const snap = p ? ChromeEngine.snapshot(p, mode) : { site: "", events: [], mode };
+    snap.interactionsAvailable = automatic.interactionsAvailable(p);
+    snap.interactions = snap.interactionsAvailable && p.interactions ? p.interactions.slice() : [];
     for (const e of snap.events) {
       const enabled = access && !ruleWarning && Boolean(p.documentId);
       e.canAllow = enabled && ChromeRules.eligible(p.site, e, mode) && !blocks.some(b => overlaps(b, p.site, e));
       e.canBlock = enabled && ChromeRules.canBlock(p.site, e);
     }
     return {
-      ...snap, tabId, controlRevision:revisionFor(tabId), pageId:p?.pageId ?? null,
+      ...snap, tabId, investigation:automatic.view(p, snap), controlRevision:revisionFor(tabId), pageId:p?.pageId ?? null,
       access, storageWarning, ruleWarning, modeWarning, sessionWarning, blocks, check:p?.check,
       grant: grant ? ChromeRules.scope(grant) : null
     };
@@ -452,6 +488,7 @@ async function command(msg) {
     await editRules(grantsFor(tabId));
     controlRevisions.delete(tabId);
     TabNavigation.resetCanvas(chrome.tabs, tabId, p);
+    automatic.discard(p);
     p.events = [];
     delete p.check;
     p.partial = true;
@@ -465,14 +502,7 @@ async function command(msg) {
     return;
   }
   if (type === "receipt") {
-    return Receipts.create({
-      ...ChromeEngine.snapshot(p, mode),
-      browser: BuildTarget.browser, version: chrome.runtime.getManifest().version,
-      policyVersion: BuildTarget.policyVersion, fullHostAccess: access,
-      partial: p.partial || !access || storageWarning || ruleWarning,
-      scope: "Current page, observed HTTP(S) requests and untrusted canvas reports. " +
-        "Failures have no confirmed cause. Tab-wide rule matches are excluded."
-    });
+    return Receipts.create(capture(p));
   }
   throw new Error("Unknown command.");
 }
@@ -485,7 +515,7 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
     run(() => ruleWarning ? null : mode).then(respond, () => respond(null));
     return true;
   }
-  if (msg.type === "page" || msg.type === "canvas") {
+  if (msg.type === "page" || msg.type === "canvas" || msg.type === "interaction") {
     if (msg.type === "page" && sender.frameId === 0 && sender.tab && !sender.tab.incognito &&
         sender.documentLifecycle !== "cached" && (msg.restored || sender.documentId !== pages.get(sender.tab.id)?.documentId)) {
       controlRevisions.delete(sender.tab.id);

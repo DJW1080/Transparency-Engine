@@ -252,6 +252,7 @@
 
   function settings() {
     show("Settings and privacy");
+    PopupInsights.automaticSettings(content, state.investigation, button, paragraph, command, back);
     paragraph(content, "Protection on all sites", "Standard blocks listed third-party trackers. Strict blocks all covered third-party resources. Site rules override both modes. The selector on the main screen changes the default for all sites.");
     paragraph(content, "Saved rules", state.ruleCount + " saved across all websites. Rules remain on this device until removed. Top-level visits are never blocked. Separate tab blocks take priority until removed or the tab closes.");
     if (state.ruleCount) actions(button("resetAll", "Remove all site rules", () => {
@@ -259,7 +260,7 @@
       paragraph(content, "", "This removes saved blocks and allowances for every website. Your protection mode and temporary tab blocks stay the same.");
       actions(button("confirmReset", "Remove all rules", () => change("resetAll"), true), button("cancel", "Cancel", back));
     }));
-    paragraph(content, "Private by default", "Activity stays in memory for this page, up to 200 entries. New pages and closed tabs discard it. The extension sends no history to Technification. Exports can contain sensitive hostnames.");
+    paragraph(content, "Private by default", "By default, activity stays in memory for this page, up to 200 entries. New pages and closed tabs discard it. The extension sends no history to Technification. Exports can contain sensitive hostnames.");
     paragraph(content, "What gets recorded", PopupInsights.privacy);
     PopupInsights.privacyTools(content, button, paragraph);
     paragraph(content, "Coverage", "Firefox limits access on some pages. Permissions, caching and other extensions can affect what appears. Canvas signals can be imitated or missed. Request contents are excluded.");

@@ -37,7 +37,7 @@ node tests/chrome.mjs --rounds 100
 node tests/chrome.mjs --edge --rounds 100
 ```
 
-Use the [desktop setup](chrome.md#build-and-test). The Stage 21 driver now opens a real Trace, checks the opt-ins and confirms restoration. The Stage 22 driver exercises the filters and keyboard controls, redirect links, navigation during Full details, and block and undo against an independent local receiver. The [Windows workflow](../.github/workflows/stage-27-windows.yml) adds minimum versions, Firefox 153 and a separate Edge 159 job to the current browsers.
+Use the [desktop setup](chrome.md#build-and-test). The Stage 21 driver now opens a real Trace, checks the opt-ins and confirms restoration. The Stage 22 driver exercises the filters and keyboard controls, redirect links, navigation during Full details, and block and undo against an independent local receiver. The [Windows workflow](https://github.com/DJW1080/Transparency-Engine/blob/v1.0.0/.github/workflows/stage-27-windows.yml) adds minimum versions, Firefox 153 and a separate Edge 159 job to the current browsers.
 
 Automation cannot establish how well people understand the evidence. A screen reader session, a user comprehension study and mobile testing remain separate from desktop automation. There is no device-wide traffic monitor or remote database. The map cannot establish onward sharing or identify the recipient of every request.
 

@@ -5,10 +5,13 @@
   "use strict";
   function create(engine) {
     const pending = new Map();
-    function start(details, host, mode, partial) {
+    function start(details, host, mode, partial, autoEpoch) {
       const {tabId, requestId} = details;
       const next = engine.page(host, partial);
-      RequestInspector.navigation(next, pending.get(tabId)?.page, details);
+      const previous = pending.get(tabId)?.page;
+      RequestInspector.navigation(next, previous, details);
+      // A redirect must not carry earlier activity across the opt-in boundary.
+      if (autoEpoch && (!next.events.length || previous?.autoEpoch === autoEpoch)) next.autoEpoch = autoEpoch;
       engine.begin(next, details, mode);
       pending.delete(tabId);
       if (pending.size >= 48) pending.delete(pending.keys().next().value);
@@ -60,7 +63,12 @@
     }
     return {
       start, observe, take, resource, has: id => pending.has(id), discard: id => pending.delete(id),
-      markGap: () => { for (const {page} of pending.values()) page.partial = true; }
+      markGap() {
+        for (const {page} of pending.values()) {
+          page.partial = true;
+          delete page.autoEpoch;
+        }
+      }
     };
   }
 

@@ -22,6 +22,15 @@ h2 {font-size:24px}
 p {margin:.5em 0; max-width:84ch}
 #story,#empty p {font-size:17px; max-width:83ch}
 #gaps,#notice {background:#fff5e1; color:#793c0b; padding:9px 14px; border-radius:6px}
+#investigationPanel {margin:16px 0; padding:16px; border:1px solid var(--line); border-radius:10px;
+  background:var(--soft); overflow-wrap:anywhere}
+#investigationTitle {font-size:19px}
+#investigationPanel p {max-width:none; font-size:14px; color:var(--muted)}
+#investigationFindings {padding-left:22px; margin:0}
+#investigationFindings li {padding-top:8px}
+#investigationFindings li+li {margin-top:8px; border-top:1px solid var(--line)}
+#investigationFindings summary,#investigationFindings button {color:var(--blue); font-weight:600}
+#investigationFindings button:hover {border-color:var(--blue)}
 #findings {list-style:none; padding:0; margin:12px 0; border-bottom:1px solid var(--line)}
 #findings li {display:flex; align-items:center; justify-content:space-between; gap:10px 20px;
   border-top:1px solid var(--line); padding:13px 0; break-inside:avoid; overflow-wrap:anywhere}
@@ -123,6 +132,7 @@ table {min-width:580px}
 #historyList li {padding:14px 0; border-top:1px solid var(--line); overflow-wrap:anywhere}
 #historyList li:last-child {padding-bottom:0}
 #historyList small {display:block}
+#historyList .historyAuto {color:#166358; font-weight:600}
 #historyList .historyGap {color:#853d09}
 #clearHistory,.removeHistory {color:#9f331b}
 #confirmDelete {background:#9f331b; color:white; border-color:transparent}
@@ -134,7 +144,7 @@ table {min-width:580px}
   #keep .controls label {flex:0 0 auto}
 }
 @media print {
-  #historyStatus,#keep,#historyPanel,#deleteDialog {display:none}
+  #historyStatus,#keep,#historyPanel,#deleteDialog,#investigationPanel {display:none}
 }
 
 #receiptOverview {margin-top:0}

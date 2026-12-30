@@ -192,21 +192,65 @@
     return {requests:summary(requests, incomplete), reports:summary(pages)};
   }
 
+  const nearbyMs = 5000;
+  function orderedTimes(rows) {
+    let previous = -Infinity;
+    for (const {time} of rows) {
+      if (!Number.isSafeInteger(time) || time < previous) return false;
+      previous = time;
+    }
+    return true;
+  }
+
+  // Work from the retained rows on every render, independently of filters
+  // and marks. Only request hints can establish a query match. Arrival
+  // timing is a separate reason to inspect two rows, in either order.
+  function investigate(events, options) {
+    const rows = rowsThrough(events, Number.MAX_SAFE_INTEGER);
+    if (!rows) return {state:"missing"};
+    const timed = orderedTimes(rows);
+    let match, possible, request, read, near;
+    for (const row of rows) {
+      if (row.kind === "request") {
+        request = row;
+        if (options.test && isMatch(row.testHint) &&
+            (options.hashTest || row.testHint === "exact")) match = row;
+        if (options.query && row.queryHint === "possibleEmail") possible = row;
+      } else if (row.kind === "read" && TraceLog.reportIndex("read", row.api) >= 0) {
+        read = row;
+      } else continue;
+      if (timed && request && read && Math.abs(request.time - read.time) <= nearbyMs) near = request;
+    }
+    const result = {state:timed ? "ok" : "clock"};
+    const lead = match || possible || near || request;
+    if (lead) {
+      result.requestId = lead.id;
+      result.host = recognisedHost(lead.host);
+      result.reason = match ? match.testHint : possible ? "possibleEmail" : near ? "nearby" : "request";
+      // A stronger query hint can select an older request. Recheck its
+      // own window instead of attaching an unrelated recent report.
+      read = timed && rows.findLast(row => row.kind === "read" &&
+        TraceLog.reportIndex("read", row.api) >= 0 && Math.abs(row.time - lead.time) <= nearbyMs);
+      if (read) result.deltaMs = read.time - lead.time;
+    }
+    if (read) {
+      result.readId = read.id;
+      result.api = read.api;
+    }
+    return result;
+  }
+
   function nearby(events, anchorId, throughId) {
     const range = retained(events, anchorId, throughId);
     if (!range || !["read", "call", "request"].includes(range.anchor.kind)) return {state:"missing"};
     const {anchor, rows} = range;
-    let previous = -Infinity;
-    for (const {time} of rows) {
-      if (!Number.isSafeInteger(time) || time < previous) return {state:"clock"};
-      previous = time;
-    }
+    if (!orderedTimes(rows)) return {state:"clock"};
 
     const destinations = new Map(), reads = [], calls = [];
     let total = 0;
     for (const row of rows) {
       const deltaMs = row.time - anchor.time;
-      if (Math.abs(deltaMs) > 5000) continue;
+      if (Math.abs(deltaMs) > nearbyMs) continue;
       const ref = {id:row.id, deltaMs};
       if (anchor.kind === "request") {
         if (row.kind === "read") reads.push(ref);
@@ -242,5 +286,5 @@
     return {state:"ok", steps:observed, nextUnknown:redirected};
   }
 
-  globalThis.TraceReview = Object.freeze({destinations, compared, guide, nearby, steps, isMatch});
+  globalThis.TraceReview = Object.freeze({destinations, compared, guide, investigate, nearby, steps, isMatch});
 })();

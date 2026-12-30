@@ -10,13 +10,15 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import package
 
-CANDIDATE = "1.0.0"
-REFERENCE = "0.22.0"
-# Validated 0.22.0 archives from docs/stage-22-validation.md.
+CANDIDATE = "2.0.0"
+REFERENCE = "1.0.0"
+BACKGROUND = ("investigation.js", "automatic.js")
+ADDITIONS = (*BACKGROUND, "action-view.js", "action-view.css")
+# Validated 1.0.0 archives from docs/stage-27.md.
 REFERENCE_SHA256 = {
-    "firefox": "f290e4a333773e6e7382a6c6e3ae47ca71e6fae43f8fbf6da2de7fb7dffb993f",
-    "chrome": "197a754dcdd71f456cca9ac3cc1a91160ff70d1fc0944700d506791f0996b8af",
-    "edge": "c408b01c19a7f99123c18d016a9d427111d560a1af915f79fd3a4eef1608b7e9",
+    "firefox": "dc65e9481dc1bdfdb7a593ec89637f2a461d3d5cc302830eb7ce57c8e9497b31",
+    "chrome": "8a9fd1ac592557d44243407a291a07c6d30d61f180a6b786d93399d7c2891712",
+    "edge": "cda8f6a720a2ee98f36337da896d8ad9c8d8f01e92b6bc906cc88e751b09c729",
 }
 
 
@@ -31,9 +33,13 @@ def verify(path, previous, expected):
         if reference.get("version") != REFERENCE:
             raise ValueError(f"Expected a {REFERENCE} reference package")
         reference["version"] = CANDIDATE
+        # Firefox loads the existing history module and the two new modules
+        # before background.js. Chromium keeps its existing worker entry point.
+        if "scripts" in reference["background"]:
+            reference["background"]["scripts"][-1:-1] = ["history.js", *BACKGROUND]
         if json.loads(archive.read("manifest.json")) != reference:
-            raise ValueError("The manifest changed beyond the version bump")
-        if sorted(archive.namelist()) != sorted(prior.namelist()):
+            raise ValueError("Unexpected manifest change beyond the version and Firefox background scripts")
+        if sorted(archive.namelist()) != sorted([*prior.namelist(), *ADDITIONS]):
             raise ValueError(f"Unexpected change from the {REFERENCE} inventory")
     return sha256(path.read_bytes()).hexdigest()
 
@@ -42,7 +48,7 @@ def check(browser):
     expected = (package.chromium_files(browser) if browser in package.CHROMIUM else
                 {name: package.source(package.FIREFOX / name) for name in package.FIREFOX_FILES})
     expected["LICENSE"] = package.source(ROOT / "LICENSE")
-    if len(expected) != (51 if browser == "firefox" else 58):
+    if len(expected) != (55 if browser == "firefox" else 62):
         raise AssertionError("Unexpected package size")
     previous = package.OUTPUT / f"transparency-engine-{REFERENCE}-{browser}.zip"
     if sha256(previous.read_bytes()).hexdigest() != REFERENCE_SHA256[browser]:

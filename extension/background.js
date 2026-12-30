@@ -85,7 +85,8 @@
   function markGap() {
     navigation.markGap();
     for (const [id, page] of pages) {
-      if (page.partial && !page.grant) continue;
+      if (page.partial && !page.grant && !page.autoEpoch && !page.interactions?.length) continue;
+      automatic.discard(page);
       page.partial = true;
       clearGrant(id, page);
       changed(id);
@@ -108,7 +109,24 @@
     markGap();
     return ready.then(checkAccess);
   }
-  const ready = Promise.all([checkAccess(), restore()]);
+  function capture(p, includeInteractions = false) {
+    const snapshot = Engine.snapshot(p, mode);
+    snapshot.browser = "Firefox";
+    snapshot.partial ||= storageWarning || !access || !settingsLoaded || !sessionLoaded;
+    snapshot.version = browser.runtime.getManifest().version;
+    snapshot.fullHostAccess = access;
+    snapshot.scope = "Current tab, visible HTTP(S) requests and untrusted page signals only";
+    if (includeInteractions && automatic.interactionsAvailable(p) && p.interactions?.length) {
+      snapshot.interactions = p.interactions.slice();
+    }
+    return snapshot;
+  }
+  const automatic = AutoReview.create({api:browser, pages, changed, snapshot:p => capture(p, true),
+    allowed:() => access && settingsLoaded && sessionLoaded && !storageWarning});
+  const ready = Promise.all([checkAccess(), restore(), automatic.ready]);
+  ready.then(() => {
+    for (const [id, page] of pages) if (page.autoEpoch && (!page.autoResult || page.awaitingAction)) automatic.batch(id, page);
+  });
   browser.permissions.onRemoved?.addListener(permissionsChanged);
   browser.permissions.onAdded?.addListener(permissionsChanged);
 
@@ -128,6 +146,7 @@
   const dirty = new Set();
   let timer;
   function changed(tabId) {
+    automatic.invalidate(pages.get(tabId));
     dirty.add(tabId);
     if (timer) return;
     timer = setTimeout(() => {
@@ -141,6 +160,7 @@
           if (!page) continue;
           // A suspended background may forget an unused allowance. It must
           // never restore a spent allowance, including after a failed flush.
+          automatic.batch(id, page);
           const { grant, ...activity } = page;
           update["page:" + id] = activity;
           const n = page.events.filter(e => e.outcome === "cancelled").length;
@@ -163,6 +183,7 @@
   }
 
   function forget(tabId) {
+    automatic.discard(pages.get(tabId));
     controlRevisions.delete(tabId);
     clearGrant(tabId, pages.get(tabId));
     dirty.delete(tabId);
@@ -180,6 +201,7 @@
     page.partial ||= !access || !settingsLoaded || !sessionLoaded;
     controlRevisions.delete(tabId);
     clearGrant(tabId, pages.get(tabId));
+    automatic.discard(pages.get(tabId));
     pages.set(tabId, page);
     changed(tabId);
     return page;
@@ -213,7 +235,9 @@
       // document is committed. Keep the current site's tab blocks and rules.
       controlRevisions.delete(tabId);
       clearGrant(tabId, p);
-      navigation.start(details, host, mode, !access || !settingsLoaded || !sessionLoaded);
+      if (p?.autoEpoch || p?.interactions?.length) changed(tabId);
+      automatic.discard(p);
+      navigation.start(details, host, mode, !access || !settingsLoaded || !sessionLoaded, automatic.epoch());
       return {cancel:false};
     }
     const top = details.frameId === 0 && Policy.host(details.documentUrl);
@@ -285,6 +309,8 @@
       p.instrumented = true;
       if (p.documentId !== sender.documentId) controlRevisions.delete(id);
       p.documentId = sender.documentId;
+    } else if (msg.type === "interaction") {
+      if (navigation.has(id) || !automatic.interaction(p, msg, sender)) return;
     } else {
       if (!p) p = await forTab(id);
       if (!p || msg.type !== "canvas" || !TabNavigation.currentBatch(p,msg)) return;
@@ -348,6 +374,7 @@
   async function command(msg) {
     await ready;
     const { tabId, type } = msg;
+    if (type === "autoSave") return automatic.configure(msg);
     if (!Number.isSafeInteger(tabId) || tabId < 0) throw new Error("Choose a browser tab.");
     if (!settingsLoaded || !sessionLoaded) await restore();
     if (["blockMatch", "removeBlock", "undoBlock", "once"].includes(type) && !sessionLoaded) {
@@ -372,9 +399,11 @@
     if (type === "state") {
       expireGrant(tabId, p);
       const current = p ? Engine.snapshot(p, mode) : { mode, site: "", events: [] };
+      current.interactionsAvailable = automatic.interactionsAvailable(p);
+      current.interactions = current.interactionsAvailable && p.interactions ? p.interactions.slice() : [];
       for (const e of current.events) e.canBlock = access && Boolean(Policy.blockScope(current.site, e));
       return {
-        ...current, tabId, controlRevision: revisionFor(tabId), access, storageWarning,
+        ...current, tabId, investigation:automatic.view(p, current), controlRevision: revisionFor(tabId), access, storageWarning,
         pageId: p?.pageId ?? null, blocks, check:p?.check,
         settingsWarning: !settingsLoaded, blocksWarning: !sessionLoaded,
         grant: p?.grant ?? null,
@@ -398,13 +427,7 @@
     if (type === "receipt") {
       await checkAccess();
       if (pages.get(tabId) !== p) throw new Error("The page changed. Reopen the extension.");
-      const snapshot = Engine.snapshot(p, mode);
-      snapshot.browser = "Firefox";
-      snapshot.partial ||= storageWarning || !access || !settingsLoaded || !sessionLoaded;
-      snapshot.version = browser.runtime.getManifest().version;
-      snapshot.fullHostAccess = access;
-      snapshot.scope = "Current tab, visible HTTP(S) requests and untrusted page signals only";
-      return Receipts.create(snapshot);
+      return Receipts.create(capture(p));
     }
     if (type === "rule") {
       const { host, rule } = msg;
@@ -442,6 +465,7 @@
     } else if (type === "clear") {
       requireReview(msg, p);
       TabNavigation.resetCanvas(browser.tabs, tabId, p);
+      automatic.discard(p);
       p.events = [];
       delete p.check;
       p.partial = true;
@@ -473,7 +497,7 @@
     if (msg.type === "traceMode" && sender.url?.split("#")[0] === trace) {
       return restore().then(() => settingsLoaded ? mode : null);
     }
-    if (msg.type === "page" || msg.type === "canvas") return signal(msg, sender);
+    if (msg.type === "page" || msg.type === "canvas" || msg.type === "interaction") return signal(msg, sender);
     if (sender.url?.split("?")[0] === popup) {
       return ["mode", "resetAll", "rule"].includes(msg.type) ? editSettings(msg) : command(msg);
     }

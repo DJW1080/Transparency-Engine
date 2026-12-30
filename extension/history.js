@@ -1,5 +1,5 @@
-// This store only receives the signed snapshot shown by Inspect. No background
-// recording. Keep native, increasing IDs so removals leave visible gaps.
+// Manual snapshots and opt-in automatic reports share the same 30 slots.
+// Keep native, increasing IDs so removals leave visible gaps.
 (() => {
   "use strict";
   class HistoryError extends Error {}
@@ -88,15 +88,25 @@
     return receipt;
   }
 
-  async function save(record, days) {
+  async function save(record, days, automatic) {
     if (![1, 7, 30].includes(days)) throw new HistoryError("Choose a retention period.");
     const receipt = await verify(structuredClone(record));
     const added = await transact((store, rows, now) => {
+      // Check after verification and inside the transaction. A stale signing
+      // task cannot write after a page change or an auto-save opt-out.
+      if (automatic) {
+        if (!automatic.valid() || !automatic.pageId || receipt.snapshot.investigation?.automatic !== true) {
+          throw new HistoryError("This investigation ended before it could be saved.");
+        }
+        const prior = rows.find(row => row.automaticPage === automatic.pageId);
+        if (prior) return {result:prior.id};
+      }
       if (rows.some(row => row.receipt?.checkpoint === receipt.checkpoint)) {
         throw new HistoryError("This snapshot is already saved.");
       }
       if (rows.length >= 30) throw new HistoryError("History is full. Remove a snapshot before saving another.");
-      return store.add({receipt, expires:now + days * 86400000});
+      return store.add({receipt, expires:now + days * 86400000,
+        ...(automatic ? {automaticPage:automatic.pageId} : {})});
     });
     return added.result;
   }
@@ -113,6 +123,7 @@
       try {
         const {snapshot, issuedAt} = await verify(receipt);
         return {id, expires, issuedAt, site:snapshot.site, checkpoint:receipt.checkpoint,
+          ...(snapshot.investigation?.automatic === true ? {automatic:true} : {}),
           gaps:RequestInspector.coverage(snapshot).join(" ")};
       } catch {
         return {id, expires};

@@ -8,6 +8,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
   <title>Request inspector · Transparency Engine</title>
   <link rel="stylesheet" href="inspector.css">
+  <link rel="stylesheet" href="action-view.css">
 </head>
 <body>
   <header>
@@ -34,7 +35,7 @@
         <h2 id="historyTitle" tabindex="-1">Local history</h2>
         <button id="clearHistory" hidden>Clear history</button>
       </div>
-      <p>Only snapshots you save here appear. Activity between saves can be missing.
+      <p>This list includes manual saves and automatic reports if you enabled them. Activity between saves can be missing.
         Missing numbers can mean expiry or deletion. The signature checks each snapshot
         against its included key. It cannot establish a complete history.</p>
       <div id="discover" hidden>
@@ -122,8 +123,14 @@
       <section id="receiptOverview" aria-label="Receipt summary">
         <p id="gaps" hidden></p>
         <p id="story"></p>
+        <section id="investigationPanel" aria-labelledby="investigationTitle" hidden>
+          <h2 id="investigationTitle"></h2>
+          <p id="investigationNote"></p>
+          <section id="savedStory" class="action-story" aria-label="Activity after a recorded action" hidden></section>
+          <ol id="investigationFindings"></ol>
+        </section>
         <ul id="findings" aria-label="Findings and supporting rows" hidden></ul>
-        <p class="interpretation">The signature covers the recorded fields. The summary and directory explanations are generated locally and remain unsigned.</p>
+        <p class="interpretation">The signature covers the recorded fields. The page summary and directory explanations are generated locally and remain unsigned.</p>
         <div id="keep" hidden>
           <div class="line">
             <strong>Keep this signed snapshot?</strong>
@@ -198,6 +205,8 @@
   <script src="receipts.js"></script>
   <script src="policy.js"></script>
   <script src="identify.js"></script>
+  <script src="investigation.js"></script>
+  <script src="action-view.js"></script>
   <script src="evidence.js"></script>
   <script src="history.js"></script>
   <script src="compare.js"></script>

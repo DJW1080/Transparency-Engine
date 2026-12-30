@@ -399,10 +399,88 @@ for (const mode of ["actionCheck", "repeat", "baseline"]) {
     assert.equal(log.events.length,1);
     assert(!("testHint" in log.events[0]) && !("queryHint" in log.events[0]));
     assert(ui.experiment.hidden && ui.destinationBar.hidden && ui.reviewDestinations.disabled);
+    assert(ui.autoInvestigation.hidden && !ui.autoFinding.textContent && !ui.autoReport.textContent);
+    assert(!ui.autoRequest.onclick && !ui.autoRead.onclick);
     assert.equal(ui.reviewDestinations.onclick,null);
     ui.stop.onclick();
   });
 }
+
+test("ordinary Trace surfaces its strongest retained request and nearby read without a manual mark", async t => {
+  let now = 2000;
+  t.mock.method(Date, "now", () => now);
+  const {ui, document, start, ports, flush} = await trace(() => {}, "read", undefined, {test:true, query:true});
+  assert(!ui.autoInvestigation.hidden && ui.autoRequest.hidden && ui.autoRead.hidden);
+  ports[0].onMessage.fire({type:"signal", api:"email", script:"private.test"});
+  flush();
+  assert.match(ui.autoReport.textContent, /Page report · Email field read/);
+  assert(ui.autoRequest.hidden && !ui.autoRead.hidden);
+  now += 500;
+  start({...request, url:request.url + "?private=" + ui.testAddress.value});
+  start({...request, url:"https://shape.test/?private=fictional%40example.invalid"});
+  flush();
+  assert.equal(ui.filter.value, "read");
+  assert.match(ui.autoFinding.textContent, /Browser request · media\.test.*matched the test address/);
+  assert.match(ui.autoReport.textContent, /Received 500 ms before/);
+  assert.match(ui.autoScope.textContent, /Delivery is unknown.*cannot establish a link.*imitate or hide/);
+  assert.doesNotMatch(ui.autoFinding.textContent + ui.autoReport.textContent, /private|@|shape\.test|example\.invalid/);
+  assert.equal(ui.events.children.length, 1);
+  assert.notEqual(ui.events.firstElementChild["aria-pressed"], "true");
+  ui.autoRequest.onclick();
+  assert.equal(ui.filter.value, "all");
+  assert.equal(ui.events.querySelector("[data-id=2]")["aria-pressed"], "true");
+  assert.equal(document.activeElement, ui.details);
+  ui.autoRead.onclick();
+  assert.equal(ui.events.querySelector("[data-id=1]")["aria-pressed"], "true");
+  const inspect = ui.autoRequest.onclick;
+  ui.reviewDestinations.onclick();
+  assert(ui.autoRequest.disabled && ui.autoRead.disabled);
+  inspect();
+  assert(!ui.traceReview.hidden);
+  ui.stop.onclick();
+  assert(ui.autoInvestigation.hidden && !ui.autoRequest.onclick && !ui.autoRead.onclick);
+  assert(!ui.autoFinding.textContent && !ui.autoReport.textContent && !ui.autoScope.textContent);
+});
+
+test("automatic Trace discards stale controls across a new lead, a full log, Clear and permission loss", async () => {
+  const {ui, start, flush, permissions} = await trace(log => log.network(request,"start"),
+    "request", async () => false, {query:true});
+  assert.match(ui.autoScope.textContent, /Coverage is limited/);
+  const old = ui.autoRequest.onclick;
+  start({...request, url:"https://shape.test/?private=fictional%40example.invalid"});
+  old();
+  flush();
+  assert.match(ui.autoFinding.textContent, /shape\.test.*looks like an email/);
+  assert.equal(ui.filter.value, "request");
+  const beforeDiscard = ui.autoRequest.onclick;
+  for (let i = 0; i < 200; i++) start(request);
+  beforeDiscard();
+  assert.equal(ui.filter.value, "request");
+  flush();
+  assert.doesNotMatch(ui.autoFinding.textContent, /shape\.test/);
+  assert.match(ui.autoScope.textContent, /Coverage is limited/);
+  const beforeClear = ui.autoRequest.onclick;
+  ui.clear.onclick();
+  assert(ui.autoRequest.hidden && ui.autoRead.hidden);
+  assert.doesNotMatch(ui.autoFinding.textContent, /media\.test/);
+  start(request);
+  flush();
+  beforeClear();
+  assert.notEqual(ui.events.firstElementChild["aria-pressed"], "true");
+  const beforeStop = ui.autoRequest.onclick;
+  permissions.onRemoved.fire();
+  beforeStop();
+  assert(ui.autoInvestigation.hidden && !ui.autoFinding.textContent && !ui.autoRequest.onclick);
+});
+
+test("an automatic lead cannot reopen an expired watch before the next timer", async t => {
+  let now = 0;
+  t.mock.method(Date, "now", () => now);
+  const {ui} = await trace(log => log.network(request, "start"));
+  now = 300000;
+  ui.autoRequest.onclick();
+  assert(ui.live.hidden && ui.autoInvestigation.hidden && !ui.autoFinding.textContent);
+});
 
 test("ordinary watches warn about pending, restricted or unverifiable website access in both views", async () => {
   for (const result of [false, new Error("unavailable"), true]) {

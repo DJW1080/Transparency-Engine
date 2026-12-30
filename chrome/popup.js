@@ -276,8 +276,9 @@
 
   function settings() {
     show("Settings and privacy");
+    PopupInsights.automaticSettings(content, state.investigation, button, paragraph, command, back);
     paragraph(content, "Protection on all sites", "Standard blocks covered third-party requests to seven listed domains and their subdomains. Strict blocks covered third-party HTTP and HTTPS resources. Top-level visits remain open. Changing modes removes every tab exception. Tab blocks take priority and remain until removed or the tab closes.");
-    paragraph(content, "Private by default", "Activity stays in memory for this page, up to 200 entries in each of 48 tabs. The extension sends no history to Technification. The signing key stays on this device.");
+    paragraph(content, "Private by default", "By default, activity stays in memory for this page, up to 200 entries in each of 48 tabs. The extension sends no history to Technification. The signing key stays on this device.");
     paragraph(content, "What gets recorded", PopupInsights.privacy);
     PopupInsights.privacyTools(content, button, paragraph);
     paragraph(content, "Coverage", "Permissions, caching and other extensions can affect what appears. Pages can imitate or suppress signals. The timeline excludes request contents.");

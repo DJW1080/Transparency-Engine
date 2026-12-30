@@ -36,14 +36,14 @@ ARCHIVES = {
         "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/9f23c1fb-a743-4cb6-b882-100a949c53ab/MicrosoftEdgeEnterpriseX64.msi",
         "9c8bfc0a2b32eb8843732d334fae4de72fb6801b5e0f8d45461d4a6244a2ab9c")
 }
-CANDIDATE = "1.0.0"
+CANDIDATE = "2.0.0"
 MINIMUM = {"firefox": 140, "chrome": 145, "edge": 145}
 TRACE_REVIEW = {browser: f"Verified Stage 17 {browser} live trace review" for browser in MINIMUM}
 WATCH_DESTINATIONS = {browser: f"Verified Stage 18 {browser} watch destinations" for browser in MINIMUM}
 MARKED_REQUESTS = {browser: f"Verified Stage 19 {browser} marked requests" for browser in MINIMUM}
 PAGE_ACTIVITY = {browser: f"Verified Stage 20 {browser} page activity" for browser in MINIMUM}
 PAGE_SUMMARY = {browser: f"Verified Stage 21 {browser} page summary" for browser in MINIMUM}
-LIVE_MAP = {browser: f"Verified Stage 22 {browser} live trace map" for browser in MINIMUM}
+LIVE_MAP = {browser: f"Verified Stage 22 {browser} live trace map and automatic signed investigation" for browser in MINIMUM}
 
 
 def fetch(url, dest, digest):
@@ -417,8 +417,8 @@ def main():
     args = parser.parse_args()
     if not (sys.platform == "win32" and os.getenv("GITHUB_ACTIONS") == "true" and
             os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and
-            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-27"):
-        parser.error("Only run on the disposable GitHub-hosted Stage 27 Windows jobs")
+            os.getenv("GITHUB_REF") == "refs/heads/codex/stage-31"):
+        parser.error("Only run on the disposable GitHub-hosted Stage 31 Windows jobs")
     os.chdir(ROOT)
     print(platform.platform(), platform.version(), args.browser, args.track)
     os.environ["PYTHON"] = sys.executable

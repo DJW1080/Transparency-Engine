@@ -3,6 +3,7 @@ import test from "node:test";
 import "../extension/receipts.js";
 import "../extension/policy.js";
 import "../extension/identify.js";
+import "../extension/investigation.js";
 import "../extension/compare.js";
 import "../extension/destination-history.js";
 import "../extension/history.js";
@@ -148,6 +149,103 @@ const destination = "media.test";
 const entry = (host = destination) => ({kind:"request", host, method:"GET", type:"image",
   time:"2025-02-02T00:00:00.000Z", outcome:"failed"});
 const matching = () => sample("shop.test", {events:[entry(), {kind:"canvas"}, entry("other.test"), entry()]});
+
+function automaticReport(id = 1) {
+  const snapshot = {site:"shop.test", events:[{...entry(), id, method:"POST"}]};
+  snapshot.investigation = {version:1, automatic:true, ...Investigation.analyse(snapshot)};
+  return Receipts.create(snapshot);
+}
+const automaticPage = () => ({pageId:crypto.randomUUID(), valid:() => true});
+
+test("automatic saves retain signed findings and expose only the label in verified history", async t => {
+  const rows = await setup(t);
+  const page = automaticPage();
+  await SnapshotHistory.save(await sample("manual.test"), 30);
+  const record = await automaticReport();
+  const id = await SnapshotHistory.save(record, 7, page);
+  const [automatic, manual] = await SnapshotHistory.list();
+  assert.equal(automatic.id, id);
+  assert.equal(automatic.automatic, true);
+  assert.equal(manual.automatic, undefined);
+  assert.equal(automatic.investigation, undefined);
+  assert.equal(automatic.automaticPage, undefined);
+  const saved = await SnapshotHistory.read(id);
+  assert.deepEqual(saved, record);
+  assert(!JSON.stringify(saved).includes(page.pageId));
+  assert.equal(saved.snapshot.investigation.findings[0].host, destination);
+  const result = await SnapshotHistory.findDestination(destination);
+  assert.deepEqual([result.total, result.checked, result.rowCount], [2,2,1]);
+
+  rows.get(id).receipt.snapshot.investigation.findings[0].host = "changed.test";
+  await assert.rejects(SnapshotHistory.read(id));
+  const [unverified] = await SnapshotHistory.list();
+  assert.equal(unverified.automatic, undefined);
+  assert.equal(unverified.site, undefined);
+  assert.equal((await SnapshotHistory.validate(result)).current, false);
+});
+
+test("a page change or opt-out during signature verification cancels the automatic write", async t => {
+  const rows = await setup(t);
+  const record = await automaticReport();
+  const page = automaticPage();
+  let active = true;
+  page.valid = () => active;
+  duringVerification(t, () => { active = false; });
+  await assert.rejects(SnapshotHistory.save(record, 7, page), SnapshotHistory.HistoryError);
+  assert.equal(active, false);
+  assert.equal(rows.size, 0);
+});
+
+test("automatic saves require a page ID, an explicit signed boolean marker and valid retention", async t => {
+  const rows = await setup(t);
+  const record = await automaticReport();
+  await assert.rejects(SnapshotHistory.save(record, 7, {...automaticPage(), pageId:""}), SnapshotHistory.HistoryError);
+  await assert.rejects(SnapshotHistory.save(await matching(), 7, automaticPage()), SnapshotHistory.HistoryError);
+  for (const automatic of [false, "false", "true", 1]) {
+    const {snapshot} = record;
+    const changed = await Receipts.create({...snapshot, investigation:{...snapshot.investigation, automatic}});
+    await assert.rejects(SnapshotHistory.save(changed, 7, automaticPage()), SnapshotHistory.HistoryError);
+  }
+  await assert.rejects(SnapshotHistory.save(record, 0, automaticPage()), /retention/);
+  assert.equal(rows.size, 0);
+});
+
+test("concurrent saves for one page share one ID without overwriting or extending retention", async t => {
+  const rows = await setup(t);
+  const page = automaticPage();
+  const first = await automaticReport(1), second = await automaticReport(2);
+  let notifications = 0;
+  t.after(SnapshotHistory.onChange(() => notifications++));
+  const ids = await Promise.all([first, second].map(record => SnapshotHistory.save(record, 1, page)));
+  assert.deepEqual(ids, [1,1]);
+  const original = structuredClone(rows.get(1));
+  assert.equal(await SnapshotHistory.save(await automaticReport(3), 30, page), 1);
+  assert.deepEqual(rows.get(1), original);
+  assert.equal(notifications, 1);
+  await assert.rejects(SnapshotHistory.save(original.receipt, 7, automaticPage()), /already/);
+  assert.equal(await SnapshotHistory.save(await automaticReport(4), 7, automaticPage()), 2);
+  assert.equal(rows.size, 2);
+});
+
+test("manual and automatic saves share capacity and release expired reports without evicting other sites", async t => {
+  const rows = await setup(t);
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const page = automaticPage();
+  const id = await SnapshotHistory.save(await automaticReport(), 1, page);
+  for (let i = 1; i < 30; i++) await SnapshotHistory.save(await sample(i + ".test"), 7);
+  const full = structuredClone(rows);
+  const next = await automaticReport(2);
+  assert.equal(await SnapshotHistory.save(next, 30, page), id);
+  await assert.rejects(SnapshotHistory.save(next, 7, automaticPage()), /full/);
+  await assert.rejects(SnapshotHistory.save(await sample("last.test"), 1), /full/);
+  assert.deepEqual(rows, full);
+  now += 86400000;
+  assert.equal(await SnapshotHistory.save(next, 7, automaticPage()), 31);
+  assert.equal(rows.size, 30);
+  assert.equal(rows.has(id), false);
+  assert.deepEqual(rows.get(2), full.get(2));
+});
 
 // Interleave a change with real signature verification, after the detached
 // read. No sleeps or assumptions about how long the browser takes.

@@ -12,13 +12,21 @@ from firefox import ROOT, browser, wait_for
 from fixture import serve
 
 
+def click_images(ff, pair=True):
+    # Use the browser's trusted click path, including for the popup-closed save.
+    ff.click("#pair" if pair else "#request")
+    expected = "2 of 2 images received" if pair else "Attempt 1: image received"
+    wait_for(lambda: ff.js("return document.querySelector('#result').textContent") == expected, "image response")
+
+
 def firefox_check(directory, bundle, site, version, screenshots, toolbar):
     review = Path(__file__).with_name("stage22-review.js").read_text("utf-8")
     keys = {"ArrowDown": "\ue015", "Enter": "\ue007", "Space": "\ue00d", "Escape": "\ue00c", "Tab": "\ue004"}
     with redirect_stdout(StringIO()), browser(directory, bundle) as ff:
+        legacy = int(ff.version.split(".")[0]) < 153
         page = ff.call("WebDriver:GetWindowHandle")["value"]
         ff.navigate(site)
-        assert ff.js("return request(2)") == [True, True]
+        click_images(ff)
         popup = ff.call("WebDriver:NewWindow", type="tab")["handle"]
         ff.switch(popup)
         ff.navigate(ff.popup_url.replace("popup.html", "lab.html") if toolbar else ff.popup_url)
@@ -51,7 +59,7 @@ def firefox_check(directory, bundle, site, version, screenshots, toolbar):
         else:
             ff.navigate(f"{ff.popup_url}?tabId={tab_id}")
         frame = ff.js("return outerWidth - innerWidth")
-        ff.js(review + "\nwindow.stage22 = liveMapReview(arguments[0])", tab_id)
+        ff.js(review + "\nwindow.stage22 = liveMapReview(arguments[0], arguments[1])", tab_id, legacy)
         while True:
             step = ff.js("return window.stage22.next()")
             if step["done"]:
@@ -68,7 +76,9 @@ def firefox_check(directory, bundle, site, version, screenshots, toolbar):
                 ff.screenshot(screenshots, action["shot"])
             elif "fixture" in action:
                 ff.switch(page)
-                if action["fixture"] in ("image", "blocked"):
+                if action["fixture"] == "click":
+                    click_images(ff, pair=False)
+                elif action["fixture"] in ("image", "blocked"):
                     assert ff.js("return request(1)") == [action["fixture"] == "image"]
                 elif action["fixture"] == "redirect":
                     assert ff.js("return request(1, 'jump')") == [True]
@@ -80,6 +90,16 @@ def firefox_check(directory, bundle, site, version, screenshots, toolbar):
                 ff.switch(popup)
             else:
                 ff.call("WebDriver:ElementSendKeys", id=ff.element(action["selector"]), text=keys[action["key"]])
+        # Replace the popup with the Inspector, then load a new test page.
+        ff.navigate(ff.popup_url.replace("popup.html", "inspector.html#history"))
+        assert ff.js("return SnapshotHistory.list()") == []
+        target = ff.call("WebDriver:NewWindow", type="tab")["handle"]
+        ff.switch(target)
+        ff.navigate(site)
+        click_images(ff)
+        ff.switch(popup)
+        ff.js(review + "\nreturn verifyAutomaticReport(arguments[0])", legacy)
+        ff.screenshot(screenshots, "automatic-report")
     print("Firefox", ff.version, "extension", installed, flush=True)
 
 
@@ -99,8 +119,8 @@ def run(name, screenshots, toolbar):
             if screenshots:
                 command.append(str(screenshots))
             subprocess.run(command, check=True, timeout=120)
-        assert fixture.hits == 8, "Expected six direct image arrivals and two redirect steps"
-    print("Verified Stage 22", name, "live trace map", flush=True)
+        assert fixture.hits == 10, "Expected eight direct image arrivals and two redirect steps"
+    print("Verified Stage 22", name, "live trace map and automatic signed investigation", flush=True)
 
 
 if __name__ == "__main__":

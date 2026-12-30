@@ -257,6 +257,69 @@
     first.focus();
   }
 
+  // Object keys can be reordered in a valid signed JSON file. Require the
+  // same fields, scalar types, findings and ordered activity IDs as our rules.
+  function sameFields(expected, supplied) {
+    if (expected === null || typeof expected !== "object") return expected === supplied;
+    if (!supplied || typeof supplied !== "object" || Array.isArray(expected) !== Array.isArray(supplied)) return false;
+    const keys = Object.keys(expected);
+    return keys.length === Object.keys(supplied).length &&
+      keys.every(key => Object.hasOwn(supplied, key) && sameFields(expected[key], supplied[key]));
+  }
+
+  let savedStory;
+  function showInvestigation(snapshot) {
+    const {site, events, investigation, interactions} = snapshot;
+    if (investigation === undefined) return;
+    $("investigationPanel").hidden = false;
+    $("investigationTitle").textContent = "Investigation unavailable";
+    $("investigationNote").textContent = "The file passed its signature check, but we could not reproduce its findings from the retained rows.";
+
+    // A file can be signed with an arbitrary key. Only display the local
+    // result, and only when it matches the complete signed investigation.
+    if (interactions !== undefined && (!Array.isArray(interactions) || !interactions.length ||
+        !sameFields(Investigation.relevantInteractions(snapshot), interactions))) return;
+    const {findings, total} = Investigation.analyse(snapshot);
+    if (!findings.length || !sameFields({version:1, automatic:true, findings, total}, investigation)) return;
+    // Activity IDs survive eviction. The inspector numbers the remaining
+    // rows from one, including page signals absent from the request table.
+    const positions = new Map(events.map((event, i) => [event.id, i + 1]));
+    if (positions.size !== events.length || findings.some(f => f.ids.some(id => !positions.has(id)))) return;
+    if (interactions) {
+      savedStory = ActionView.create($("savedStory"), event => {
+        const row = positions.get(event.id);
+        if (row && destinationSource?.record?.snapshot === snapshot && event.kind === "request") focusRows([row]);
+        else if (row && !destinationSource && report && event.kind === "request") focusRows([row]);
+      }, true);
+      savedStory.render(snapshot);
+    }
+    $("investigationTitle").textContent = "Automatic investigation";
+    $("investigationNote").textContent = "Showing " + findings.length + " of " + plural(total, "finding") +
+      ". These signed interpretations match a local check of the retained rows. They cannot confirm what reached a destination or why.";
+    for (const {title, host, detail, ids} of findings) {
+      const item = make("li");
+      const entry = make("details");
+      entry.open = !$("investigationFindings").childElementCount;
+      entry.append(make("summary", title + " · " + host), make("p", detail));
+      const requests = [];
+      for (const id of ids) {
+        const row = positions.get(id);
+        const event = events[row - 1];
+        if (event.kind === "request") requests.push(row);
+        else entry.append(make("p", "Row " + row + " · Page signal · " + event.host + " reported " +
+          plural(event.count, event.api + " call") + "."));
+      }
+      if (requests.length) {
+        const button = make("button", "View " + RequestEvidence.sourceRows(requests).toLowerCase());
+        button.setAttribute("aria-controls", "groups");
+        button.onclick = () => { if (button.isConnected) focusRows(requests); };
+        entry.append(button);
+      }
+      item.append(entry);
+      $("investigationFindings").append(item);
+    }
+  }
+
   function discardReport() {
     clearTimeout(openExpiry);
     destinations.close();
@@ -265,9 +328,13 @@
     comparison.reset();
     report = null;
     $("report").hidden = true;
+    savedStory?.clear();
+    savedStory = null;
+    $("investigationPanel").hidden = true;
     clearFilters();
     $("reset").hidden = true;
     for (const id of ["site", "meta", "origin", "gaps", "story", "findings", "coverage",
+      "investigationTitle", "investigationNote", "investigationFindings",
       "groups", "companies", "companySummary", "matches", "stageSummary", "bar", "outcomes"]) {
       $(id).replaceChildren();
     }
@@ -286,6 +353,7 @@
     $("gaps").textContent = warnings.join(" ");
     $("gaps").hidden = !warnings.length;
     $("story").textContent = overview;
+    showInvestigation(snapshot);
     $("findings").hidden = !findings.length;
     for (const {text, limit, rows} of findings) {
       const item = make("li");
@@ -330,6 +398,7 @@
   };
   $("open").onclick = () => $("file").click();
   let fresh, destinationSource, expiryTimer, openExpiry, busy = false;
+  let pendingHistory = false, historyUpdate;
   const destinations = DestinationHistoryView.create({make, fmt, evidence, redirectPaths, checkSavedSource, reference, hideHistory:() => showHistory(false)});
   const comparison = ComparisonView.create({evidence, make, fmt, readFile, onOpen() {
     destinations.close();
@@ -361,6 +430,7 @@
     busy = $("open").disabled = $("showHistory").disabled = $("saveHistory").disabled = value;
     $("historyPanel").inert = value;
     $("compareToggle").disabled = value;
+    if (!busy && pendingHistory) queueMicrotask(updateHistory);
   }
 
   async function load(read, live = false, historyId, expires) {
@@ -438,7 +508,32 @@
     return false;
   }
 
-  SnapshotHistory.onChange(() => { if (!busy) destinations.historyChanged(); });
+  // An opt-in background save can arrive while history is already open.
+  // Coalesce changes during verification. Never replace the list behind
+  // a confirmation or change which snapshot a focused button acts on.
+  function updateHistory() {
+    if (busy || $("deleteDialog").open || !pendingHistory) return;
+    pendingHistory = false;
+    if ($("historyPanel").hidden || !$("comparisonPanel").hidden) return;
+    const focus = document.activeElement;
+    const id = focus.closest("#historyList li")?.dataset.saveId;
+    const selector = id && (focus.classList.contains("openHistory") ? ".openHistory" : ".removeHistory");
+    refresh(null, $("historyStatus").textContent).then(() => {
+      if ($("historyPanel").hidden || document.activeElement !== document.body) return;
+      const target = id ? $("historyList").querySelector('li[data-save-id="' + id + '"] ' + selector) : focus;
+      if (target?.isConnected && target !== document.body) target.focus({preventScroll:true});
+    });
+  }
+  SnapshotHistory.onChange(() => {
+    // Withdraw the search that observed the old set immediately. A delayed
+    // invalidation could instead close a newer search against the current set.
+    if (!busy) destinations.historyChanged();
+    if ($("historyPanel").hidden) return;
+    pendingHistory = true;
+    clearTimeout(historyUpdate);
+    historyUpdate = setTimeout(updateHistory, 100);
+  });
+  $("deleteDialog").addEventListener("close", updateHistory);
   window.addEventListener("focus", checkSavedSource);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) checkSavedSource();
@@ -464,10 +559,12 @@
     $("deleteDialog").showModal();
   }
 
-  function historyRow({id, site, expires, issuedAt, gaps}) {
+  function historyRow({id, site, expires, issuedAt, gaps, automatic}) {
     const row = make("li", "", "line");
+    row.dataset.saveId = id;
     const label = make("div");
     label.append(make("strong", "#" + id + " · " + (site || "Could not verify this snapshot")));
+    if (site && automatic === true) label.append(make("small", "Automatic investigation", "historyAuto"));
     const expiry = new Date(expires).toLocaleString("en-AU");
     label.append(make("small", (site ? "Signed " + new Date(issuedAt).toLocaleString("en-AU") + " · " : "") +
       "Expires " + expiry));
@@ -475,7 +572,8 @@
     const controls = make("div", "", "controls");
     if (site) {
       const open = make("button", "Open", "openHistory");
-      open.setAttribute("aria-label", "Open snapshot " + id + " for " + site);
+      open.setAttribute("aria-label", "Open snapshot " + id + " for " + site +
+        (automatic === true ? " · Automatic investigation" : ""));
       open.onclick = () => load(() => SnapshotHistory.read(id), false, id, expires);
       controls.append(open);
     }
@@ -503,9 +601,12 @@
           message = error.message;
         }
       }
+      // Include any change already committed (including our own save or
+      // deletion) in this read. Only a later change needs another refresh.
+      pendingHistory = false;
       const rows = await SnapshotHistory.list();
       $("historyCount").textContent = rows.length ? rows.length + " of 30 saved · Newest first" :
-        "No saved snapshots. Choose Inspect from the shield to save one.";
+        "No saved snapshots. Use Inspect or enable auto-save in Settings and privacy.";
       $("historyList").replaceChildren(...rows.map(historyRow));
       if (destinationSource?.id) {
         const opened = rows.find(r => r.id === destinationSource.id && r.site);

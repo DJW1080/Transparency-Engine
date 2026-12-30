@@ -91,7 +91,7 @@
             Also check its SHA-256 hash</label>
           <p id="hashInfo">Some pages replace an address with a string of letters and numbers. Trace can look for this exact form of your fictional address. A match cannot tell you who made it.</p>
         </div>
-        <p class="subtle">Only the main document of this tab is watched. These settings control what the extension observes. They cannot stop a site from sending information.</p>
+        <p class="subtle">Trace watches only the main document of this tab. It uses your selected checks to highlight query matches and nearby read reports automatically. These checks cannot stop a site from sending information.</p>
         <div class="controls"><button id="start">Start 5-minute trace</button>
           <span>Erased on stop, expiry, navigation or closing either tab. A URL change within a page can also end the watch.</span></div>
       </div>
@@ -152,6 +152,18 @@
         </div>
         <p class="subtle">Copy this into your test page only. Choose <strong>Clear rows</strong> for a new address. Clearing the trace cannot erase copies on the test page, clipboard or server.</p>
         <p id="testCount" role="status"></p>
+      </div>
+      <div id="autoInvestigation" role="region" aria-labelledby="autoTitle" hidden>
+        <div class="line">
+          <h2 id="autoTitle">Automatic investigation</h2>
+          <div class="controls">
+            <button id="autoRequest" aria-controls="details" hidden>Inspect request</button>
+            <button id="autoRead" aria-controls="details" hidden>Inspect read</button>
+          </div>
+        </div>
+        <p id="autoFinding"></p>
+        <p id="autoReport" hidden></p>
+        <p id="autoScope" class="subtle"></p>
       </div>
       <div id="compareBox" role="region" aria-labelledby="compareTitle">
         <div class="line">

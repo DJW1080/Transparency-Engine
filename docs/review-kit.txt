@@ -1,0 +1,61 @@
+Transparency Engine 2.0.0
+Desktop review kit for Firefox, Chrome and Microsoft Edge
+
+Start here
+Extract this kit. Open “Open review.html” in a browser. It works offline with
+fictional data and needs no installation or access to your browsing.
+
+• News article — select the redirect and follow the browser-linked steps.
+  Expand the actions list and check the separate analytics request.
+• Checkout — use the action selector to compare the earlier click with the
+  submit event. A payment script alone cannot confirm a payment.
+• Quiet click — check why the later request falls outside the time window.
+
+Try the real extensions
+Use a fresh desktop browser profile. These are unsigned review builds. Use one
+at a time. The software observes activity and applies the selected protection
+on permitted sites. Standard blocks some listed requests by default.
+
+Firefox
+Go to about:debugging, select This Firefox, then Load Temporary Add-on.
+Select the ZIP inside the Firefox folder. A restart removes the temporary add-on.
+Use Firefox 153 or newer for action timing.
+
+Chrome
+Go to chrome://extensions, enable Developer mode, choose Load unpacked and
+select the extracted Chrome folder. Leave that folder in place while testing.
+
+Microsoft Edge
+Go to edge://extensions, enable Developer mode, choose Load unpacked and
+select the extracted Edge folder. Leave that folder in place while testing.
+
+Review a page
+Grant site access if prompted. Reload a normal website, click a control that
+keeps the page open, then open the shield. Choose Expand to keep the map
+open while using the original tab. Select a destination in the action panel
+to open its original request. Try Replay and Back to live.
+
+What to look for
+The extension groups observations for up to five seconds after a click or
+submit event, ending the group at the next recorded action. It retains at most
+eight recent actions, each recorded by type and time. The detector skips
+text, field values, coordinates and keystrokes. Some reports arrive late.
+A website can also trigger a submit event. A new document resets the page.
+Timing cannot prove what caused a request, what it carried or who received it.
+
+Your privacy
+Automatic saving starts off, including on upgrade. Optional Trace watches
+require a separate start and their results stay out of signed reports.
+To keep reports, use Settings and privacy → Save signed reports, select 1, 7
+or 30 days and choose Apply auto-save. This applies to new or reloaded pages
+across permitted sites with full site access. If a page already has a snapshot
+before an action with a request, one more snapshot can be saved for that action.
+
+Saved receipts contains up to 30 automatic and manual saves together. Signed
+reports are readable in the browser profile. They can include site names,
+times, action categories and request metadata. They exclude request bodies,
+full URLs and form values. A signature checks integrity. Delivery remains unknown.
+
+To stop, apply Off · Memory only. Clear the current activity and delete saved
+reports separately in Saved receipts. To remove a test extension, use your
+browser's extensions manager. Delete the disposable profile after testing.

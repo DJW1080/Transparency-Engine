@@ -117,6 +117,14 @@ SOFTWARE.
     const pageSize = 4;
     let state, model, host, picked, following = false, page = 0, closed = false;
     let replay, timer;
+    const actionStory = ActionView.create($("actionStory"), (event, linked) => {
+      if (replay || closed || !state?.events.includes(event)) return;
+      if (event.kind === "canvas") return detail(event);
+      revealActivity();
+      resetFilters();
+      select(event, linked);
+      $("mapDetail").focus({preventScroll:true});
+    });
     for (const [id, name] of Object.entries({
       mapHistory:"Archive", mapExpand:"ArrowsMaximize", trace:"Activity", mapReplay:"PlayerPlay",
       mapPrevious:"PlayerSkipBack", mapNext:"PlayerSkipForward", mapPrevPage:"ChevronLeft",
@@ -124,6 +132,11 @@ SOFTWARE.
     })) $(id).prepend(icon(name));
     $("mapReportCount").before(icon("Activity"));
     $("mapHistory").onclick = () => api.tabs.create({url:api.runtime.getURL("inspector.html#history")}).catch(fail);
+
+    $("autoSettings").onclick = () => {
+      $("settings").click();
+      $("autoDays")?.focus();
+    };
 
     function bindTab(tabId, toolbar) {
       if (!toolbar || !Number.isSafeInteger(tabId) || tabId < 0) return;
@@ -155,6 +168,11 @@ SOFTWARE.
       replay = null;
       resetFilters();
       $("mapReports").open = false;
+      actionStory.clear();
+      $("autoReview").open = false;
+      $("autoReview").hidden = true;
+      $("autoFindings").replaceChildren();
+      for (const id of ["autoTitle","autoLead","autoStatus","autoScope"]) write($(id), "");
       clearSelection();
       // IDs start over on a new document. Do not recycle old buttons or
       // any handlers bound to a previous protection scope.
@@ -275,6 +293,78 @@ SOFTWARE.
         filtered ? "Reset the filters to show all destinations." : "No browser request is visible at this point."));
     }
 
+    // Analyse the whole retained page even with a map filter applied.
+    // Replay never shows a finding derived from later evidence.
+    function drawInvestigation() {
+      const review = state.investigation;
+      $("autoReview").hidden = Boolean(replay || !review);
+      if (replay || !review) return;
+      const {findings, status, days} = review;
+      const top = findings[0];
+      const retention = days === 1 ? "1 day" : days + " days";
+      const messages = {
+        off:"Memory only", ready:"Auto-save · " + retention, pending:"Saving soon",
+        next:"Auto-save on · Next page", saved:review.awaitingAction ? "Page saved · Watching for an action" : "Signed snapshot saved",
+        paused:"Auto-save paused", failed:"Could not save", full:"History full",
+        unavailable:"Check auto-save settings"
+      };
+      write($("autoStatus"), messages[status] || "");
+      $("autoStatus").classList.toggle("warning", ["failed","paused","full","unavailable"].includes(status));
+      write($("autoTitle"), "Automatic investigation" + (review.total ? " · " + total(review.total, "finding") : ""));
+      write($("autoLead"), review.error ? "Could not check activity." :
+        top ? top.title + " · " + top.host : state.events.length ? "No matching patterns so far" : "Waiting for activity");
+      const coverage = RequestInspector.coverage(state);
+      if (state.interactionsAvailable === false) coverage.push("Action timing unavailable on this page.");
+      else if (state.interactions?.length && !Investigation.stories(state).length) coverage.push("Action timing is unreliable.");
+      const scope = review.total > findings.length ? "Showing the first " + findings.length + " findings." :
+        top ? "Open an activity to see the evidence." : "An empty result cannot establish safety.";
+      const note = status === "saved" ? (review.awaitingAction ?
+        "The next action with a recorded request can add one more signed snapshot." : "Later changes stay live.") :
+        status === "full" ? "Remove a saved report to make room for future pages." :
+        status === "pending" ? "Closing or leaving now cancels the save." : "";
+      write($("autoScope"), [...coverage, "Checks all retained activity, regardless of filters.", scope, note].join(" ").trim());
+
+      // Reuse buttons on live updates so keyboard focus follows the evidence.
+      const list = $("autoFindings");
+      const rows = new Map([...list.children].map(row => [row.dataset.key, row]));
+      const events = new Map(state.events.map(e => [e.id, e]));
+      findings.forEach((finding, index) => {
+        const key = finding.kind + "-" + finding.ids.join("-");
+        const row = rows.get(key) || node("li");
+        rows.delete(key);
+        if (!row.dataset.key) {
+          row.dataset.key = key;
+          const context = RequestInspector.destinationContext(finding.host, state.site);
+          row.append(node("strong", finding.title), node("p", finding.host + " · " + context.label, "auto-host"),
+            node("p"), node("div", "", "map-tools"));
+        }
+        const source = events.get(finding.ids.at(-1));
+        const info = RequestInspector.assess(source, state.site);
+        write(row.children[2], finding.detail + " " + info.next);
+        const controls = row.lastElementChild;
+        finding.ids.forEach((id, position) => {
+          const event = events.get(id);
+          if (!event) return;
+          const button = controls.children[position] || node("button");
+          const canvas = event.kind === "canvas";
+          const label = canvas ? "Canvas · " + event.api : event.method + " · " + RequestInspector.outcome(event);
+          write(button, "Activity " + id + " · " + label);
+          button.title = event.host;
+          button.onclick = () => {
+            if (replay || !row.isConnected || !state.events.includes(event)) return;
+            if (canvas) return detail(event);
+            revealActivity();
+            resetFilters();
+            select(event, finding.kind === "redirect");
+            $("mapDetail").focus({preventScroll:true});
+          };
+          if (!button.parentNode) controls.append(button);
+        });
+        if (list.children[index] !== row) list.insertBefore(row, list.children[index] || null);
+      });
+      for (const row of rows.values()) row.remove();
+    }
+
     function drawReports(view) {
       $("mapReports").hidden = !view.reports.length;
       write($("mapReportCount"), "Page report · " + total(view.reads, "canvas read"));
@@ -296,7 +386,8 @@ SOFTWARE.
       }
       const evidence = RequestEvidence.explain(event);
       write($("mapFacts"), "Activity " + event.id + " · " + evidence.observed);
-      write($("mapContext"), RequestInspector.context(event) + " · " + RequestInspector.reviewGuidance(event));
+      const assessment = RequestInspector.assess(event, state.site);
+      write($("mapContext"), ActionView.label(assessment) + ". " + assessment.explanation + " " + assessment.next);
       write($("mapLimit"), evidence.unknown);
       write($("mapDetail"), replay ? "Live details" : "Full details");
       $("mapDetail").onclick = () => detail(event);
@@ -382,6 +473,9 @@ SOFTWARE.
         $("mapNext").disabled = replay.cursor === replay.length;
       }
       drawGraph(view, route, groups);
+      if (replay) $("actionStory").hidden = true;
+      else actionStory.render(state);
+      drawInvestigation();
       drawReports(view);
       drawRequests(group);
       drawEvidence(event, route);

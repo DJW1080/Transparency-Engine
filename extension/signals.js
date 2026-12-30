@@ -7,17 +7,40 @@
   };
   const topFrame = window === window.top;
   const counts = new Map();
+  const last = new Map();
+  let active = topFrame;
   let timer, started, epoch;
   function reset(next) {
     clearTimeout(timer);
     timer = undefined;
     counts.clear();
+    last.clear();
     epoch = next;
   }
-  if (topFrame) send({type:"page"});
-  window.addEventListener("pagehide", () => reset(), true);
+  if (topFrame) {
+    send({type:"page"});
+    // Observe only browser-dispatched event categories. Do not inspect
+    // targets, form values, keystrokes, labels, coordinates or event details.
+    for (const kind of ["click", "submit"]) {
+      window.addEventListener(kind, event => {
+        if (!active || !event.isTrusted) return;
+        const now = Date.now();
+        if (now - (last.get(kind) ?? -Infinity) < 250) return;
+        last.set(kind, now);
+        send({type:"interaction", kind, started:now, epoch});
+      }, {capture:true, passive:true});
+    }
+  }
+  window.addEventListener("pagehide", e => {
+    if (!e.isTrusted) return;
+    active = false;
+    reset();
+  }, true);
   window.addEventListener("pageshow", e => {
-    if (e.isTrusted && e.persisted && topFrame) send({type:"page", restored:true});
+    if (e.isTrusted && e.persisted && topFrame) {
+      active = true;
+      send({type:"page", restored:true});
+    }
   });
   runtime.onMessage.addListener((msg, sender, reply) => {
     if (sender.id !== runtime.id || sender.tab) return;

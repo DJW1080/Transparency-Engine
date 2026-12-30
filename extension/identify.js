@@ -382,6 +382,96 @@
     return "Compare saved visits for this hostname. Repetition alone cannot establish tracking.";
   }
 
+  // Short explanations for the investigation. Derive these afresh from the
+  // local references. Match type describes the source, never the level of risk.
+  const routeUses = new Map([
+    ["Identity matching", ["Identity matching", "This pattern can link visits across devices. A match to a person is unknown."]],
+    ["Measurement", ["Audience measurement", "This route accepts measurements of visits or events. The details are unknown."]],
+    ["cloudflare-rum", ["Performance measurement", "This route accepts page performance reports. The metrics are unknown.",
+      "Compare the timing of these reports with page loads."]],
+    ["Advertising", ["Advertising", "The requested script can help measure ads. It may never run."]],
+    ["Tag loading", ["Tag loading", "The requested code can load or run measurement tools. Execution is unknown."]],
+    ["Sign-in tools", ["Sign-in tools", "The page requested a sign-in library. A login is unconfirmed."]],
+    ["Payments", ["Checkout tools", "The requested script can display payment options before a purchase."]],
+    ["Bot checks", ["Bot checks", "This script can check for automated visits. The result is unknown."]],
+    ["Media", ["Video player", "The requested script controls a player. Playback is unconfirmed."]],
+    ["Diagnostics", ["Error reporting", "The requested tool can report errors. An error report is unconfirmed."]],
+    ["Page resources", ["Page display", "This stylesheet tells the page how to display fonts."]]
+  ]);
+
+  // Service names from the exact-host associate() references above. Do not
+  // turn a provider's other hosts or a suffix rule into a product match.
+  const hostServices = new Map([
+    ["js.stripe.com", "Stripe pricing tables"], ["cdn.segment.com", "Segment analytics"],
+    ["connect.facebook.net", "Facebook JavaScript tools"],
+    ["px.ads.linkedin.com", "LinkedIn Insight Tag"], ["px4.ads.linkedin.com", "LinkedIn Insight Tag"],
+    ["dc.ads.linkedin.com", "LinkedIn Insight Tag"]
+  ]);
+  function outcomeLimit(event) {
+    if (event.outcome === "redirected") return event.fromCache === true ?
+      "The browser reported a cached redirect." : "The browser saw a redirect.";
+    if (event.outcome === "cancelled") return event.action === "block" ?
+      "A block decision and cancellation were recorded. Delivery is unknown." :
+      "The request was cancelled. Some data may have left.";
+    if (event.outcome === "failed") return "The request failed. Some data may have left.";
+    if (event.outcome === "cached" || event.fromCache === true) return "A cached response may involve no new transfer.";
+    if (event.outcome !== "completed") return "The outcome is still unconfirmed.";
+    if (Number.isInteger(event.status) && event.status >= 400) return "An HTTP error can still follow a transfer.";
+    return "Completion cannot confirm what anyone received.";
+  }
+
+  function requestCategory(event) {
+    if (event.type === "main_frame") return "Page visit";
+    if (["ping", "beacon"].includes(event.type)) return "Background report";
+    if (["POST", "PUT", "PATCH", "DELETE"].includes(event.method)) return event.method + " request";
+    if (["image", "imageset"].includes(event.type)) return "Image request";
+    if (event.type === "script") return "Script request";
+    if (["stylesheet", "font"].includes(event.type)) return "Page display";
+    if (event.type === "media") return "Media request";
+    if (event.type === "sub_frame") return "Embedded page";
+    return "Web request";
+  }
+
+  function assess(event, site) {
+    if (event?.kind === "canvas" && ["toDataURL", "toBlob", "getImageData"].includes(event.api)) {
+      return {company:null, service:null, category:"Canvas read", basis:"Page report",
+        explanation:"A page reported reading a drawing. Pages can imitate these reports.",
+        next:"Inspect nearby requests. Timing alone cannot show that the drawing was sent."};
+    }
+    if (event?.kind !== "request") return {company:null, service:null, category:"Unknown activity",
+      basis:"Page report", explanation:"This record has no recognised evidence.", next:"Check the original activity."};
+
+    const host = Policy.canonicalHost(event.host);
+    const match = destinationContext(host, site);
+    const rule = endpoints.get(event.endpoint);
+    const route = applicable(rule, host, event) && (routeUses.get(event.endpoint) || routeUses.get(rule.area));
+    const listed = Policy.classify(host);
+    const info = directory.get(host);
+    const category = requestCategory(event);
+    const present = (basis, service, role, detail) => ({
+      company:match.company, service, category:role, basis,
+      explanation:detail + " " + outcomeLimit(event),
+      next:event.outcome === "redirected" ? "Follow the redirect and check the next destination separately." :
+        route?.[2] || reviewGuidance({host, method:event.method, type:event.type, endpoint:event.endpoint})
+    });
+    if (route) return present("Route match", rule.name, route[0], route[1]);
+    if (match.company || info) {
+      const clarity = match.company === "Microsoft" && listed?.category === "Analytics";
+      const service = hostServices.get(host) || (clarity ? "Microsoft Clarity" : info?.name);
+      const shared = match.relation === "different" && match.company && company(site)?.name === match.company;
+      const detail = shared ? "Both hosts match the same provider. The operation is unknown." :
+        match.company ? "The hostname has a provider reference. The operation is unknown." :
+        "A service reference matches the hostname. The operator is unknown.";
+      return present("Known hostname", service === match.company ? null : service || null, category, detail);
+    }
+    if (listed) return present("Domain rule", null, category,
+      "A broader " + listed.category.toLowerCase() + " rule matches. The operator is unknown.");
+    const detail = category === "Image request" ? "A picture and a tracking pixel can look alike here." :
+      match.relation === "same" ? "The page uses the same hostname. Its purpose is unknown." :
+      "The request alone cannot identify the provider or its purpose.";
+    return present("Request only", null, category, detail);
+  }
+
   function matchEndpoint(request, host) {
     for (const [code, rule] of endpoints) {
       if (!applicable(rule, host, request)) continue;
@@ -700,6 +790,6 @@
   }
   globalThis.RequestInspector = Object.freeze({
     version: 1, navigation, capture, matchesStep, recordStage, finish, summarise, coverage, outcomes, count, explain,
-    describe, company, destinationContext, reviewGuidance, context, outcome, chain, open, takePreview
+    describe, company, destinationContext, reviewGuidance, assess, context, outcome, chain, open, takePreview
   });
 })();

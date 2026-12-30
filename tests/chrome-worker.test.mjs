@@ -10,7 +10,8 @@ import "../extension/identify.js";
 import "../chrome/rules.js";
 import "../chrome/engine.js";
 
-const source = readFileSync(new URL("../chrome/background.js", import.meta.url), "utf8");
+const scripts = ["extension/investigation.js", "extension/automatic.js", "chrome/background.js"].map(file =>
+  readFileSync(new URL("../" + file, import.meta.url), "utf8"));
 const tab = { id: 12, url: "https://shop.test/private-path" };
 const popup = { id: "pilot", url: "chrome-extension://pilot/popup.html" };
 const script = { id: "pilot", tab, frameId: 0, documentId: "page1", url: tab.url };
@@ -20,6 +21,7 @@ const review = ({tabId, site, pageId, controlRevision}, fields) =>
 function createWorker(options = {}) {
   const event = () => ({ addListener(fn, filter, extras) { this.fire = fn; this.extras = extras; } });
   const stored = options.stored || {};
+  const local = options.local || {}, saved = [];
   let session = options.session || [], dynamic = [ChromeRules.strict()];
   const dnr = {
     DYNAMIC_RULESET_ID: "_dynamic", SESSION_RULESET_ID: "_session",
@@ -45,7 +47,10 @@ function createWorker(options = {}) {
     },
     webRequest: { onBeforeRequest: event(), onBeforeRedirect: event(), onCompleted: event(), onErrorOccurred: event(),
       onSendHeaders: event(), onResponseStarted: event() },
-    storage: { session: {
+    storage: { local: {
+      get: async () => structuredClone(local),
+      set: async values => Object.assign(local, structuredClone(values))
+    }, session: {
       async get() {
         if (options.readFailure) throw new Error("Storage unavailable");
         return structuredClone(stored);
@@ -65,9 +70,13 @@ function createWorker(options = {}) {
   const context = vm.createContext({
     BuildTarget: options.target || {browser:"Chrome", policyVersion:"chrome-1"},
     chrome, TabNavigation, setTimeout, clearTimeout, crypto, importScripts() {}, Policy, RequestInspector, ChromeRules, ChromeEngine,
-    Receipts: { create: snapshot => ({ snapshot }) }
+    Receipts: { create: snapshot => ({ snapshot }) },
+    SnapshotHistory: { async save({snapshot}, days, {pageId, valid}) {
+      assert(valid());
+      saved.push(structuredClone({snapshot, days, pageId}));
+    } }
   });
-  vm.runInContext(source, context);
+  for (const source of scripts) vm.runInContext(source, context);
   const send = (type, fields = {}) => new Promise(resolve => {
     const async = chrome.runtime.onMessage.fire({ type, tabId: tab.id, ...fields }, popup, resolve);
     assert.equal(async, true);
@@ -81,14 +90,88 @@ function createWorker(options = {}) {
     const { pageId, site, controlRevision } = await state();
     return send(type, { pageId, site, controlRevision, eventId: 2, ...fields });
   };
-  if (options.stored) return { chrome, dnr, state, change, send, stored };
+  if (options.stored) return { chrome, dnr, state, change, send, stored, saved };
   chrome.webRequest.onBeforeRequest.fire({ tabId: tab.id, url: tab.url, type: "main_frame", method: "GET", requestId: "1" });
   chrome.runtime.onMessage.fire({ type: "page" }, script, () => {});
   const image = { tabId: tab.id, frameId: 0, url: "https://media.test/a?secret", type: "image",
     method: "GET", documentId: script.documentId, requestId: "2" };
   chrome.webRequest.onBeforeRequest.fire(image);
   chrome.webRequest.onErrorOccurred.fire({ ...image, error: "unrelated failure" });
-  return { chrome, dnr, state, change, send, stored };
+  return { chrome, dnr, state, change, send, stored, saved };
+}
+
+for (const [browser, policyVersion] of [["Chrome", "chrome-1"], ["Microsoft Edge", "edge-1"]]) {
+  test(browser + " requires popup consent and a fresh revision before saving future investigations", async t => {
+    t.mock.timers.enable({apis:["setTimeout"]});
+    const local = {};
+    const {chrome, state, send, stored, saved} = createWorker({local, target:{browser, policyVersion}});
+    const tick = async ms => {
+      t.mock.timers.tick(ms);
+      await new Promise(resolve => setImmediate(resolve));
+    };
+    const post = documentId => chrome.webRequest.onBeforeRequest.fire({
+      tabId:tab.id, frameId:0, documentId, type:"xmlhttprequest", method:"POST",
+      url:"https://other.test/private-path?secret", requestId:"post-" + documentId
+    });
+    post(script.documentId);
+    await state();
+    await tick(100);
+    const first = (await state()).investigation;
+    assert.equal(first.status, "off");
+    assert.equal(first.days, 0);
+    assert.equal(first.findings[0].kind, "write");
+    assert(!JSON.stringify(stored).includes("findings"));
+    const enable = {days:7, revision:first.revision};
+    for (const sender of [script, {...popup, id:"foreign"}, {...popup, url:"chrome-extension://pilot/trace.html"}]) {
+      assert.equal(chrome.runtime.onMessage.fire({type:"autoSave", ...enable}, sender, assert.fail), undefined);
+    }
+    assert(!(await send("autoSave", {...enable, days:60})).ok);
+    assert.deepEqual(local, {});
+    assert((await send("autoSave", enable)).ok);
+    const next = (await state()).investigation;
+    assert.equal(next.status, "next");
+    assert.notEqual(next.revision, first.revision);
+    assert.deepEqual(local, {automaticReportsV2:{days:7, revision:next.revision}});
+    assert(!(await send("autoSave", {...enable, days:0})).ok);
+    await tick(13000);
+    assert.equal(saved.length, 0);
+
+    const navigate = async documentId => {
+      chrome.webRequest.onBeforeRequest.fire({
+        tabId:tab.id, url:tab.url, type:"main_frame", method:"GET", requestId:"nav-" + documentId
+      });
+      chrome.runtime.onMessage.fire({type:"page"}, {...script, documentId}, assert.fail);
+      chrome.runtime.onMessage.fire({type:"interaction", kind:"click", started:Date.now(), target:"secret"},
+        {...script, documentId}, assert.fail);
+      post(documentId);
+      await state();
+      await tick(100);
+      return state();
+    };
+    let active = "second";
+    chrome.tabs.sendMessage = async (id, message, target) =>
+      id === tab.id && message.type === "checkDocument" && target.documentId === active;
+    const second = await navigate("second");
+    assert.equal(second.investigation.status, "pending");
+    await tick(2100);
+    assert.equal((await state()).investigation.status, "saved");
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].pageId, second.pageId);
+    assert.equal(saved[0].days, 7);
+    assert.equal(saved[0].snapshot.browser, browser);
+    assert.equal(saved[0].snapshot.investigation.automatic, true);
+    assert.equal(second.interactions.length, 1);
+    assert.deepEqual(saved[0].snapshot.interactions, structuredClone(second.interactions));
+    assert.equal(saved[0].snapshot.investigation.findings[0].kind, "write");
+    assert.doesNotMatch(JSON.stringify(saved[0].snapshot), /secret|private-path|autoEpoch|revision|_request/);
+    active = "third";
+    const third = await navigate(active);
+    assert.equal(third.investigation.status, "pending");
+    assert((await send("autoSave", {days:0, revision:next.revision})).ok);
+    await tick(13000);
+    assert.equal((await state()).investigation.status, "off");
+    assert.equal(saved.length, 1);
+  });
 }
 
 test("a Chromium protection review refreshes session and mode without polling on activity reads", async () => {
@@ -708,4 +791,52 @@ test("manual blocks require acknowledgement of the active guided comparison befo
   assert((await change("blockMatch", {eventId:3,replaceCheck:check.token})).ok);
   assert.equal((await state()).blocks.length,2);
   assert.notEqual((await state()).check.token,check.token);
+});
+
+test("Chromium keeps interaction categories out of manual receipts, drops stale documents and rotates on Clear", async () => {
+  const options = {local:{automaticReports:{days:1, revision:"old"}}};
+  const {chrome, state, change, stored} = createWorker(options);
+  const initial = await state();
+  assert(initial.interactionsAvailable);
+  assert.equal(initial.investigation.days, 0);
+  const marker = (extra, sender) => chrome.runtime.onMessage.fire({
+    type:"interaction", kind:"click", started:Date.now(), value:"secret", ...extra
+  }, {...script, ...sender}, assert.fail);
+  for (const from of [{documentId:undefined}, {documentId:"other"}, {frameId:1}, {url:"https://other.test/"},
+    {id:"foreign"}, {tab:{...tab, incognito:true}}, {documentLifecycle:"cached"}, {documentLifecycle:"prerender"}]) {
+    marker({},from);
+  }
+  marker({kind:"input"});
+  marker({started:Date.now()-6000});
+  assert.equal((await state()).interactions.length, 0);
+  const started = Date.now()-100;
+  marker({started});
+  marker({started:started+10});
+  marker({kind:"submit", started});
+  const result = await state();
+  assert.deepEqual(result.events, initial.events);
+  assert.deepEqual(structuredClone(result.interactions), ["click","submit"].map(kind =>
+    ({kind, time:new Date(started).toISOString()})));
+  assert(!("interactions" in (await change("receipt")).value.snapshot));
+  assert((await change("clear")).ok);
+  const current = stored["page:" + tab.id];
+  assert(!("interactions" in current));
+  marker();
+  assert.equal((await state()).interactions.length, 0);
+  marker({epoch:current.canvasEpoch});
+  assert.equal((await state()).interactions.length, 1);
+  options.denied = true;
+  chrome.permissions.onRemoved.fire();
+  marker({epoch:current.canvasEpoch});
+  assert.equal((await state()).interactionsAvailable, false);
+  options.denied = false;
+  chrome.permissions.onAdded.fire();
+  assert.equal((await state()).interactions.length, 0);
+  marker({epoch:current.canvasEpoch});
+  assert.equal((await state()).interactions.length, 1);
+  chrome.webRequest.onBeforeRequest.fire({tabId:tab.id, url:tab.url, method:"GET", type:"main_frame", requestId:"next"});
+  marker({epoch:current.canvasEpoch});
+  chrome.runtime.onMessage.fire({type:"page"}, {...script, documentId:"new"}, assert.fail);
+  marker();
+  assert.equal((await state()).interactions.length, 0);
 });

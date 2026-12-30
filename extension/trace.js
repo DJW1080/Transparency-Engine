@@ -913,10 +913,68 @@
     }
   });
 
+  function showInvestigation(session) {
+    const log = session?.log;
+    const lead = log && TraceReview.investigate(log.events, session.reviewOptions);
+    $("autoInvestigation").hidden = !lead;
+    let finding = "", report = "";
+    const scope = [];
+    if (lead) {
+      if (lead.requestId) {
+        const reason = {
+          exact:"A query value matched the test address.",
+          sha256:"A query value matched the SHA-256 hash of the test address.",
+          both:"Separate query values matched the test address and its SHA-256 hash.",
+          possibleEmail:"A query value looks like an email address.",
+          nearby:"The request contents are unknown.",
+          request:"The request contents are unknown."
+        }[lead.reason];
+        finding = "Browser request · " + (lead.host || "Unrecognised host") + " · " + reason;
+        scope.push("Delivery is unknown.");
+      } else {
+        finding = lead.state === "missing" ? "Live rows unavailable." : "Waiting for a browser request.";
+      }
+      if (lead.readId) {
+        report = "Page report · " + name({kind:"read", api:lead.api});
+        if (lead.requestId) {
+          report += lead.deltaMs === 0 ? " · Same receipt time as the request" :
+            " · Received " + Math.abs(lead.deltaMs) + " ms " + (lead.deltaMs < 0 ? "before" : "after") + " the request";
+          scope.push("Timing within five seconds cannot establish a link.");
+        }
+        scope.push("Pages can imitate or hide reports.");
+      }
+      if (lead.state === "clock") scope.push("Unreliable clock. Timing checks paused.");
+      if (!$("gaps").hidden) scope.push("Coverage is limited. Check gaps below.");
+      if (log.events.some(row => row.testHint === "unchecked")) scope.push("Some test address checks were unavailable.");
+      scope.push("This summary uses all retained rows and stays in memory.");
+    }
+    $("autoFinding").textContent = finding;
+    $("autoReport").textContent = report;
+    $("autoReport").hidden = !report;
+    $("autoScope").textContent = scope.join(" ");
+    for (const [button, id] of [[$("autoRequest"), lead?.requestId], [$("autoRead"), lead?.readId]]) {
+      button.hidden = !id;
+      button.disabled = !id || !$("traceReview").hidden;
+      button.onclick = null;
+      if (button.disabled) continue;
+      const {generation} = session, {dropped, markerReady} = log;
+      button.onclick = function inspect() {
+        if (button.onclick !== inspect || button.disabled || !$("traceReview").hidden ||
+            !current(session, generation) || log.markerReady !== markerReady || log.dropped !== dropped) return;
+        // A new row can change the lead before the batched render.
+        const latest = TraceReview.investigate(log.events, session.reviewOptions);
+        if (latest.readId !== lead.readId || latest.requestId !== lead.requestId) return render();
+        select(id);
+        if (watch === session) $("details").focus();
+      };
+    }
+  }
+
   function updateDestinations() {
     const session = watch;
     const log = session?.log;
     const ordinary = Boolean(session?.reviewOptions && log);
+    showInvestigation(ordinary && session.started ? session : null);
     const open = $("reviewDestinations");
     const hint = $("destinationsHint");
     $("destinationBar").hidden = !ordinary;

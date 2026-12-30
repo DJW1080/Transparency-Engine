@@ -8,7 +8,8 @@ import "../extension/navigation.js";
 import "../extension/identify.js";
 import "../extension/engine.js";
 
-const source = readFileSync(new URL("../extension/background.js", import.meta.url), "utf8");
+const scripts = ["investigation.js", "automatic.js", "background.js"].map(file =>
+  readFileSync(new URL("../extension/" + file, import.meta.url), "utf8"));
 const popup = {id:"pilot", url:"moz-extension://pilot/popup.html"};
 const page = {tabId:11, url:"https://shop.test/", method:"GET", type:"main_frame", requestId:"1"};
 const image = {...page, requestId:"2", url:"https://media.test/a?secret", type:"image", thirdParty:true};
@@ -40,8 +41,14 @@ function firefox(session = {}, local = {}, setup) {
     action:{setBadgeText: async () => {}}
   };
   setup?.(browser);
-  vm.runInNewContext(source, { browser, TabNavigation, Engine, RequestInspector, Policy, crypto, setTimeout, Date,
-    Receipts:{create:snapshot => snapshot} });
+  const saved = [];
+  const context = vm.createContext({ browser, TabNavigation, Engine, RequestInspector, Policy, crypto, setTimeout, clearTimeout, Date,
+    Receipts:{create:snapshot => snapshot},
+    SnapshotHistory:{async save(snapshot, days, {pageId, valid}) {
+      assert(valid());
+      saved.push(structuredClone({snapshot, days, pageId}));
+    }} });
+  for (const source of scripts) vm.runInContext(source, context);
   const before = browser.webRequest.onBeforeRequest.fire;
   const command = (type, data) => browser.runtime.onMessage.fire({type, tabId:page.tabId, ...data}, popup);
   const state = () => command("state");
@@ -49,7 +56,7 @@ function firefox(session = {}, local = {}, setup) {
     const {pageId,site,controlRevision} = await state();
     return command(type, {site,pageId,controlRevision,eventId:2,...data});
   };
-  return {browser,before,state,change,command};
+  return {browser,before,state,change,command,saved};
 }
 
 async function blockedImage(session = {}) {
@@ -60,6 +67,68 @@ async function blockedImage(session = {}) {
   harness.browser.webRequest.onErrorOccurred.fire({...image, error:"NS_ERROR_ABORT"});
   return harness;
 }
+
+test("Firefox keeps findings in memory until a trusted popup enables auto-save for new pages", async t => {
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const local = {}, session = {};
+  const {browser, before, command, state, saved} = firefox(session, local);
+  const tick = async ms => {
+    t.mock.timers.tick(ms);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  const load = async documentId => {
+    await before({...page, requestId:"page-" + documentId});
+    await commit(browser, page.url, documentId);
+    await browser.runtime.onMessage.fire({type:"interaction", kind:"click", started:Date.now(), target:"secret"},
+      {id:"pilot", tab:{id:page.tabId}, frameId:0, documentId, url:page.url});
+    await before({...image, frameId:0, documentId, method:"POST", type:"xmlhttprequest"});
+    await tick(100);
+    return state();
+  };
+  const first = await load("first");
+  assert.equal(first.investigation.status, "off");
+  assert.equal(first.investigation.days, 0);
+  assert.equal(first.investigation.findings[0].kind, "write");
+  assert(!JSON.stringify(session).includes("findings"));
+  const enable = {days:7, revision:first.investigation.revision};
+  for (const sender of [{...popup, id:"foreign"}, {...popup, url:page.url, tab:{id:page.tabId}},
+    {...popup, url:"moz-extension://pilot/trace.html"}]) {
+    assert.equal(browser.runtime.onMessage.fire({type:"autoSave", ...enable}, sender), undefined);
+  }
+  await assert.rejects(command("autoSave", {...enable, days:60}));
+  assert.deepEqual(local, {});
+  await command("autoSave", enable);
+  const next = (await state()).investigation;
+  assert.equal(next.status, "next");
+  assert.notEqual(next.revision, enable.revision);
+  assert.deepEqual(local, {automaticReportsV2:{days:7, revision:next.revision}});
+  await assert.rejects(command("autoSave", {...enable, days:0}));
+  await tick(13000);
+  assert.equal(saved.length, 0);
+
+  let active = "second";
+  browser.tabs.sendMessage = async (id, message, target) =>
+    id === page.tabId && message.type === "checkDocument" && target.documentId === active;
+  const second = await load("second");
+  assert.equal(second.investigation.status, "pending");
+  await tick(2100);
+  assert.equal((await state()).investigation.status, "saved");
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].pageId, second.pageId);
+  assert.equal(saved[0].days, 7);
+  assert.equal(saved[0].snapshot.investigation.automatic, true);
+  assert.deepEqual(saved[0].snapshot.interactions, structuredClone(second.interactions));
+  assert.equal(second.interactions.length, 1);
+  assert.equal(saved[0].snapshot.investigation.findings[0].kind, "write");
+  assert.doesNotMatch(JSON.stringify(saved[0].snapshot), /secret|autoEpoch|revision|_request/);
+  active = "third";
+  const third = await load(active);
+  assert.equal(third.investigation.status, "pending");
+  await command("autoSave", {days:0, revision:next.revision});
+  await tick(13000);
+  assert.equal((await state()).investigation.status, "off");
+  assert.equal(saved.length, 1);
+});
 
 test("Firefox: a stale removal cannot affect a replacement", async () => {
   const {state, change, command} = await blockedImage();
@@ -807,4 +876,63 @@ test("a guided Firefox confirmation cannot cross a pending same-site navigation"
   await assert.rejects(change("blockMatch",{guided:true,pageId:initial.pageId}));
   await commit(browser, "https://shop.test/second","next");
   assert.equal((await state()).blocks.length,0);
+});
+
+test("Firefox isolates the last eight interaction categories from timeline rows and manual receipts", async () => {
+  const local = {automaticReports:{days:30, revision:"old"}};
+  const stored = {};
+  let access = true;
+  const {state, before, change, browser} = firefox(stored, local, browser => {
+    browser.permissions.contains = async () => access;
+    browser.permissions.onRemoved = {addListener(fn) { this.fire = fn; }};
+    browser.permissions.onAdded = {addListener(fn) { this.fire = fn; }};
+  });
+  await before(page);
+  await commit(browser, page.url, "first");
+  const original = await state();
+  assert.equal(original.investigation.days, 0);
+  assert(original.interactionsAvailable);
+  const at = Date.now() - 2700;
+  const sender = {id:"pilot", tab:{id:page.tabId}, url:page.url, frameId:0, documentId:"first"};
+  const marker = (started, extra, from) => browser.runtime.onMessage.fire(
+    {type:"interaction", kind:"click", started, detail:"secret", ...extra}, {...sender, ...from});
+  for (const from of [{documentId:undefined}, {documentId:"other"}, {frameId:1}, {url:"https://other.test/"},
+    {id:"foreign"}, {tab:{id:page.tabId, incognito:true}}, {documentLifecycle:"cached"}]) {
+    await marker(at, {}, from);
+  }
+  await marker(at, {kind:"keydown"});
+  await marker(at-5000);
+  await marker(Date.now()+5000);
+  await marker("secret");
+  assert.equal((await state()).interactions.length, 0);
+  for (let i=0;i<10;i++) {
+    await marker(at + i * 250);
+    await marker(at + i * 250 + 5);
+  }
+  const current = await state();
+  assert.deepEqual(current.events, original.events);
+  assert.deepEqual(structuredClone(current.interactions), Array.from({length:8}, (_,i) =>
+    ({kind:"click", time:new Date(at + (i + 2) * 250).toISOString()})));
+  assert(!("interactions" in await change("receipt")));
+  assert.deepEqual(local, {automaticReports:{days:30, revision:"old"}});
+  access = false;
+  await browser.permissions.onRemoved.fire();
+  await marker(Date.now());
+  assert.equal((await state()).interactionsAvailable, false);
+  access = true;
+  await browser.permissions.onAdded.fire();
+  assert.equal((await state()).interactions.length, 0);
+  await marker(Date.now());
+  assert.equal((await state()).interactions.length, 1);
+  await change("clear");
+  assert(!("interactions" in stored["page:" + page.tabId]));
+  await marker(Date.now());
+  assert.equal((await state()).interactions.length, 0);
+  await marker(Date.now(), {kind:"submit",epoch:stored["page:" + page.tabId].canvasEpoch});
+  assert.equal((await state()).interactions[0].kind, "submit");
+  await before({...page,requestId:"reload"});
+  await commit(browser, page.url, null);
+  assert(!(await state()).interactionsAvailable);
+  await marker(Date.now(), {}, {documentId:null});
+  assert.equal((await state()).interactions.length, 0);
 });

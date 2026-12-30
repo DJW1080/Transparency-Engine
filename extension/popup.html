@@ -7,11 +7,14 @@
   <link rel="stylesheet" href="popup.css">
   <link rel="stylesheet" href="popup-insights.css">
   <link rel="stylesheet" href="live-map.css">
+  <link rel="stylesheet" href="action-view.css">
   <script defer src="policy.js"></script>
   <script defer src="identify.js"></script>
   <script defer src="evidence.js"></script>
   <script defer src="popup-insights.js"></script>
   <script defer src="receipts.js"></script>
+  <script defer src="investigation.js"></script>
+  <script defer src="action-view.js"></script>
   <script defer src="map-model.js"></script>
   <script defer src="live-map.js"></script>
   <script defer src="popup.js"></script>
@@ -73,45 +76,59 @@
       <p id="checkNote" role="status"></p>
     </section>
     <section id="liveMap" aria-label="Live trace map" hidden>
-      <div class="map-bar">
-        <h3 id="mapState">Live trace map</h3>
-        <button id="mapReplay" aria-controls="mapPlayer" aria-expanded="false">Replay</button>
-        <button id="mapExpand" title="Keep the map open in a new tab" hidden>Expand</button>
-      </div>
-      <section id="mapPlayer" aria-label="Replay retained activity" hidden>
-        <div class="map-tools">
-          <button id="mapPrevious" aria-label="Previous event"></button>
-          <button id="mapPlay">Play</button>
-          <button id="mapNext" aria-label="Next event"></button>
-          <input id="mapCursor" aria-label="Retained events shown" type="range" min="0">
-          <button id="mapResume">Back to live</button>
+      <div class="map-overview">
+        <div class="map-bar">
+          <h3 id="mapState">Live trace map</h3>
+          <button id="mapReplay" aria-controls="mapPlayer" aria-expanded="false">Replay</button>
+          <button id="mapExpand" title="Keep the map open in a new tab" hidden>Expand</button>
         </div>
-        <p id="mapPosition"></p>
-        <p>Steps show request starts and page reports with the latest known outcomes. Tab controls and exports apply to the live page.</p>
-      </section>
-      <div id="mapPager" class="map-tools" hidden>
-        <select id="mapFilter" aria-label="Filter map requests">
-          <option value="all">All requests</option>
-          <option value="other">Other hosts</option>
-          <option value="redirect">Redirects</option>
-          <option value="failed">Failed or cancelled</option>
-        </select>
-        <input id="mapSearch" type="search" autocomplete="off" maxlength="254" spellcheck="false" placeholder="Host or company" aria-label="Find a hostname or possible company">
-        <button id="mapReset" hidden>Reset</button>
-        <span id="mapPage" role="status"></span>
-        <button id="mapPrevPage" aria-label="Previous destinations"></button>
-        <button id="mapNextPage" aria-label="Next destinations"></button>
+        <section id="mapPlayer" aria-label="Replay retained activity" hidden>
+          <div class="map-tools">
+            <button id="mapPrevious" aria-label="Previous event"></button>
+            <button id="mapPlay">Play</button>
+            <button id="mapNext" aria-label="Next event"></button>
+            <input id="mapCursor" aria-label="Retained events shown" type="range" min="0">
+            <button id="mapResume">Back to live</button>
+          </div>
+          <p id="mapPosition"></p>
+          <p>Steps show request starts and page reports with the latest known outcomes. Tab controls and exports apply to the live page.</p>
+        </section>
+        <div id="mapPager" class="map-tools" hidden>
+          <select id="mapFilter" aria-label="Filter map requests">
+            <option value="all">All requests</option>
+            <option value="other">Other hosts</option>
+            <option value="redirect">Redirects</option>
+            <option value="failed">Failed or cancelled</option>
+          </select>
+          <input id="mapSearch" type="search" autocomplete="off" maxlength="254" spellcheck="false" placeholder="Host or company" aria-label="Find a hostname or possible company">
+          <button id="mapReset" hidden>Reset</button>
+          <span id="mapPage" role="status"></span>
+          <button id="mapPrevPage" aria-label="Previous destinations"></button>
+          <button id="mapNextPage" aria-label="Next destinations"></button>
+        </div>
+        <div class="map-tools" id="mapRoute" hidden>
+          <button id="mapReturn">All destinations</button>
+          <strong id="mapHopCount"></strong>
+        </div>
+        <div id="mapGraph" role="group" aria-label="Requests grouped by destination"></div>
+        <p id="mapHint"></p>
       </div>
-      <div class="map-tools" id="mapRoute" hidden>
-        <button id="mapReturn">All destinations</button>
-        <strong id="mapHopCount"></strong>
+      <div class="map-investigation">
+        <section id="actionStory" class="action-story" aria-label="Activity after an action" hidden></section>
+        <details id="autoReview" hidden>
+          <summary>
+            <strong id="autoTitle"></strong><span id="autoStatus"></span>
+            <span id="autoLead"></span>
+          </summary>
+          <p id="autoScope"></p>
+          <ol id="autoFindings"></ol>
+          <button id="autoSettings">Auto-save settings</button>
+        </details>
+        <details id="mapReports" hidden>
+          <summary><strong id="mapReportCount"></strong><span>A read does not show that a drawing was sent.</span></summary>
+          <div id="mapReportList"></div>
+        </details>
       </div>
-      <div id="mapGraph" role="group" aria-label="Requests grouped by destination"></div>
-      <p id="mapHint"></p>
-      <details id="mapReports" hidden>
-        <summary><strong id="mapReportCount"></strong><span>A read does not show that a drawing was sent.</span></summary>
-        <div id="mapReportList"></div>
-      </details>
       <section id="mapSelection" hidden aria-labelledby="mapSelectionTitle">
         <div class="map-bar">
           <h3 id="mapSelectionTitle" aria-live="polite"></h3>

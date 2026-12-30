@@ -18,10 +18,10 @@ test("Edge builds separately with the same protection and permissions as Chrome"
   const original = file("chrome/manifest.json");
   assert.deepEqual(file("chrome/LICENSE"), readFileSync(join(dir,"LICENSE")));
   const chrome = JSON.parse(original);
-  assert.equal(chrome.version, "1.0.0");
+  assert.equal(chrome.version, "2.0.0");
   build("--edge");
-  assert.equal(readdirSync(join(dir, "output/chrome")).length,58);
-  assert.equal(readdirSync(join(dir, "output/edge")).length,58);
+  assert.equal(readdirSync(join(dir, "output/chrome")).length,62);
+  assert.equal(readdirSync(join(dir, "output/edge")).length,62);
   const edge = JSON.parse(file("edge/manifest.json"));
   assert.deepEqual(file("edge/LICENSE"), readFileSync(join(dir,"LICENSE")));
   assert.match(edge.description, /Microsoft Edge/);
@@ -33,7 +33,12 @@ test("Edge builds separately with the same protection and permissions as Chrome"
     assert.deepEqual(file("edge/" + name), file("chrome/" + name));
   }
   const firefox = name => readFileSync(join(dir, "extension", name));
-  assert.equal(JSON.parse(firefox("manifest.json")).version,chrome.version);
+  const manifest = JSON.parse(firefox("manifest.json"));
+  assert.equal(manifest.version,chrome.version);
+  const shared = ["history.js","investigation.js","automatic.js"];
+  assert.deepEqual(manifest.background.scripts.slice(-4),[...shared,"background.js"]);
+  const imports = file("chrome/background.js").toString().match(/importScripts\(([^)]+)\)/);
+  assert.deepEqual(JSON.parse("[" + imports[1] + "]").slice(-3),shared);
   for (const html of ["popup.html","receipt.html","trace.html","inspector.html"]) {
     for (const source of [firefox(html),file("chrome/"+html),file("edge/"+html)]) {
       assert.match(source.toString(), /src="identify\.js"[\s\S]+src="evidence\.js"[\s\S]+<script/);
@@ -42,8 +47,8 @@ test("Edge builds separately with the same protection and permissions as Chrome"
   const traceScripts = ["policy.js","identify.js","evidence.js","repeat-test.js","action-check.js",
     "trace-log.js","trace-review.js","trace-review-view.js","trace.js"];
   for (const name of ["popup-insights.js","popup-insights.css","inspector.js","compare.js","comparison-view.js",
-    "map-model.js","live-map.js","live-map.css",
-    "destination-history.js","destination-history-view.js",...traceScripts]) {
+    "map-model.js","live-map.js","live-map.css","action-view.js","action-view.css",
+    "destination-history.js","destination-history-view.js",...shared,...traceScripts]) {
     for (const browser of ["chrome","edge"]) assert.deepEqual(file(browser+"/"+name),firefox(name));
   }
   for (const source of [firefox("trace.html"),file("chrome/trace.html"),file("edge/trace.html")]) {
@@ -81,7 +86,7 @@ test("Firefox ignores local samples and retains all release assets", t => {
   expected.push("LICENSE");
   const license = python("-c", "from zipfile import ZipFile; import sys; sys.stdout.buffer.write(ZipFile(sys.argv[1]).read('LICENSE'))",archive);
   assert.equal(license, readFileSync(join(root,"LICENSE"),"utf8"));
-  assert.equal(files.length,51);
+  assert.equal(files.length,55);
   assert.deepEqual(files.sort(),expected.sort());
 });
 
@@ -92,12 +97,13 @@ test("each shipped page loads its expected scripts once", () => {
       const scripts = [...readFileSync(new URL(name,dir),"utf8").matchAll(/<script\b[^>]*src="([^"]+)"/g)].map(m=>m[1]);
       assert.equal(new Set(scripts).size,scripts.length, target + "/" + name);
       if (name === "popup.html") {
-        const chain = ["identify.js","map-model.js","live-map.js","popup.js"];
+        const chain = ["identify.js","investigation.js","action-view.js","map-model.js","live-map.js","popup.js"];
         assert.deepEqual(scripts.filter(s => chain.includes(s)),chain);
         assert.match(readFileSync(new URL(name,dir),"utf8"), /href="live-map\.css"/);
       }
       if (name === "inspector.html") {
-        const chain = ["compare.js","destination-history.js","destination-history-view.js","inspector.js"];
+        const chain = ["policy.js","identify.js","investigation.js","action-view.js","compare.js","destination-history.js",
+          "destination-history-view.js","inspector.js"];
         assert.deepEqual(scripts.filter(s => chain.includes(s)),chain);
       }
       if (["popup.html","inspector.html","trace.html","receipt.html"].includes(name)) {

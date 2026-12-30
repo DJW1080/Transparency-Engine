@@ -1015,8 +1015,35 @@
     });
     extension.tabs.onRemoved.addListener(id => { if (id === tabId) closed(); });
   }
+  function automaticSettings(content, review, button, paragraph, command, back) {
+    if (!review) return;
+    const group = paragraph(content, "Automatic investigations",
+      "On supported pages the map checks up to eight recent clicks or form submissions by type and time. It ignores labels, positions and field values. This runs locally, even with the shield closed.");
+    group.append(node("p", "With full site access, auto-save keeps a signed snapshot on new or reloaded pages with findings. If that snapshot lacks a request after an action, one later action can add a second snapshot. It can include action times, sites, destinations and activity across permitted sites. Anyone using this profile can read it. Trace stays separate. Turning this off keeps earlier saves."));
+    if (review.status === "unavailable") {
+      group.append(node("p", "Storage unavailable. Auto-save is paused. Apply a setting again to confirm it."));
+    }
+    const controls = node("div", "", "actions");
+    const options = node("select", "");
+    options.id = "autoDays";
+    const label = node("label", "Save signed reports");
+    label.htmlFor = options.id;
+    for (const days of [0, 1, 7, 30]) {
+      const option = node("option", days ? "Keep for " + days + (days === 1 ? " day" : " days") : "Off · Memory only");
+      option.value = String(days);
+      option.selected = days === review.days;
+      options.append(option);
+    }
+    const apply = button("applyAuto", "Apply auto-save", async () => {
+      await command("autoSave", {days:Number(options.value), revision:review.revision});
+      await back();
+    }, true);
+    controls.append(label, options, apply);
+    group.append(controls);
+  }
+
   function privacyTools(content, button, paragraph) {
-    paragraph(content, "Local history", "Only snapshots you choose to save in Inspect go into local history. Anyone using this browser profile can read them. Open history to review or delete them.");
+    paragraph(content, "Local history", "Manual snapshots and automatic reports share 30 slots. When full, saving stops. Open history to review or delete them.");
     content.append(button("openHistory", "Open local history ↗", () =>
       extension.tabs.create({ url: extension.runtime.getURL("inspector.html#history") })));
     paragraph(content, "Trace tools", "Optional traces stay in memory and clear when stopped. Device and layout checks report API names and times only. Check query values locally for possible email addresses or a generated test address. Alias checks save sites, keyed matches and optional notes in this profile. These tools stay out of receipts.");
@@ -1115,6 +1142,6 @@
   const privacy = "Receipts can include initiating and destination hosts, times, preparation to send, response starts, outcomes and fixed endpoint labels. They exclude paths, queries, cookies, request bodies and browser request IDs.";
   globalThis.PopupInsights = Object.freeze({
     shieldSummary, summaryCurrent, pageReview,
-    row, timeline, detail, refreshDetail, bindInspect, bindTrace, traceInfo, stopTrace, clearActivity, resource, privacy, privacyTools, tabControls, watchTab, pickerCurrent, protectionCheck
+    row, timeline, detail, refreshDetail, bindInspect, bindTrace, traceInfo, stopTrace, clearActivity, resource, privacy, privacyTools, automaticSettings, tabControls, watchTab, pickerCurrent, protectionCheck
   });
 })();
