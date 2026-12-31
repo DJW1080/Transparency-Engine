@@ -10,6 +10,8 @@ A deleted automatic report can no longer be saved again by a pending follow-up. 
 
 [Firefox ZIP](output/transparency-engine-2.0.1-firefox.zip) · [Chrome ZIP](output/transparency-engine-2.0.1-chrome.zip) · [Edge ZIP](output/transparency-engine-2.0.1-edge.zip). These are unsigned desktop review builds.
 
+[Windows results](docs/v2.0.1.md#windows-verification) · Both runs passed all eight configurations with the corrected observer. Run 1 needed two job retries. Run 2 passed on the first attempt.
+
 ## 2.0.0 · Desktop review
 
 [Download the review kit](output/Transparency-Engine-2.0.0-Review-Kit.zip) · [Try the offline examples](output/Transparency-Engine-2.0.0-Review.html) · [Install and test](docs/stage-31.md) · [Privacy](docs/privacy.md)
