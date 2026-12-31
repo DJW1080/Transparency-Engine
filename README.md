@@ -12,6 +12,8 @@ The desktop extensions now group requests and canvas reports around clicks and s
 
 [Firefox ZIP](output/transparency-engine-2.0.0-firefox.zip) · [Chrome ZIP](output/transparency-engine-2.0.0-chrome.zip) · [Edge ZIP](output/transparency-engine-2.0.0-edge.zip). These are unsigned review builds.
 
+[Windows results](docs/stage-31.md#windows-verification) · Both runs passed all eight configurations after one retry each. Fourteen of the sixteen jobs passed on the first attempt, including all four Edge 159 jobs.
+
 ![The expanded extension shows the destination map alongside a click, its nearby activity and original evidence links.](docs/screenshots/stage-31-map.png)
 
 ## 1.1.0 · Stage 28 · Automatic investigations

@@ -47,7 +47,39 @@ The review used disposable Linux profiles, controlled local pages and fictional 
 - The package checks verified all source assets, the inventory and unchanged privileges against 1.0.0.
 - The offline demo passed at 320, 600 and 1300 CSS pixels with no external requests, plus a keyboard check in forced colours. The live map was exercised at 320, 600 and 1200 CSS pixels.
 
-The [Windows matrix](../.github/workflows/stage-31-windows.yml) is prepared and has not run for this candidate. Screen-reader review, independent testing with consenting users and measurement of real-world false positives and missed events remain open. Store review, signing and publication are separate. This kit covers the three desktop browser extensions. It excludes a system-wide monitor and a public reporting service.
+### Windows verification
+
+The [first run](https://github.com/DJW1080/Transparency-Engine/actions/runs/52865881596/attempts/1) tested [`ffe4b56`](https://github.com/DJW1080/Transparency-Engine/commit/ffe4b56d32bd6c95e7b58d79e3d68582c247a519). The [second run](https://github.com/DJW1080/Transparency-Engine/actions/runs/52867085064/attempts/1) tested [`cf75cf4`](https://github.com/DJW1080/Transparency-Engine/commit/cf75cf4548123f3a7007a49a1dad5d190ce947bd) on fresh Windows Server 2025 runners. The [only change](https://github.com/DJW1080/Transparency-Engine/compare/ffe4b56d32bd6c95e7b58d79e3d68582c247a519...cf75cf4548123f3a7007a49a1dad5d190ce947bd) was the [repeatability checklist](../tests/stage31-windows.md). All 16 original jobs verified the three package hashes and rebuilt their target ZIP twice with identical bytes.
+
+**14 of 16 jobs passed on the first attempt.** Both [Windows workflow](../.github/workflows/stage-31-windows.yml) runs finished **8/8 after one retry each**. The 16 successful jobs completed 808 protection cycles, counting each configuration once per run. The goal of two clean runs without retries remains open.
+
+| Windows browser | Configuration | Run 1, first attempt | Run 2, first attempt |
+| --- | --- | --- | --- |
+| Firefox 162.0 | Current | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52865881596/job/163658863592) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52867085064/job/163662943133) |
+| Firefox 140.0 | Minimum | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52865881596/job/163658863756) | [Failed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52867085064/job/163662942919) |
+| Firefox 153.0 | Document identity | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52865881596/job/163658863512) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52867085064/job/163662943049) |
+| Chrome for Testing 159.0.8154.112 | Current | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52865881596/job/163658863753) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52867085064/job/163662942974) |
+| Chrome for Testing 145.0.7632.117 | Minimum | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52865881596/job/163658863621) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52867085064/job/163662942403) |
+| Edge 159.0.4402.55 | Current | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52865881596/job/163658863237) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52867085064/job/163662943073) |
+| Edge 145.0.3800.97 | Minimum | [Failed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52865881596/job/163658863679) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52867085064/job/163662943192) |
+| Edge 159.0.4402.55 | Pinned 159 | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52865881596/job/163658863546) | [Passed](https://github.com/DJW1080/Transparency-Engine/actions/runs/52867085064/job/163662943005) |
+
+#### What happened in the failed jobs
+
+- **Edge 145, run 1.** The [page summary driver](../tests/stage21.mjs#L59) stopped while checking the first pair of local images. The public log gives the assertion location and omits the underlying driver error. The same test passed three times on Linux with Edge 145.0.3800.97. The map and signed report check also passed locally on that build. The [Windows retry](https://github.com/DJW1080/Transparency-Engine/actions/runs/52865881596/job/163667463044) passed.
+- **Firefox 140, run 2.** The [saved destination exercise](../tests/stage13.py#L145) reached shutdown. The [driver](../tests/firefox.py#L167) failed while waiting up to ten seconds for Firefox to exit following a quit request. The log does not explain the delay. The [Windows retry](https://github.com/DJW1080/Transparency-Engine/actions/runs/52867085064/job/163672361515) passed.
+
+#### Timing and coverage
+
+The Edge 145 retry recorded two genuine timing warnings later in the suite. A request appeared 1 ms ahead of the receipt clock on pass 2 of the three-pass encoding test and pass 3 of the five-pass independent request test. Both comparisons returned **Inconclusive**. Each test passed on a fresh trial. A separate readiness check flagged one future or invalid start in 16 probes before the measured action. These events do not explain the earlier image check failure.
+
+All four Edge 159 jobs passed on their first attempts. Each pinned job introduced a deliberate clock error on the third pass of a five-pass comparison. Both withheld the finding, restarted with fresh test addresses and passed the five new comparisons. No unexpected timing warning appeared in those four jobs.
+
+The Windows tests open the expanded map directly. They check the memory-only default, a live finding, replay isolation and a one-day automatic signed report. Firefox 140 must omit the click association and withhold comparison verdicts because it lacks document identity. The toolbar check was separate on Linux.
+
+### Remaining checks
+
+Screen-reader review, independent testing with consenting users and measurement of real-world false positives and missed events remain open. Store review, signing and publication are separate. This kit covers the three desktop browser extensions. It excludes a system-wide monitor and a public reporting service.
 
 ## Reproduce
 
