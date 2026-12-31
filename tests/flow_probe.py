@@ -254,9 +254,10 @@ def verify(name, passes, report, received):
             assert row["pendingKeys"] == ["frameId", "start"], case
             browser_keys = ["action", "reason", "thirdParty"] if name == "firefox" else ["source"]
             assert row["snapshotKeys"] == sorted(browser_keys + [
-                "id", "time", "kind", "host", "type", "method", "chain", "hop", "mode",
+                "id", "time", "startedAt", "kind", "host", "type", "method", "chain", "hop", "mode",
                 "initiator", "initiatorSource", "outcome"
             ]), case
+            assert row["startMatches"] is True, case
             assert row["redacted"], case
         no_query_match = case in {"post", "otherEncoding", "unrelated"}
         expected = ["none"] * 3 if no_query_match else received[case]

@@ -45,6 +45,18 @@ async function checkAccess(page, popup) {
 }
 
 let stepNumber = 0;
+async function checkImages(page, count) {
+  const start = performance.now();
+  let received;
+  try {
+    received = await page.evaluate(n => request(n), count);
+    assert.deepEqual(received, Array(count).fill(true));
+  } catch (error) {
+    const loaded = Array.isArray(received) ? received.filter(ok => ok === true).length : "unknown";
+    console.error("Page summary images", loaded, "of", count, "after", Math.round(performance.now() - start), "ms");
+    throw error;
+  }
+}
 try {
   ctx.setDefaultTimeout(10000);
   const errors = [];
@@ -56,7 +68,7 @@ try {
   await page.goto(site);
   assert.equal(await page.evaluate(() => /Edg\//.test(navigator.userAgent)), edge);
   assert.equal(await worker.evaluate(() => BuildTarget.browser), edge ? "Microsoft Edge" : "Chrome");
-  assert.deepEqual(await page.evaluate(() => request(2)), [true, true]);
+  await checkImages(page, 2);
   const tabId = await worker.evaluate(async url => (await chrome.tabs.query({})).find(t => t.url === url).id, site);
   const installed = await worker.evaluate(() => chrome.runtime.getManifest().version);
   console.log(edge ? "Microsoft Edge" : "Chromium", ctx.browser().version(), "extension", installed);
@@ -76,7 +88,7 @@ try {
       if (done) break;
       const {fixture, selector, key, shot} = value;
       if (fixture === "images") {
-        assert.deepEqual(await page.evaluate(count => request(count), value.count), Array(value.count).fill(true));
+        await checkImages(page, value.count);
         continue;
       }
       if (fixture === "navigate") {

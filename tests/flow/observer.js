@@ -19,12 +19,20 @@ api.webRequest.onBeforeRequest.addListener(d => {
   // Only field names and a pass/fail result leave this test-only observer.
   const engine = config.browser === "Firefox" ? Engine : ChromeEngine;
   const page = engine.page("localhost");
+  const before = Date.now();
   engine.begin(page, d, "standard");
   const snapshot = engine.snapshot(page, "standard");
+  // Only report a boolean. Do not export the browser clock or raw event.
+  const {startedAt} = snapshot.events[0];
+  const start = Math.floor(d.timeStamp);
+  const validStart = Number.isFinite(d.timeStamp) && start > 0;
+  const startMatches = startedAt === null ? !validStart || start > before :
+    validStart && start <= Date.now() && startedAt === new Date(start).toISOString();
   const raw = JSON.stringify(snapshot);
   (events[name] ??= []).push({
     pendingKeys: Object.keys(evidence._pending || {}).sort(),
     snapshotKeys: Object.keys(snapshot.events[0]).sort(),
+    startMatches,
     redacted: !/(_request|_pending|requestId|documentId|frameId|https?:|@test|%40test)/i.test(raw) &&
       !raw.includes(url.pathname) && ![...labels.keys()].some(value => raw.includes(value)),
     method: d.method,

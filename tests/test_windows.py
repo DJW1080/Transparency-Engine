@@ -688,6 +688,17 @@ class BrowserVersionTests(unittest.TestCase):
         output.assert_not_called()
 
     @patch("builtins.print")
+    def test_fixture_counts_and_steps_exclude_private_driver_text(self, output):
+        for line in ("Page summary images 17 of 18 after 203 ms", "Page summary images unknown of 2 after 99 ms",
+                     "Live map driver step 4 after 8002 ms"):
+            report(line)
+            output.assert_called_once_with(line, flush=True)
+            output.reset_mock()
+            for other in (line + " private", line + "\nhttps://example.invalid", line.replace("after", "after -")):
+                report(other)
+            output.assert_not_called()
+
+    @patch("builtins.print")
     def test_public_report_only_forwards_known_milestones(self, output):
         for line in ("Observer failure page timeout private", "History save private",
                      "Verified Stage 15 edge destination evidence private",

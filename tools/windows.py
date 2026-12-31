@@ -156,6 +156,8 @@ def report(line):
             re.fullmatch(r"Verified Stage 15 (?:chrome|edge|firefox) destination evidence", line) or
             re.fullmatch(r"Verified Stage 14 (?:chrome|edge|firefox) destination investigation and guided undo", line) or
             re.fullmatch(r"Page summary driver step [0-9]{1,2}", line) or
+            re.fullmatch(r"Page summary images (?:unknown|[0-9]|1[0-8]) of (?:1|2|18) after [0-9]{1,6} ms", line) or
+            re.fullmatch(r"Live map driver step [1-9][0-9]{0,2} after [0-9]{1,6} ms", line) or
             re.fullmatch(r"History save (?:stored|busy|empty|error|ready|unknown)", line) or
             re.fullmatch(r"History comparison (?:open|focus|options|selectA|selectB|row|back) failed", line) or
             re.fullmatch(rf"Repeat gap {REPEAT_PASS} (?:invalid|future|boundary|late|clock)", line) or

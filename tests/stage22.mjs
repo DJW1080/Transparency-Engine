@@ -57,8 +57,12 @@ try {
   }
   if (screenshots) await mkdir(screenshots, {recursive:true});
   await popup.evaluate(review + "\nwindow.stage22 = liveMapReview(" + tabId + "); void 0");
-  while (true) {
-    const {done, value} = await popup.evaluate(() => window.stage22.next());
+  for (let step = 1; ; step++) {
+    const started = performance.now();
+    const {done, value} = await popup.evaluate(() => window.stage22.next()).catch(error => {
+      console.error("Live map driver step", step, "after", Math.round(performance.now() - started), "ms");
+      throw error;
+    });
     if (done) break;
     const {fixture, width, selector, key, shot} = value;
     if (width) await popup.setViewportSize({width, height:width >= 1000 ? 900 : 590});

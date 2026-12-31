@@ -5,6 +5,8 @@ from io import StringIO
 import json
 from pathlib import Path
 import subprocess
+import sys
+from time import monotonic
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
@@ -60,8 +62,18 @@ def firefox_check(directory, bundle, site, version, screenshots, toolbar):
             ff.navigate(f"{ff.popup_url}?tabId={tab_id}")
         frame = ff.js("return outerWidth - innerWidth")
         ff.js(review + "\nwindow.stage22 = liveMapReview(arguments[0], arguments[1])", tab_id, legacy)
+        step_number = 0
         while True:
-            step = ff.js("return window.stage22.next()")
+            step_number += 1
+            started = monotonic()
+            try:
+                step = ff.js("return window.stage22.next()")
+            except Exception:
+                # Browser exceptions may contain a page URL. Only publish
+                # the generator step and wait duration on the runner.
+                elapsed = round(1000 * (monotonic() - started))
+                print("Live map driver step", step_number, "after", elapsed, "ms", file=sys.stderr)
+                raise
             if step["done"]:
                 break
             action = step["value"]
