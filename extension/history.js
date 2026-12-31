@@ -92,24 +92,48 @@
     if (![1, 7, 30].includes(days)) throw new HistoryError("Choose a retention period.");
     const receipt = await verify(structuredClone(record));
     const added = await transact((store, rows, now) => {
+      let expires = now + days * 86400000;
       // Check after verification and inside the transaction. A stale signing
       // task cannot write after a page change or an auto-save opt-out.
       if (automatic) {
-        if (!automatic.valid() || !automatic.pageId || receipt.snapshot.investigation?.automatic !== true) {
+        if (!automatic.valid() || typeof automatic.pageId !== "string" || !automatic.pageId ||
+            receipt.snapshot.investigation?.automatic !== true) {
           throw new HistoryError("This investigation ended before it could be saved.");
         }
         const prior = rows.find(row => row.automaticPage === automatic.pageId);
         if (prior) return {result:prior.id};
+        // A follow-up includes previously retained rows. Checking inside this
+        // write transaction also covers deletion during signing or verification.
+        if (automatic.parentPage || automatic.pageId.endsWith("-action")) {
+          const parent = rows.find(row => row.automaticPage === automatic.parentPage);
+          if (!automatic.parentPage || !parent || automatic.pageId !== automatic.parentPage + "-action" ||
+              parent.receipt?.snapshot?.site !== receipt.snapshot.site) {
+            const error = new HistoryError("The original automatic report was removed or expired.");
+            error.code = "parent-removed";
+            throw error;
+          }
+          expires = Math.min(expires, parent.expires);
+        }
       }
       if (rows.some(row => row.receipt?.checkpoint === receipt.checkpoint)) {
         throw new HistoryError("This snapshot is already saved.");
       }
       if (rows.length >= 30) throw new HistoryError("History is full. Remove a snapshot before saving another.");
-      return store.add({receipt, expires:now + days * 86400000,
+      return store.add({receipt, expires,
         ...(automatic ? {automaticPage:automatic.pageId} : {})});
     });
     return added.result;
   }
+
+  // Only the background uses this index. No receipt contents or site names
+  // are sent over the change channel or stored alongside the live page.
+  const automaticPages = () => transact((_, rows) =>
+    new Map(rows.filter(r => r.automaticPage).map(r => [r.automaticPage, r.expires])));
+
+  // Check all open Inspector selections against one transaction. This only
+  // establishes presence. Reading or comparing still verifies the receipts.
+  const savedInputs = () => transact((_, rows) => rows.map(({id, expires, receipt}) =>
+    ({id, expires, checkpoint:receipt?.checkpoint})));
 
   async function read(id) {
     const row = await transact((_, rows) => rows.find(r => r.id === id));
@@ -305,6 +329,6 @@
   const remove = ids => transact((store, rows) => {
     for (const row of rows) if (ids.includes(row.id)) store.delete(row.id);
   });
-  globalThis.SnapshotHistory = Object.freeze({extension, live, save, read, list, remove,
+  globalThis.SnapshotHistory = Object.freeze({extension, live, save, read, list, remove, automaticPages, savedInputs,
     recurring, findDestination, destinationChoices, compareDestination, readMatch, validate, onChange, HistoryError});
 })();

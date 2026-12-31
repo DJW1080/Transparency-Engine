@@ -66,6 +66,14 @@ try {
       if (screenshots) await popup.screenshot({path:join(screenshots, name + "-" + shot + ".png"), fullPage:true, scale:"css"});
     } else if (fixture === "click") {
       await clickImages(page, false);
+    } else if (fixture === "quiet") {
+      await page.locator("h1").click();
+    } else if (fixture === "submit") {
+      await page.evaluate(() => {
+        const form = document.body.appendChild(document.createElement("form"));
+        form.onsubmit = event => event.preventDefault();
+        form.requestSubmit();
+      });
     } else if (fixture === "image" || fixture === "blocked") {
       assert.deepEqual(await page.evaluate(() => request(1)), [fixture === "image"]);
     } else if (fixture === "redirect") {
@@ -82,6 +90,7 @@ try {
   await popup.bringToFront();
   await popup.evaluate(review + "\nverifyAutomaticReport()");
   if (screenshots) await popup.screenshot({path:join(screenshots, name + "-automatic-report.png"), fullPage:true});
+  await popup.evaluate(review + "\nverifyComparisonInputs()");
   assert.deepEqual(errors, []);
 } finally {
   await ctx.close();

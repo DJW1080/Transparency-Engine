@@ -66,7 +66,27 @@ async function* liveMapReview(tabId, legacy = false) {
   check(originals.length === 2 && originals.every(e => e.type === "image"), "wrong fixture requests");
   check(singleClick((await state()).interactions, legacy), "unexpected click metadata");
   if (legacy) check(!visible($(storyLink)), "action associated without document identity");
-  else await until(storyReady, "missing click and image destination on the live map");
+  else {
+    await until(storyReady, "missing click and image destination on the live map");
+    check($("#actionStory strong").textContent.endsWith(" local"), "missing local action time label");
+  }
+  if (location.protocol === "moz-extension:") {
+    const {site, pageId} = await state();
+    await browser.runtime.sendMessage({type:"rule", tabId, site, pageId, host:"127.0.0.1", rule:"allow"});
+    yield press("#rulesTab");
+    await until(() => visible($("#remove-0")), "missing temporary site rule");
+    const remove = $("#remove-0"), counts = $("#counts").firstChild;
+    remove.focus();
+    // Trigger a normal popup refresh without adding a network request.
+    await browser.storage.local.set({testRuleRefresh:true});
+    await until(() => $("#counts").firstChild !== counts, "rules view did not refresh");
+    check(document.activeElement === remove, "a refresh moved focus from an unchanged site rule");
+    yield press("#remove-0");
+    await until(() => !$("#remove-0") && document.activeElement === $("#rulesTab"),
+      "keyboard removal did not return focus to Site rules");
+    await browser.storage.local.remove("testRuleRefresh");
+    yield press("#activityTab");
+  }
   for (const width of [1200, 600, 320]) {
     yield {width};
     await until(() => innerWidth === width && hosts().length === 2, "responsive map at " + width);
@@ -144,6 +164,16 @@ async function* liveMapReview(tabId, legacy = false) {
   yield press("#mapRoot");
   await until(() => shown(activity).length === 5, "missing full timeline after arrival");
 
+  let pinned;
+  if (!legacy) {
+    yield {fixture:"quiet"};
+    await until(() => visible($("#actionStory select")) && !visible($(storyLink)), "missing quiet second click");
+    const select = $("#actionStory select");
+    select.selectedIndex = 2;
+    select.dispatchEvent(new Event("change"));
+    pinned = select.value;
+    check(pinned && storyReady(), "failed to pin the earlier click");
+  }
   yield press("#mapReplay");
   await until(() => visible($("#mapPrevious")), "missing replay controls");
   check(!visible($("#autoReview")), "live investigation leaked into replay");
@@ -158,7 +188,10 @@ async function* liveMapReview(tabId, legacy = false) {
   yield press("#mapResume");
   await until(() => visible($(host)) && /4 image requests/.test($(host).innerText),
     "return to live omitted the new image");
-  if (!legacy) await until(storyReady, "return to live lost the action");
+  if (!legacy) {
+    await until(storyReady, "return to live lost the action");
+    check($("#actionStory select").value === pinned, "new traffic during replay unpinned the action");
+  }
 
   // The fixture redirects between two paths on the same host. A map that
   // deduplicates redirect steps by hostname would hide the second request.
@@ -241,6 +274,20 @@ async function* liveMapReview(tabId, legacy = false) {
   check(!all("#autoFindings li").length, "clear kept findings");
   check(!(await state()).interactions?.length && !visible($("#actionStory")) && !all(storyLink).length,
     "clear kept the click or its evidence");
+  if (!legacy) {
+    for (const [fixture, kind] of [["quiet","click"], ["submit","submit"]]) {
+      yield {fixture};
+      await until(() => visible($("#actionStory")) && !$("#clear").disabled, "cannot clear a quiet " + kind);
+      const snapshot = await state();
+      check(!snapshot.events.length && snapshot.interactions.length === 1 && snapshot.interactions[0].kind === kind &&
+        $("#inspect").disabled && $("#export").disabled, "wrong controls for a quiet " + kind);
+      yield press("#clear");
+      yield press("#confirmClear");
+      await until(() => visible($("#liveMap")) && !visible($("#actionStory")) && $("#clear").disabled,
+        "clearing a quiet " + kind + " left a marker");
+      check(!(await state()).interactions?.length, "retained a quiet " + kind);
+    }
+  }
   yield press("#autoReview summary");
   yield press("#autoSettings");
   await until(() => visible($("#autoDays")), "consent unavailable");
@@ -288,12 +335,74 @@ async function verifyAutomaticReport(legacy = false) {
   else check(story?.getClientRects().length && /click/i.test(story.innerText) && story.innerText.includes("127.0.0.1") &&
     story.scrollWidth <= story.clientWidth + 1, "missing or overflowing signed click story");
   if (!legacy) {
+    const stamp = receipt.snapshot.interactions[0].time.slice(0,19).replace("T"," ") + " UTC";
+    check(story.querySelector("strong").textContent.endsWith(stamp) &&
+      story.querySelector("option[value]:not([value=''])").textContent.endsWith(stamp),
+      "saved action and picker must agree on the UTC date and time");
     const link = story.querySelector("button[data-request-id]");
     const row = receipt.snapshot.events.findIndex(event => String(event.id) === link?.dataset.requestId) + 1;
     check(link && row > 0, "missing signed row link");
     link.click();
     await until(() => document.activeElement === $('#groups tr[data-row="' + row + '"]'), "wrong signed action row");
   }
+}
+
+// Run after the report screenshot. Retain the original A and add separate
+// signed fixtures only to this disposable profile.
+async function verifyComparisonInputs() {
+  const $ = selector => document.querySelector(selector);
+  async function until(test, reason) {
+    const end = performance.now() + 8000;
+    while (!test()) {
+      if (performance.now() >= end) throw Error(reason + " " + $("#comparisonError").textContent);
+      await new Promise(resolve => setTimeout(resolve, 40));
+    }
+  }
+  const [a] = await SnapshotHistory.list();
+  const {snapshot} = await SnapshotHistory.read(a.id);
+  if (!$("#historyPanel").hidden) $("#showHistory").click();
+  const fixture = host => Receipts.create({site:snapshot.site, events:[{
+    kind:"request", host, method:"GET", type:"image", outcome:"completed", status:200,
+    time:new Date().toISOString()
+  }]});
+  const repeat = await SnapshotHistory.save(await fixture("repeat.test"), 1);
+  const b = await SnapshotHistory.save(await fixture("b.test"), 1);
+  const file = await fixture("file.test");
+  const other = await SnapshotHistory.save(file, 1);
+  $("#compareToggle").click();
+  const select = (menu, id) => {
+    $(menu).value = String(id);
+    $(menu).dispatchEvent(new Event("change"));
+  };
+  await until(() => $("#compareSaved option[value='" + b + "']"), "missing receipt B");
+  select("#compareSaved", b);
+  $("#useComparison").click();
+  await until(() => !$("#comparisonResult").hidden, "missing comparison");
+  $("#repeatBaseline").open = true;
+  select("#baselineSaved", repeat);
+  $("#useBaseline").click();
+  await until(() => $("[data-side=Repeat]"), "missing signed repeat");
+  $("[data-side=Repeat]").click();
+  await SnapshotHistory.remove([repeat]);
+  await until(() => $("#comparisonResult").hidden && !$("#baselineSaved").value &&
+    !$("#comparisonEvidence") && Number($("#compareSaved").value) === b, "stale repeat");
+  $("#removeBaseline").click();
+  await until(() => $("[data-side=B]"), "B unavailable after removing repeat");
+  $("[data-side=B]").click();
+  await SnapshotHistory.remove([b]);
+  await until(() => $("#comparisonResult").hidden && !$("#compareSaved").value &&
+    !$("#comparisonEvidence") && !$("[data-side=B]"), "stale receipt B");
+  // A file remains independent, even when the identical save is deleted.
+  const transfer = new DataTransfer();
+  transfer.items.add(new File([JSON.stringify(file)], "test.json", {type:"application/json"}));
+  $("#compareFile").files = transfer.files;
+  $("#compareFile").dispatchEvent(new Event("change"));
+  await until(() => $("[data-side=B]"), "missing file comparison");
+  await SnapshotHistory.remove([other]);
+  await until(() => !$("#compareSaved option[value='" + other + "']"), "stale menu option");
+  if ($("#comparisonResult").hidden || !$("[data-side=B]")) throw Error("deleted save withdrew an independent file");
+  await SnapshotHistory.remove([a.id]);
+  await until(() => $("#report").hidden && $("#comparisonPanel").hidden && !$("[data-side=B]"), "stale receipt A");
 }
 
 // Run in a separate bundled extension page with the test website active.

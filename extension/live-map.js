@@ -163,12 +163,12 @@ SOFTWARE.
       page = 0;
     }
 
-    function reset() {
+    function reset({keepAction = false} = {}) {
       pause();
       replay = null;
       resetFilters();
       $("mapReports").open = false;
-      actionStory.clear();
+      if (!keepAction) actionStory.clear();
       $("autoReview").open = false;
       $("autoReview").hidden = true;
       $("autoFindings").replaceChildren();
@@ -217,7 +217,10 @@ SOFTWARE.
     root.onclick = overview;
     $("mapShowAll").onclick = () => { overview(); root.focus(); };
     $("activityTab").addEventListener("click", () => {
-      if (!returning && model && (host || replay || search.value || mode.value !== "all")) { reset(); paint(); }
+      if (!returning && model && (host || replay || search.value || mode.value !== "all")) {
+        reset({keepAction:true});
+        paint();
+      }
     });
     function choose(group) {
       pause();
@@ -305,7 +308,7 @@ SOFTWARE.
       const messages = {
         off:"Memory only", ready:"Auto-save · " + retention, pending:"Saving soon",
         next:"Auto-save on · Next page", saved:review.awaitingAction ? "Page saved · Watching for an action" : "Signed snapshot saved",
-        paused:"Auto-save paused", failed:"Could not save", full:"History full",
+        paused:"Auto-save paused", failed:"Could not save", full:"History full", removed:"Report removed or expired",
         unavailable:"Check auto-save settings"
       };
       write($("autoStatus"), messages[status] || "");
@@ -321,6 +324,7 @@ SOFTWARE.
       const note = status === "saved" ? (review.awaitingAction ?
         "The next action with a recorded request can add one more signed snapshot." : "Later changes stay live.") :
         status === "full" ? "Remove a saved report to make room for future pages." :
+        status === "removed" ? "No more automatic saves for this document. Reload to start a new investigation." :
         status === "pending" ? "Closing or leaving now cancels the save." : "";
       write($("autoScope"), [...coverage, "Checks all retained activity, regardless of filters.", scope, note].join(" ").trim());
 
@@ -488,9 +492,12 @@ SOFTWARE.
       // Replay is a prefix of the retained list, never a second history.
       // Eviction, access changes, navigation or clear invalidate its cursor.
       const replaced = fresh && state?.events?.length && (!next.events.length || next.events[0].id > state.events.at(-1).id);
-      if (replaced || !fresh || !model || fresh.pageId !== model.pageId || fresh.access !== model.access ||
-          fresh.site !== model.site || (replay && (next.events[0]?.id !== replay.first || next.events.length < replay.length))) {
-        reset();
+      const changedPage = !fresh || !model || fresh.pageId !== model.pageId || fresh.access !== model.access ||
+        fresh.site !== model.site;
+      if (changedPage || replaced || (replay && (next.events[0]?.id !== replay.first || next.events.length < replay.length))) {
+        // The action picker is independent of the replay cursor. Its render
+        // falls back to latest if the pinned marker itself has been evicted.
+        reset({keepAction:!changedPage});
       }
       state = next;
       model = fresh;
@@ -530,7 +537,7 @@ SOFTWARE.
     $("mapNext").onclick = () => { pause(); step(replay.cursor + 1); };
     $("mapCursor").oninput = e => { pause(); step(e.target.valueAsNumber); };
     $("mapResume").onclick = () => {
-      reset();
+      reset({keepAction:true});
       paint();
       $("mapReplay").focus();
     };

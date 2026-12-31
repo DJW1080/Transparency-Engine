@@ -69,7 +69,8 @@
     if (log.events.some(e => e.id <= through && (e.testHint === "skipped" || e.queryHint === "skipped"))) {
       notes.push("Some long URLs were skipped.");
     }
-    if (guide?.requests?.incomplete) notes.push("Some query values were not checked. Compare the original rows.");
+    if (guide?.checkGap) notes.push("Some query values were not checked. Compare the original rows.");
+    if (guide?.methodGap) notes.push("OTHER combines redacted HTTP methods. Equal counts can hide a change in method.");
     return notes.join(" ");
   }
 

@@ -63,15 +63,30 @@ function page({partial = false, bridgeFirst = false} = {}) {
   const trace = {id:runtime.id, url:runtime.getURL("trace.html")};
   let key;
   runtime.onMessage.fire({type:"traceInfo"}, trace, message => { key = message.key; });
-  runtime.onMessage.fire({type:"traceStart", ticket:crypto.randomUUID(), key}, trace, ok => assert(ok));
+  const ticket = crypto.randomUUID();
+  runtime.onMessage.fire({type:"traceStart", ticket, key}, trace, ok => assert(ok));
   const describe = () => [Navigator, Element].map(type => Object.getOwnPropertyDescriptors(type.prototype));
   const before = describe();
-  return {host, navigator, element, privateRect, failure, port, reports, messages, timers,
+  return {host, navigator, element, privateRect, failure, port, reports, messages, timers, ticket,
+    cancel:token => runtime.onMessage.fire({type:"traceCancel", key, ticket:token}, trace, ok => assert(ok)),
     start:watch => port.onMessage.fire({watch}), stop:() => port.onDisconnect.fire(),
     forge:detail => document.dispatchEvent(new CustomEvent(channel + "trace", {detail})),
     hide:() => document.dispatchEvent(new Event("pagehide")), expire:() => { now += 300000; },
     restored:() => assert.deepEqual(describe(), before), stacks:() => stacks, reads:() => reads};
 }
+
+test("only the pending Trace ticket can cancel its bridge before a delayed handshake", () => {
+  const p = page();
+  p.cancel(crypto.randomUUID());
+  assert(!p.port.disconnected);
+  p.cancel(p.ticket);
+  assert(p.port.disconnected);
+  p.start("geometry");
+  p.element.getBoundingClientRect();
+  assert.equal(p.messages.length, 0);
+  assert.equal(p.timers.size, 0);
+  p.restored();
+});
 
 test("all 32 watch selections preserve opt-ins and restore both prototypes", () => {
   for (let mask=0; mask<32; mask++) {

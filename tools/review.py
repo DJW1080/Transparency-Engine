@@ -18,7 +18,7 @@ def digest(source):
     return base64.b64encode(hashlib.sha256(source.encode()).digest()).decode()
 
 
-def build():
+def build(directory=ROOT / "output"):
     version = json.loads(read(EXT / "manifest.json"))["version"]
     popup = read(EXT / "popup.html")
 
@@ -27,7 +27,7 @@ def build():
         left = popup.index(start)
         return popup[left:popup.index(end, left)]
 
-    symbols = section("<svg hidden", "<header>")
+    symbols = section("<svg hidden", "<header>").rstrip()
     graph = section('<div class="map-bar">', '\n      </div>\n      <div class="map-investigation">')
     story = section('<section id="actionStory"', '\n      </div>\n      <section id="mapSelection"')
     selection = section('<section id="mapSelection"', '\n    </section>')
@@ -52,7 +52,7 @@ def build():
     if '</script' in js.lower() or '</style' in css.lower():
         raise ValueError('Unsafe embedded source')
     shield = base64.b64encode((EXT / "shield.svg").read_bytes()).decode()
-    output = ROOT / 'output' / f'Transparency-Engine-{version}-Review.html'
+    output = directory / f'Transparency-Engine-{version}-Review.html'
     output.parent.mkdir(exist_ok=True)
     output.write_text(f'''<!doctype html>
 <html lang="en-AU">

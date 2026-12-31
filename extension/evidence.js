@@ -70,6 +70,15 @@
   function pageSummary(snapshot, report) {
     const {requests, groups, signals, counts, posts, postHosts} = report;
     const warnings = RequestInspector.coverage(snapshot);
+    const chains = new Map();
+    for (const row of requests) {
+      if (!Number.isSafeInteger(row.chain) || row.chain < 1) continue;
+      if (!chains.has(row.chain)) chains.set(row.chain, []);
+      chains.get(row.chain).push(row);
+    }
+    if ([...chains.values()].some(steps => steps.length > 1 && !RequestInspector.validChain(steps))) {
+      warnings.push("Some redirect steps conflict. Those requests are shown separately without a path.");
+    }
     if (!snapshot.identificationVersion) warnings.push("Earlier receipt. Initiating hosts, endpoint matches and chain links were not recorded.");
     if (signals) warnings.push("Canvas reads appear in " + signals +
       (signals === 1 ? " separate batch." : " separate batches.") + " The receipt cannot tie them to a request.");

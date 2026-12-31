@@ -1,4 +1,4 @@
-Transparency Engine 2.0.0
+Transparency Engine 2.0.1
 Desktop review kit for Firefox, Chrome and Microsoft Edge
 
 Start here
@@ -39,17 +39,22 @@ What to look for
 The extension groups observations for up to five seconds after a click or
 submit event, ending the group at the next recorded action. It retains at most
 eight recent actions, each recorded by type and time. The detector skips
-text, field values, coordinates and keystrokes. Some reports arrive late.
+text, field values, coordinates and keystrokes. The map uses a request's
+browser start time when matching new requests to actions. It skips requests
+without a reliable start time. Some canvas reports arrive late.
 A website can also trigger a submit event. A new document resets the page.
 Timing cannot prove what caused a request, what it carried or who received it.
 
 Your privacy
-Automatic saving starts off, including on upgrade. Optional Trace watches
-require a separate start and their results stay out of signed reports.
+Automatic saving starts off on a fresh install. Upgrading from 2.0.0 keeps
+your choice. Stop & erase ends the optional Trace watch. The live map and
+any saved reports have separate controls.
 To keep reports, use Settings and privacy → Save signed reports, select 1, 7
 or 30 days and choose Apply auto-save. This applies to new or reloaded pages
 across permitted sites with full site access. If a page already has a snapshot
 before an action with a request, one more snapshot can be saved for that action.
+Removing the first report cancels any pending follow-up. A follow-up expires
+no later than the first report.
 
 Saved receipts contains up to 30 automatic and manual saves together. Signed
 reports are readable in the browser profile. They can include site names,

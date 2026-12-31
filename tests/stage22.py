@@ -78,6 +78,14 @@ def firefox_check(directory, bundle, site, version, screenshots, toolbar):
                 ff.switch(page)
                 if action["fixture"] == "click":
                     click_images(ff, pair=False)
+                elif action["fixture"] == "quiet":
+                    ff.click("h1")
+                elif action["fixture"] == "submit":
+                    ff.js("""
+                        const form = document.body.appendChild(document.createElement("form"));
+                        form.onsubmit = event => event.preventDefault();
+                        form.requestSubmit();
+                    """)
                 elif action["fixture"] in ("image", "blocked"):
                     assert ff.js("return request(1)") == [action["fixture"] == "image"]
                 elif action["fixture"] == "redirect":
@@ -100,6 +108,7 @@ def firefox_check(directory, bundle, site, version, screenshots, toolbar):
         ff.switch(popup)
         ff.js(review + "\nreturn verifyAutomaticReport(arguments[0])", legacy)
         ff.screenshot(screenshots, "automatic-report")
+        ff.js(review + "\nreturn verifyComparisonInputs()")
     print("Firefox", ff.version, "extension", installed, flush=True)
 
 

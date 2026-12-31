@@ -4,6 +4,8 @@ a {text-decoration:none}
 a:hover {text-decoration:underline}
 .line>div {min-width:0}
 #message {font-size:17px;max-width:75ch}
+#tracePrivacy {font-size:14px;line-height:1.5;color:#364d67;border-left:3px solid #99c5bf;padding-left:12px;margin:16px 0}
+#automaticStatus {display:block;color:#075447}
 #options {margin-top:24px;background:var(--soft);padding:22px 26px;border-radius:12px;border:1px solid #d6e6f7}
 fieldset {border:0;margin:0;padding:0;display:flex;gap:8px 25px;flex-wrap:wrap}
 legend {font-weight:700;margin-bottom:10px;padding:0}

@@ -2,8 +2,15 @@
 // bounded count can cross from the untrusted canvas event to the background.
 (() => {
   const runtime = (globalThis.browser ?? chrome).runtime;
-  const send = data => {
-    if (runtime?.id) runtime.sendMessage(data).catch(() => {});
+  let pageId;
+  const send = async data => {
+    if (!runtime?.id) return;
+    try {
+      const reply = await runtime.sendMessage(data);
+      if (data.type === "page") pageId = reply;
+    } catch {
+      // The extension may have been reloaded or disabled.
+    }
   };
   const topFrame = window === window.top;
   const counts = new Map();
@@ -34,6 +41,7 @@
   window.addEventListener("pagehide", e => {
     if (!e.isTrusted) return;
     active = false;
+    pageId = undefined;
     reset();
   }, true);
   window.addEventListener("pageshow", e => {
@@ -44,7 +52,8 @@
   });
   runtime.onMessage.addListener((msg, sender, reply) => {
     if (sender.id !== runtime.id || sender.tab) return;
-    if (msg?.type === "checkDocument" && topFrame) reply(true);
+    if (msg?.type === "checkDocument" && topFrame) reply(active);
+    if (msg?.type === "checkPage" && topFrame) reply(active && pageId);
     if (msg?.type === "resetCanvas") {
       reset(msg.epoch);
       reply(true);

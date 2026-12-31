@@ -13,6 +13,16 @@ const snapshot = (events, extra = {}) => ({site:"shop.test", browser:"Firefox",
   identificationVersion:1, events, ...extra});
 const describe = s => RequestEvidence.pageSummary(s, RequestInspector.summarise(s));
 
+test("contradictory chains retain the individual rows and explain the missing path", () => {
+  const first = {...image, id:1, chain:1, hop:1, status:200};
+  const last = {...first, id:2, hop:2, host:"second.test"};
+  const result = describe(snapshot([first,last]));
+  assert.match(result.warnings.join(" "), /redirect steps conflict/);
+  assert.match(result.overview, /2 request entries/);
+  const valid = describe(snapshot([{...first,outcome:"redirected",status:307},last]));
+  assert.deepEqual(valid.warnings, []);
+});
+
 test("compact source labels preserve intervening rows and numeric ranges for Inspect and print", () => {
   assert.equal(RequestEvidence.sourceRows([2]), "Row 2");
   assert.equal(RequestEvidence.sourceRows([3, 5]), "Rows 3 and 5");

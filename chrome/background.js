@@ -20,7 +20,7 @@ function invalidateRule(rule) {
 // callbacks already received by the time the browser confirms the edit.
 let startSerial = 0;
 const editedAt = new WeakMap();
-const navigation = TabNavigation.create(ChromeEngine);
+const navigation = TabNavigation.create(ChromeEngine, {tabs:chrome.tabs, pages, changed});
 const dirty = new Set();
 let mode = "standard", sessionRules = [], storageWarning = false;
 let modeWarning = false, sessionWarning = false, ruleWarning = false;
@@ -42,8 +42,11 @@ function capture(p, includeInteractions = false) {
 }
 const automatic = AutoReview.create({api:chrome, pages, changed, snapshot:p => capture(p, true),
   allowed:() => access && !storageWarning && !ruleWarning});
-let queue = Promise.all([initialise(), automatic.ready]).then(() => {
-  for (const [id, page] of pages) if (page.autoEpoch && (!page.autoResult || page.awaitingAction)) automatic.batch(id, page);
+let queue = Promise.all([initialise(), automatic.ready]).then(async () => {
+  await automatic.reconcile();
+  for (const [id, page] of pages) {
+    if (!navigation.has(id) && page.autoEpoch && (!page.autoResult || page.awaitingAction)) automatic.batch(id, page);
+  }
 });
 function run(fn) {
   const task = queue.then(fn);
@@ -73,7 +76,7 @@ async function flush() {
   for (const id of dirty) {
     if (pages.has(id)) {
       const page = pages.get(id);
-      automatic.batch(id, page);
+      if (!navigation.has(id)) automatic.batch(id, page);
       entries["page:" + id] = page;
     } else removed.push("page:" + id);
   }
@@ -248,6 +251,7 @@ chrome.tabs.onRemoved.addListener(tabId => {
 });
 chrome.tabs.onUpdated.addListener((tabId, change) => {
   if (change.url || change.status === "loading") controlRevisions.delete(tabId);
+  if (change.status === "complete") run(() => navigation.checkCompleted(tabId));
   if (change.url && !Policy.host(change.url)) run(() => { navigation.discard(tabId); forget(tabId); });
 });
 
@@ -285,8 +289,7 @@ async function observe(d, phase, serial) {
   let p = pages.get(tabId);
   if (phase === "start" && d.type === "main_frame") {
     controlRevisions.delete(tabId);
-    if (p?.autoEpoch || p?.interactions?.length) changed(tabId);
-    automatic.discard(p);
+    automatic.pause(p);
     navigation.start(d, host, mode, !access || storageWarning, automatic.epoch());
     return;
   }
@@ -299,8 +302,7 @@ async function observe(d, phase, serial) {
     if (!p || navigation.has(tabId)) p = await currentPage(tabId);
   } else if (navigation.observe(d, phase)) return;
   if (!p) return;
-  if (d.frameId === 0 && d.type !== "main_frame" && d.documentId && p.documentId &&
-      d.documentId !== p.documentId) return;
+  if (TabNavigation.conflicts(p, d)) return;
   if (phase === "start") {
     ChromeEngine.begin(p, d, mode);
     if (p.check && serial <= editedAt.get(p)) {
@@ -346,7 +348,8 @@ async function signal(msg, sender) {
     if (p.documentId !== sender.documentId) controlRevisions.delete(id);
     p.documentId = sender.documentId;
   } else if (msg.type === "interaction") {
-    if (navigation.has(id) || !automatic.interaction(p, msg, sender)) return;
+    if (!automatic.interaction(p, msg, sender)) return;
+    navigation.checkCompleted(id);
   } else {
     if (!p || msg.type !== "canvas" || (sender.frameId === 0 && p.documentId !== sender.documentId)) return;
     if (!TabNavigation.currentBatch(p,msg) || !ChromeEngine.canvas(p, host, msg.api, msg.count)) return;
@@ -449,6 +452,7 @@ async function command(msg) {
     return;
   }
   if (type === "matches") return matches(tabId);
+  if (type === "state") await automatic.reconcile();
   const p = await currentPage(tabId);
   if (type === "state") {
     if (msg.reviewProtections === true || ruleWarning) await readRules();

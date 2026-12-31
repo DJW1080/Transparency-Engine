@@ -29,6 +29,7 @@
     if (!host) return false;
     return append(p, {
       kind: "request", source: "webRequest", host, type: details.type, mode,
+      startedAt:RequestInspector.requestStart(details),
       ...RequestInspector.capture(p, details, host, "Chrome"),
       method: methods.has(details.method) ? details.method : "OTHER",
       _request: details.requestId, outcome: "unconfirmed"

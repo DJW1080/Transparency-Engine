@@ -63,7 +63,7 @@
   }
   function connect(ticket) {
     const port = runtime.connect({ name: "watch:" + ticket });
-    const session = active = {port, timer: setTimeout(stop, 4000), count: 0};
+    const session = active = {ticket, port, timer: setTimeout(stop, 4000), count: 0};
     port.onDisconnect.addListener(() => {
       void runtime.lastError;
       if (active === session) stop();
@@ -97,6 +97,10 @@
     if (msg?.type === "traceInfo") {
       reply({key, active: Boolean(active), site: location.hostname});
     } else if (msg?.type === "traceStop" && popup && msg.key === key) {
+      stop();
+      reply(true);
+    } else if (msg?.type === "traceCancel" && trace && msg.key === key && active && msg.ticket === active.ticket) {
+      // A late cancellation must never stop a newer watch on this page.
       stop();
       reply(true);
     } else if (msg?.type === "traceStart" && trace && channel && msg.key === key &&

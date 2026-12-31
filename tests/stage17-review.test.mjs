@@ -1022,6 +1022,32 @@ test("split chain and pending response respect the cut even after another hop", 
   assert.equal(document.activeElement,reviewButton(ui,"row"));
 });
 
+test("ordinary Trace discloses method redaction independently of query coverage", async () => {
+  for (const [before, after] of [["PROPFIND","REPORT"], ["REPORT","REPORT"], ["REPORT","GET"], ["GET","GET"]]) {
+    let log;
+    const {ui, start} = await trace(value => {
+      log = value;
+      assert(log.network({...request, method:before}, "start"));
+    });
+    ui.mark.onclick();
+    start({...request, requestId:"second", method:after});
+    ui.finish.onclick();
+    const result = TraceReview.compared(log.events, log.comparison);
+    const guide = TraceReview.guide(result, {});
+    assert.equal(guide.requests.incomplete, before !== "GET");
+    assert.equal(guide.requests.changed, before !== "GET" && after === "GET" ? 2 : 0);
+    assert.doesNotMatch(ui.comparisonCoverage.textContent, /query values/);
+    assert.doesNotMatch(ui.comparisonRows.textContent + ui.comparisonGuide.textContent, /PROPFIND|REPORT/);
+    if (before === "GET") {
+      assert.doesNotMatch(ui.comparisonCoverage.textContent, /OTHER/);
+      assert.match(ui.comparisonGuide.textContent, /request counts were the same/);
+    } else {
+      assert.match(ui.comparisonCoverage.textContent, /OTHER combines redacted HTTP methods/);
+      assert.doesNotMatch(ui.comparisonGuide.textContent, /request counts were the same/);
+    }
+  }
+});
+
 test("new skipped URL after Compare leaves counts fixed, missing document ID updates watch coverage", async () => {
   const {ui,start,flush} = await trace(log => log.network(request,"start"), "all", undefined, {test:true,query:true});
   ui.mark.onclick();

@@ -246,7 +246,7 @@
     if (top > 0) list.scrollTop = top + list.scrollHeight - height;
     if (focus) list.querySelector('[data-id="' + focus + '"]')?.focus({ preventScroll: true });
     $("inspect").disabled = $("export").disabled = !events.length;
-    $("clear").disabled = !site || (!events.length && !grant);
+    $("clear").disabled = !site || (!events.length && !state.interactions?.length && !grant);
     $("matches").disabled = !site;
     if (!site) switchView(false);
   }

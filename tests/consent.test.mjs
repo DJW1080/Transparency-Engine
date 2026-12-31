@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readFileSync } from "node:fs";
+import { exerciseNavigation } from "./navigation-cases.mjs";
 import "../extension/policy.js";
 import "../extension/navigation.js";
 import "../extension/identify.js";
@@ -81,7 +82,7 @@ test("Firefox keeps findings in memory until a trusted popup enables auto-save f
     await commit(browser, page.url, documentId);
     await browser.runtime.onMessage.fire({type:"interaction", kind:"click", started:Date.now(), target:"secret"},
       {id:"pilot", tab:{id:page.tabId}, frameId:0, documentId, url:page.url});
-    await before({...image, frameId:0, documentId, method:"POST", type:"xmlhttprequest"});
+    await before({...image, frameId:0, documentId, method:"POST", type:"xmlhttprequest", timeStamp:Date.now()});
     await tick(100);
     return state();
   };
@@ -706,6 +707,123 @@ test("Firefox startup waits for access without marking a complete restored page 
   const restored = await pending;
   assert.equal(restored.pageId, session["page:11"].pageId);
   assert.equal(restored.partial, false);
+});
+
+test("Firefox resumes the same investigation only when navigation leaves the document intact", t =>
+  exerciseNavigation(t, () => {
+    const {browser, before, state, saved} = firefox({}, {automaticReportsV2:{days:1, revision:"enabled"}});
+    browser.tabs.sendMessage = async (id, msg, target) =>
+      id === page.tabId && msg.type === "checkDocument" && target.frameId === 0 && target.documentId === "first";
+    const signal = (msg, documentId = "first") => browser.runtime.onMessage.fire(msg, {
+      id:"pilot", tab:{id:page.tabId}, url:page.url, frameId:0, documentId
+    });
+    return {before, state, saved, main:page, webRequest:browser.webRequest, signal};
+  }));
+
+test("Firefox without browser document IDs requires the same isolated script to confirm a download", async t => {
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const tick = async ms => {
+    t.mock.timers.tick(ms);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  const {browser, before, state, saved} = firefox({}, {automaticReportsV2:{days:1, revision:"enabled"}});
+  await before(page);
+  let receive;
+  const window = {addEventListener() {}};
+  window.top = window;
+  const runtime = {
+    id:"pilot", onMessage:{addListener(fn) { receive = fn; }},
+    sendMessage:msg => browser.runtime.onMessage.fire(msg, {
+      id:"pilot", tab:{id:page.tabId}, url:page.url, frameId:0
+    })
+  };
+  vm.runInNewContext(readFileSync(new URL("../extension/signals.js", import.meta.url), "utf8"),
+    {window, browser:{runtime}, document:{addEventListener() {}}});
+  await tick(0);
+  await before({...image, type:"xmlhttprequest", method:"POST", timeStamp:Date.now()});
+  await tick(100);
+  const original = await state();
+  assert(!original.interactionsAvailable);
+  assert.equal(original.investigation.status, "pending");
+  const slow = Promise.withResolvers();
+  let checks = 0;
+  browser.tabs.sendMessage = async (id, msg, target) => {
+    if (id !== page.tabId || target.frameId !== 0 || msg.type !== "checkPage") return;
+    if (++checks === 1) return slow.promise;
+    if (checks === 2) return "unrelated-page";
+    return new Promise(reply => receive(msg, {id:"pilot"}, reply));
+  };
+  const download = async requestId => {
+    const nav = {...page, requestId};
+    await before(nav);
+    browser.webRequest.onCompleted.fire({...nav, statusCode:200});
+    await state();
+    await tick(300);
+  };
+  await download("slow");
+  await download("newer");
+  slow.resolve(original.pageId);
+  await tick(100);
+  await tick(2200);
+  assert.equal(checks, 2);
+  assert.equal(saved.length, 0, "a stale or mismatched reply cannot resume a newer navigation");
+  browser.tabs.onUpdated.fire(page.tabId, {status:"complete"});
+  await tick(300);
+  await tick(100);
+  await tick(2200);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].pageId, original.pageId);
+  assert(!saved[0].snapshot.interactions);
+});
+
+test("an uncommitted Firefox navigation still expires a one-use grant", async () => {
+  const {browser, before, state, change} = await blockedImage();
+  await change("once");
+  assert((await state()).grant);
+  const nav = {...page, requestId:"unused"};
+  await before(nav);
+  browser.webRequest.onCompleted.fire({...nav, statusCode:204});
+  assert.equal((await state()).grant, null);
+  assert((await before({...image, requestId:"retry"})).cancel);
+});
+
+test("Firefox isolates late requests and outcomes from the current document's one-use grant", async () => {
+  for (const oldId of ["old", undefined]) {
+    const {before, browser, state, change} = firefox({}, {mode:"strict"});
+    await before(page);
+    await commit(browser, page.url, "old");
+    await before({...page, requestId:"reload"});
+    await commit(browser, page.url, oldId ? "new" : null);
+    const fresh = {...image, frameId:0, documentUrl:page.url, documentId:oldId ? "new" : undefined};
+    assert((await before(fresh)).cancel);
+    browser.webRequest.onErrorOccurred.fire({...fresh, error:"NS_ERROR_ABORT"});
+    await change("once");
+    const permitted = await state();
+    assert(permitted.grant);
+    if (oldId) {
+      const stale = {...fresh, documentId:oldId, requestId:"stale"};
+      assert((await before(stale)).cancel);
+      browser.webRequest.onErrorOccurred.fire({...stale, error:"NS_ERROR_ABORT"});
+      // A stale tab URL cannot override the active document's identity.
+      const get = browser.tabs.get;
+      browser.tabs.get = async () => ({url:"https://previous.test/"});
+      assert((await before({...stale, documentUrl:"https://previous.test/"})).cancel);
+      browser.tabs.get = get;
+      const after = await state();
+      assert.deepEqual(after.grant, permitted.grant);
+      assert.deepEqual(after.events, permitted.events);
+    }
+    const latest = {...fresh, requestId:"retry"};
+    assert(!(await before(latest)).cancel);
+    assert.equal((await state()).grant, null);
+    if (oldId) {
+      browser.webRequest.onCompleted.fire({...latest, documentId:oldId, statusCode:200});
+      assert.equal((await state()).events.at(-1).outcome, "unconfirmed");
+    }
+    browser.webRequest.onCompleted.fire({...latest, statusCode:200});
+    assert.equal((await state()).events.at(-1).outcome, "completed");
+    assert((await before({...fresh, requestId:"again"})).cancel);
+  }
 });
 
 test("Firefox keeps the active page's tab block through uncommitted, 204 and failed navigations", async () => {

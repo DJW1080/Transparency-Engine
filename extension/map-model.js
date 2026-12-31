@@ -51,13 +51,7 @@
         event?.kind !== "request" || !positive(event.chain)) return [];
     const chain = events.filter(e => e?.kind === "request" && e.chain === event.chain);
     const selected = chain.indexOf(event);
-    if (selected === -1 || chain.length < 2) return [];
-    for (const [i, step] of chain.entries()) {
-      const prev = chain[i - 1];
-      if (!positive(step.hop) || !positive(step.id) ||
-          (step.type === "main_frame") !== (event.type === "main_frame") ||
-          (prev && (prev.id >= step.id || prev.hop >= step.hop || prev.outcome !== "redirected"))) return [];
-    }
+    if (selected === -1 || chain.length < 2 || !RequestInspector.validChain(chain)) return [];
     let start = selected, end = selected;
     while (start > 0 && chain[start - 1].hop + 1 === chain[start].hop) start--;
     while (end + 1 < chain.length && chain[end].hop + 1 === chain[end + 1].hop) end++;

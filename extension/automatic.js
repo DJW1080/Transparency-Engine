@@ -31,6 +31,46 @@
     function reset() {
       for (const id of jobs.keys()) cancel(id);
     }
+    // A suspended worker can miss history broadcasts. Rebuild the small
+    // page/expiry index on startup, then invalidate it on any database change.
+    let historyIndex;
+    const savedKey = p => p.autoResult === "saved" ?
+      (p.actionSupplement ? p.pageId + "-action" : p.pageId) :
+      p.actionSupplement && !p.autoResult ? p.pageId : null;
+    function retire(tabId, p) {
+      cancel(p);
+      p.autoResult = "removed";
+      delete p.actionSupplement;
+      delete p.awaitingAction;
+      changed(tabId);
+    }
+    async function reconcile() {
+      const history = globalThis.SnapshotHistory;
+      if (!history?.automaticPages) return;
+      const saved = [];
+      for (const [tabId, p] of pages) {
+        const key = savedKey(p);
+        if (key && p.autoEpoch) saved.push({tabId, p, key});
+      }
+      if (!saved.length) return;
+      const query = historyIndex ??= history.automaticPages();
+      let entries;
+      try { entries = await query; }
+      catch {
+        if (query === historyIndex) historyIndex = undefined;
+        return; // The transactional parent check still protects every save.
+      }
+      if (query !== historyIndex) return;
+      for (const {tabId, p, key} of saved) {
+        if (pages.get(tabId) === p && savedKey(p) === key && !(entries.get(key) > Date.now())) {
+          retire(tabId, p);
+        }
+      }
+    }
+    globalThis.SnapshotHistory?.onChange?.(() => {
+      historyIndex = undefined;
+      void reconcile();
+    });
     function epoch() {
       return days && !changing && !unavailable && allowed() ? revision : null;
     }
@@ -144,7 +184,9 @@
         const record = await Receipts.create(snap);
         if (!valid() || !await current(tabId, p) || !valid()) return;
         const pageId = p.actionSupplement ? p.pageId + "-action" : p.pageId;
-        await SnapshotHistory.save(record, days, {pageId, valid});
+        await SnapshotHistory.save(record, days, {pageId, valid,
+          ...(p.actionSupplement ? {parentPage:p.pageId} : {})});
+        historyIndex = undefined;
         if (!valid()) return;
         // If a page was already saved before the user could interact,
         // allow at most one subsequent action with an observed request.
@@ -153,6 +195,7 @@
         status = "saved";
       } catch (error) {
         if (error?.message?.startsWith("History is full")) status = "full";
+        if (error?.code === "parent-removed" && valid()) retire(tabId, p);
       } finally {
         if (jobs.get(p) === job) {
           jobs.delete(p);
@@ -195,7 +238,7 @@
       delete page.awaitingAction;
       delete page.actionSupplement;
     }
-    return {ready, configure, epoch, batch, view, interaction, interactionsAvailable,
+    return {ready, configure, epoch, batch, view, interaction, interactionsAvailable, reconcile, pause:cancel,
       discard, reset, invalidate:page => results.delete(page)};
   }
   globalThis.AutoReview = Object.freeze({create});

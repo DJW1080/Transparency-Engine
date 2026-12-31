@@ -160,22 +160,44 @@
     content.lastElementChild.classList.add("decision");
   }
 
+  let renderedRules;
   function rulesView() {
     const node = $("rules");
+    const signature = JSON.stringify([state.site, state.rules.map(r => [r.host, r.rule])]);
+    if (renderedRules === signature) return;
+    renderedRules = signature;
+    const focused = node.contains(document.activeElement) && document.activeElement;
+    const previousIndex = focused ? [...node.children].indexOf(focused.parentNode) : -1;
     node.replaceChildren();
     if (!state.rules.length) {
       paragraph(node, "No saved rules here", "Open a request in Activity to block or allow its destination on this site.").className = "empty";
+      if (focused) $("rulesTab").focus({preventScroll:true});
       return;
     }
     for (const [i, entry] of state.rules.entries()) {
       const row = el("div");
       row.className = "rule";
       paragraph(row, entry.host, entry.rule === "block" ? "Block on this site" : "Allow on this site");
-      row.append(button("remove-" + i, "Remove", async () => {
-        await command("rule", { host: entry.host, rule: null });
-        await refresh();
-      }));
+      const remove = el("button", "Remove");
+      remove.id = "remove-" + i;
+      remove.dataset.host = entry.host;
+      remove.onclick = async () => {
+        // A disabled button would drop keyboard focus before reconciliation.
+        if (remove.hasAttribute("aria-disabled")) return;
+        remove.setAttribute("aria-disabled", "true");
+        try {
+          await command("rule", { host: entry.host, rule: null });
+          await refresh();
+        } catch (err) { fail(err); }
+        finally { remove.removeAttribute("aria-disabled"); }
+      };
+      row.append(remove);
       node.append(row);
+    }
+    if (focused) {
+      const same = state.rules.findIndex(r => r.host === focused.dataset.host);
+      const index = same >= 0 ? same : Math.min(previousIndex, state.rules.length - 1);
+      ($("remove-" + index) || $("rulesTab")).focus({preventScroll:true});
     }
   }
 
@@ -223,7 +245,8 @@
     }
     if (top > 0) list.scrollTop = top + list.scrollHeight - previousHeight;
     if (focused) list.querySelector('[data-id="' + focused + '"]')?.focus({ preventScroll: true });
-    $("inspect").disabled = $("clear").disabled = $("export").disabled = events.length === 0;
+    $("inspect").disabled = $("export").disabled = !events.length;
+    $("clear").disabled = !site || (!events.length && !state.interactions?.length && !grant);
     $("rulesTab").disabled = !site;
     if (!site || !$("rules").hidden) switchTab(Boolean(site));
   }

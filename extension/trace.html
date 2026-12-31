@@ -37,11 +37,17 @@
         </div>
       </div>
       <p id="message" role="status">Checking the selected page…</p>
+      <button id="cancelStart" hidden aria-describedby="message">Cancel start</button>
+      <p id="tracePrivacy">
+        <strong id="automaticStatus" role="status">Checking automatic report setting…</strong>
+        The map separately records click and form submission times on permitted pages. Signed reports can include those times.
+        <strong>Stop &amp; erase clears only this watch.</strong> Use Clear in the shield for live activity and Local history to delete saved reports.
+      </p>
       <div id="options" hidden>
         <section class="actionIntro" aria-labelledby="actionTitle">
           <div class="label">Requests only · One page</div>
           <h2 id="actionTitle">What changes when you do one thing?</h2>
-          <p id="actionInfo">Compare two quiet periods with one action on the same page. See which destinations changed. Trace never records clicks or what you type.</p>
+          <p id="actionInfo">Compare two quiet periods with one action on the same page. See which destinations changed. This comparison uses only browser requests.</p>
           <div class="controls">
             <label>Time per period
               <select id="actionDuration" autocomplete="off">
@@ -93,7 +99,7 @@
         </div>
         <p class="subtle">Trace watches only the main document of this tab. It uses your selected checks to highlight query matches and nearby read reports automatically. These checks cannot stop a site from sending information.</p>
         <div class="controls"><button id="start">Start 5-minute trace</button>
-          <span>Erased on stop, expiry, navigation or closing either tab. A URL change within a page can also end the watch.</span></div>
+          <span>This watch is erased on stop, expiry, navigation or closing either tab. A URL change within a page can also end the watch.</span></div>
       </div>
     </section>
     <section id="live" hidden aria-labelledby="liveTitle">

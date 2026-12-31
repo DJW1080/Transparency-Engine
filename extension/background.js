@@ -4,7 +4,7 @@
   "use strict";
   const urls = ["http://*/*", "https://*/*"];
   const pages = new Map();
-  const navigation = TabNavigation.create(Engine);
+  const navigation = TabNavigation.create(Engine, {tabs:browser.tabs, pages, changed});
   // Separate from the bounded timeline so clearing or evicting a page can
   // never silently remove protection. Only session storage survives suspension.
   const tabBlocks = new Map();
@@ -124,8 +124,11 @@
   const automatic = AutoReview.create({api:browser, pages, changed, snapshot:p => capture(p, true),
     allowed:() => access && settingsLoaded && sessionLoaded && !storageWarning});
   const ready = Promise.all([checkAccess(), restore(), automatic.ready]);
-  ready.then(() => {
-    for (const [id, page] of pages) if (page.autoEpoch && (!page.autoResult || page.awaitingAction)) automatic.batch(id, page);
+  ready.then(async () => {
+    await automatic.reconcile();
+    for (const [id, page] of pages) {
+      if (!navigation.has(id) && page.autoEpoch && (!page.autoResult || page.awaitingAction)) automatic.batch(id, page);
+    }
   });
   browser.permissions.onRemoved?.addListener(permissionsChanged);
   browser.permissions.onAdded?.addListener(permissionsChanged);
@@ -160,7 +163,7 @@
           if (!page) continue;
           // A suspended background may forget an unused allowance. It must
           // never restore a spent allowance, including after a failed flush.
-          automatic.batch(id, page);
+          if (!navigation.has(id)) automatic.batch(id, page);
           const { grant, ...activity } = page;
           update["page:" + id] = activity;
           const n = page.events.filter(e => e.outcome === "cancelled").length;
@@ -235,15 +238,14 @@
       // document is committed. Keep the current site's tab blocks and rules.
       controlRevisions.delete(tabId);
       clearGrant(tabId, p);
-      if (p?.autoEpoch || p?.interactions?.length) changed(tabId);
-      automatic.discard(p);
+      automatic.pause(p);
       navigation.start(details, host, mode, !access || !settingsLoaded || !sessionLoaded, automatic.epoch());
       return {cancel:false};
     }
     const top = details.frameId === 0 && Policy.host(details.documentUrl);
     const early = navigation.resource(details,p,top);
     if (early) p = early;
-    else if (!p || (top ? top !== p.site : navigation.has(tabId))) {
+    else if (!p || (!TabNavigation.conflicts(p, details) && (top ? top !== p.site : navigation.has(tabId)))) {
       try { p = await forTab(tabId); } catch { p = null; }
       // A tab lookup may lag a cached restoration. The top frame's document
       // still identifies the applicable block and saved rules. Don't apply a
@@ -251,6 +253,9 @@
       if (top && top !== p?.site) p = Engine.page(top,true);
       if (!p) return {};
     }
+    // A late top-frame request must still face the applicable protection,
+    // but cannot use a different document's grant or enter its timeline.
+    if (TabNavigation.conflicts(p, details)) p = Engine.page(top || p.site, true);
     const rule = rules.find(r => r.site === p.site && r.host === host)?.rule;
     const grant = p.grant;
     const event = Engine.begin(p, details, mode, rule, tabBlocks.get(tabId));
@@ -270,7 +275,8 @@
       if (details.tabId < 0 || details.incognito) return;
       ready.then(() => {
         if (navigation.observe(details, phase)) return;
-        if (Engine.finish(pages.get(details.tabId), details, phase)) changed(details.tabId);
+        const page = pages.get(details.tabId);
+        if (!TabNavigation.conflicts(page, details) && Engine.finish(page, details, phase)) changed(details.tabId);
       });
     }, { urls });
   }
@@ -283,6 +289,7 @@
   }));
   browser.tabs.onUpdated.addListener((id, change) => {
     if (change.url || change.status === "loading") controlRevisions.delete(id);
+    if (change.status === "complete") navigation.checkCompleted(id);
     if (change.url && !Policy.host(change.url)) ready.then(() => {
       navigation.discard(id);
       forget(id);
@@ -310,7 +317,8 @@
       if (p.documentId !== sender.documentId) controlRevisions.delete(id);
       p.documentId = sender.documentId;
     } else if (msg.type === "interaction") {
-      if (navigation.has(id) || !automatic.interaction(p, msg, sender)) return;
+      if (!automatic.interaction(p, msg, sender)) return;
+      navigation.checkCompleted(id);
     } else {
       if (!p) p = await forTab(id);
       if (!p || msg.type !== "canvas" || !TabNavigation.currentBatch(p,msg)) return;
@@ -318,6 +326,9 @@
       if (!Engine.canvas(p,host,msg.api,msg.count)) return;
     }
     changed(id);
+    // Older Firefox supplies no documentId. Only its isolated top script
+    // needs the current page ID to confirm a non-navigating download.
+    if (msg.type === "page" && !sender.documentId) return p.pageId;
   }
 
   let edits = Promise.resolve();
@@ -386,6 +397,7 @@
     }
     const reviewed = type === "removeBlock" || type === "revoke";
     if (type === "state" || reviewed) await checkAccess();
+    if (type === "state") await automatic.reconcile();
     const p = await forTab(tabId, reviewed);
     const blocks = tabBlocks.get(tabId) || [];
     if (type === "removeBlock" || type === "undoBlock") {

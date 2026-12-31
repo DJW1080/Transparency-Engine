@@ -59,11 +59,11 @@
         read.onsuccess = () => {
           if (!write) return;
           if (read.result?.version !== write.version) return reject(changed());
-          if (!write.rows.length) store.delete("book");
-          else {
-            revision = crypto.randomUUID();
-            store.put({ ...write, version: revision }, "book");
-          }
+          revision = crypto.randomUUID();
+          // Replace the book with a bare revision on clear or last removal.
+          // A pending first save must not mistake this for its initial empty
+          // state. Keep neither the key nor any mapping in the empty record.
+          store.put(write.rows.length ? { ...write, version: revision } : { version: revision }, "book");
         };
         tx.oncomplete = () => resolve(write ? revision : read.result);
         tx.onabort = () => reject(tx.error);
@@ -81,7 +81,9 @@
   async function save(siteName, address) {
     const site = host(siteName);
     const email = normalise(address);
-    const book = await transact() ?? {
+    const previous = await transact();
+    const book = previous?.rows?.length ? previous : {
+      version: previous?.version,
       key: await crypto.subtle.generateKey({ name: "HMAC", hash: "SHA-256" }, false, ["sign"]),
       rows: []
     };
@@ -108,7 +110,7 @@
   async function check(address) {
     const email = normalise(address);
     const book = await transact();
-    if (!book) return null;
+    if (!book?.rows?.length) return null;
     const tag = await tagFor(book.key, email);
     const row = book.rows.find(r => r.tag === tag);
     return row ? summary(row, book.version) : null;
@@ -151,7 +153,7 @@
 
   async function update(site, version, change) {
     const book = await transact();
-    const row = book?.rows.find(r => r.site === site);
+    const row = book?.rows?.find(r => r.site === site);
     if (!row || book.version !== version) throw changed();
     change(row, book);
     const revision = await transact(book);

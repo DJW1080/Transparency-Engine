@@ -678,9 +678,28 @@
     return parts.join(" · ");
   }
 
+  // The browser clock refers to the start of the request. The background
+  // may have been busy, so its append time is only an upper bound.
+  function requestStart({timeStamp}) {
+    if (!Number.isFinite(timeStamp) || timeStamp < 1 || Math.floor(timeStamp) > Date.now()) return null;
+    return new Date(Math.floor(timeStamp)).toISOString();
+  }
+
+  function validChain(steps) {
+    const main = steps[0]?.type === "main_frame";
+    return steps.length > 0 && steps.every((step, i) => {
+      const prev = steps[i - 1];
+      return Number.isSafeInteger(step.id) && step.id > 0 &&
+        Number.isSafeInteger(step.hop) && step.hop > 0 &&
+        (step.type === "main_frame") === main &&
+        (!prev || (prev.id < step.id && prev.hop < step.hop && prev.outcome === "redirected"));
+    });
+  }
+
   function chain(event, events) {
     if (!Number.isSafeInteger(event.chain) || event.chain < 1 || !event.hop) return "";
     const steps = events.filter(e => e.kind === "request" && e.chain === event.chain);
+    if (!validChain(steps) || !steps.some(e => e.id === event.id && e.hop === event.hop)) return "";
     if (steps.length === 1 && event.hop === 1 && event.outcome !== "redirected") return "";
     const path = [];
     let expected = 1;
@@ -731,6 +750,10 @@
       warnings.push("Partial coverage.");
     }
     if (snapshot.instrumented === false) warnings.push("Page signals unavailable.");
+    if (snapshot.interactions?.length &&
+        snapshot.events?.some(e => e?.kind === "request" && e.type !== "main_frame" && e.startedAt === null)) {
+      warnings.push("Some requests have no reliable start time and cannot be linked to actions.");
+    }
     if (snapshot.dropped) warnings.push("Older entries omitted · " + snapshot.dropped + ".");
     if ((snapshot.site && !Policy.canonicalHost(snapshot.site)) ||
         snapshot.events?.some(e => e?.kind === "request" && !Policy.canonicalHost(e.host))) {
@@ -790,6 +813,6 @@
   }
   globalThis.RequestInspector = Object.freeze({
     version: 1, navigation, capture, matchesStep, recordStage, finish, summarise, coverage, outcomes, count, explain,
-    describe, company, destinationContext, reviewGuidance, assess, context, outcome, chain, open, takePreview
+    describe, company, destinationContext, reviewGuidance, assess, context, outcome, requestStart, validChain, chain, open, takePreview
   });
 })();

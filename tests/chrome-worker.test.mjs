@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { exerciseNavigation } from "./navigation-cases.mjs";
 import "../extension/policy.js";
 import "../extension/navigation.js";
 import "../extension/identify.js";
@@ -101,6 +102,17 @@ function createWorker(options = {}) {
 }
 
 for (const [browser, policyVersion] of [["Chrome", "chrome-1"], ["Microsoft Edge", "edge-1"]]) {
+  test(browser + " resumes the same investigation only when navigation leaves the document intact", t =>
+    exerciseNavigation(t, () => {
+      const {chrome, state, saved} = createWorker({target:{browser, policyVersion}, stored:{},
+        local:{automaticReportsV2:{days:1, revision:"enabled"}}});
+      chrome.tabs.sendMessage = async (id, msg, target) =>
+        id === tab.id && msg.type === "checkDocument" && target.frameId === 0 && target.documentId === "first";
+      const signal = (msg, documentId = "first") => chrome.runtime.onMessage.fire(msg, {...script, documentId}, assert.fail);
+      const main = {tabId:tab.id, url:tab.url, type:"main_frame", method:"GET", requestId:"main"};
+      return {before:chrome.webRequest.onBeforeRequest.fire, state, saved, main, webRequest:chrome.webRequest, signal};
+    }));
+
   test(browser + " requires popup consent and a fresh revision before saving future investigations", async t => {
     t.mock.timers.enable({apis:["setTimeout"]});
     const local = {};
@@ -110,7 +122,7 @@ for (const [browser, policyVersion] of [["Chrome", "chrome-1"], ["Microsoft Edge
       await new Promise(resolve => setImmediate(resolve));
     };
     const post = documentId => chrome.webRequest.onBeforeRequest.fire({
-      tabId:tab.id, frameId:0, documentId, type:"xmlhttprequest", method:"POST",
+      tabId:tab.id, frameId:0, documentId, type:"xmlhttprequest", method:"POST", timeStamp:Date.now(),
       url:"https://other.test/private-path?secret", requestId:"post-" + documentId
     });
     post(script.documentId);

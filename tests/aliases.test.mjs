@@ -80,13 +80,54 @@ test("explicit notes, single-note removal, mapping deletion and key rotation", a
   assert.deepEqual(after.rows[0].notes, []);
   await AliasBook.remove(site, after.version);
   assert.equal(await AliasBook.check(address), null);
-  assert.equal(vault.size, 0);
+  const empty = await AliasBook.list();
+  assert.match(empty.version, /^[0-9a-f-]{36}$/);
+  assert.notEqual(empty.version, after.version);
+  assert.deepEqual([...vault.values()], [{version:empty.version}]);
   await AliasBook.save(site, address);
   assert.notEqual([...vault.values()][0].rows[0].tag, oldTag);
   await AliasBook.save("two.example", "second@example.com");
   await AliasBook.clear((await AliasBook.list()).version);
-  assert.equal(vault.size, 0);
+  const cleared = await AliasBook.list();
+  assert.match(cleared.version, /^[0-9a-f-]{36}$/);
+  assert.notEqual(cleared.version, empty.version);
+  assert.deepEqual([...vault.values()], [{version:cleared.version}]);
 });
+
+for (const removeLast of [false, true]) {
+  test("a pending first registration cannot undo " + (removeLast ? "last removal" : "Clear all"), async t => {
+    const vault = storage(t);
+    const opened = Promise.withResolvers();
+    const original = indexedDB.open;
+    let count = 0;
+    // Hold only the first writer after it has read the initially empty book.
+    indexedDB.open = () => {
+      if (++count !== 2) return original();
+      const request = {};
+      opened.resolve(() => {
+        const resumed = original();
+        resumed.onsuccess = () => {
+          request.result = resumed.result;
+          request.onsuccess();
+        };
+      });
+      return request;
+    };
+    const first = AliasBook.save(site, address);
+    const resume = await opened.promise;
+    await AliasBook.save(site, address);
+    const {version} = await AliasBook.list();
+    if (removeLast) await AliasBook.remove(site, version);
+    else await AliasBook.clear(version);
+    resume();
+    await assert.rejects(first, /changed/);
+    const empty = await AliasBook.list();
+    assert.deepEqual(empty.rows, []);
+    assert.deepEqual([...vault.values()], [{version:empty.version}]);
+    await AliasBook.save(site, address);
+    assert.equal((await AliasBook.check(address)).site, site);
+  });
+}
 
 test("a stale match or stale list cannot modify a replacement mapping", async t => {
   storage(t);

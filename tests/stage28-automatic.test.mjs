@@ -48,9 +48,11 @@ async function setup(pref = enabled) {
       if (controls.signing) await controls.signing;
       return {snapshot};
     }},
-    SnapshotHistory:{save:async (record, days, {valid,pageId}) => {
+    SnapshotHistory:{onChange:listener => { controls.notify = listener; },
+      automaticPages:async () => controls.removed ? new Map() : new Map([["page",clock+86400000]]),
+      save:async (record, days, {valid,pageId,parentPage}) => {
       if (controls.failure) throw Error(controls.failure);
-      if (valid()) stats.saved.push({days, pageId, record});
+      if (valid()) stats.saved.push({days, pageId, record, ...(parentPage && {parentPage})});
     }}
   };
   runInNewContext(source, context);
@@ -150,6 +152,7 @@ test("a delayed interaction and request add one signed supplement under a second
   x.batch();
   await x.tick(12000);
   assert.deepEqual(x.stats.saved.map(s => [s.pageId,s.days]), [["page",7],["page-action",7]]);
+  assert.equal(x.stats.saved[1].parentPage, "page");
   assert.equal(x.stats.signed, 2);
   assert.equal(x.stats.saved[0].record.snapshot.interactions, undefined);
   assert.deepEqual(x.stats.saved[1].record.snapshot.interactions, [marker]);
@@ -381,3 +384,35 @@ test("a frozen document cannot leave the report indefinitely pending", async () 
   assert.equal(x.stats.signed, 0);
   assert.equal(x.timers.size, 0);
 });
+
+for (const phase of ["waiting", "scheduled", "signing", "restored"]) {
+  test("history removal cancels a follow-up when " + phase, async () => {
+    const x = await savedPage();
+    let release;
+    if (phase === "scheduled" || phase === "signing") {
+      x.mark();
+      x.request();
+      x.batch();
+      if (phase === "signing") {
+        x.controls.signing = new Promise(resolve => { release = resolve; });
+        await x.tick(2000);
+        assert.equal(x.stats.signed, 2);
+      }
+    }
+    x.controls.removed = true;
+    if (phase === "restored") await x.auto.reconcile();
+    else x.controls.notify();
+    await wait();
+    release?.();
+    await wait();
+    assert.equal(x.view().status, "removed");
+    assert.equal(x.view().awaitingAction, false);
+    await x.tick(1000);
+    x.mark();
+    x.request();
+    x.batch();
+    await x.tick(12000);
+    assert.equal(x.stats.saved.length, 1);
+    assert.equal(x.view().status, "removed");
+  });
+}

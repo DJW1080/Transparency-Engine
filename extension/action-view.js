@@ -20,6 +20,8 @@
   }
   function create(panel, open, saved = false) {
     let selected = null, more = false, latest;
+    const displayTime = item => saved ? new Date(item.ms).toISOString().slice(0,19).replace("T"," ") + " UTC" :
+      clock.format(item.ms) + " local";
     const heading = el("div", "", "story-bar");
     const title = el("strong");
     const picker = el("select");
@@ -55,14 +57,14 @@
       if (selected && key(item) !== selected) selected = null;
       if (!panel.hasChildNodes()) panel.append(heading, stats, list, expand, note);
       panel.hidden = false;
-      title.textContent = name(item) + " · " + clock.format(item.ms);
+      title.textContent = name(item) + " · " + displayTime(item);
       picker.hidden = stories.length < 2;
       const selection = stories.map(key).join("/");
       if (picker.dataset.choices !== selection) {
         picker.dataset.choices = selection;
         const options = [new Option(saved ? "Last recorded action" : "Follow latest", "")];
         stories.slice().reverse().forEach((s,i) => {
-          options.push(new Option((stories.length-i) + " · " + name(s) + " · " + clock.format(s.ms), key(s)));
+          options.push(new Option((stories.length-i) + " · " + name(s) + " · " + displayTime(s), key(s)));
         });
         picker.replaceChildren(...options);
       }
@@ -108,7 +110,7 @@
           button.append(el("span","","story-time"),el("strong"),el("span","","story-result"),el("span","","story-basis"));
           if (!canvas) button.dataset.requestId = rowId;
         }
-        const delta = Date.parse(event.time) - item.ms;
+        const delta = Investigation.observedAt(event) - item.ms;
         const text = ["+" + delta + " ms", title, detail, hint];
         text.forEach((value,i) => {
           if (button.children[i].textContent !== value) button.children[i].textContent = value;

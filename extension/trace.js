@@ -12,6 +12,32 @@
     clock.format(time) : "Time unavailable";
   const browserName = location.protocol === "moz-extension:" ? "Firefox" : "Chrome";
   let watch, selected, timer;
+  // Read only the opt-in. The independent map can still record actions while
+  // Trace is open, but its page data and reports do not belong in this view.
+  async function showAutomaticSetting() {
+    const setting = "automaticReportsV2";
+    const status = $("automaticStatus");
+    const unknown = "Automatic report setting unavailable";
+    const display = pref => {
+      if (pref === undefined) status.textContent = "Automatic reports off";
+      else if (![0, 1, 7, 30].includes(pref?.days) || typeof pref.revision !== "string" || !pref.revision) {
+        status.textContent = unknown;
+      } else status.textContent = pref.days ?
+        "Automatic reports on · " + pref.days + (pref.days === 1 ? " day" : " days") : "Automatic reports off";
+    };
+    let changed = false;
+    try {
+      api.storage.local.onChanged.addListener(changes => {
+        if (!Object.hasOwn(changes, setting)) return;
+        changed = true;
+        display(changes[setting].newValue);
+      });
+      const data = await api.storage.local.get(setting);
+      if (!changed) display(data[setting]);
+    } catch {
+      if (!changed) status.textContent = unknown;
+    }
+  }
   const make = (tag,text) => {
     const el = document.createElement(tag);
     el.textContent = text;
@@ -680,11 +706,11 @@
     return row;
   }
 
-  function guideEntry(source, summary, groups, table, comparison, enabled) {
+  function guideEntry(source, guide, groups, table, comparison, enabled) {
     const reports = source === "reports";
     const title = reports ? "Page reports" : "Browser requests";
     const entry = document.createElement("div");
-    const {changed, firstId, reason, incomplete} = summary;
+    const {changed, firstId, reason, incomplete} = guide[source];
     const noun = reports ? "report" : "request";
     entry.append(make("h4", title));
     if (!enabled) entry.append(make("p", "Page reports were off."));
@@ -693,7 +719,8 @@
       "No browser requests were observed in either period. Some activity can be missed."));
     else if (!changed) {
       const message = make("p", "");
-      if (incomplete) message.textContent = "See the query check limits above.";
+      if (incomplete) message.textContent = guide.methodGap ?
+        "Method comparison is limited. See the coverage notes above." : "See the query check limits above.";
       else message.dataset.equality = source;
       entry.append(message);
     } else {
@@ -792,7 +819,7 @@
       ]) {
         box.hidden = !groups.length;
         table.replaceChildren(...groups.map(group => comparisonRow(group, result)));
-        $("comparisonGuide").append(guideEntry(source, guide[source], groups, table, result, source === "requests" || reports));
+        $("comparisonGuide").append(guideEntry(source, guide, groups, table, result, source === "requests" || reports));
       }
       updateCoverage(guide);
     }
@@ -1187,6 +1214,11 @@
     watch = null;
     for (const off of prior.cleanup) off();
     prior.port?.disconnect();
+    if (!prior.started && !prior.port) {
+      // The page may still be processing traceStart. Release only our ticket
+      // so an immediate retry need not wait for the bridge timeout.
+      api.tabs.sendMessage(tabId, {type:"traceCancel", ticket:prior.ticket, key}, {frameId:0}).catch(() => {});
+    }
     prior.log?.erase();
     updateDestinations();
     showTest(null);
@@ -1198,8 +1230,10 @@
     $("events").replaceChildren();
     $("details").replaceChildren();
     $("filter").value = "all";
-    for (const id of options) $(id).checked = id === "canvas";
-    $("hashTest").checked = false;
+    if (prior.started) {
+      for (const id of options) $(id).checked = id === "canvas";
+      $("hashTest").checked = false;
+    }
     $("counts").textContent = $("gaps").textContent = "";
     $("clock").textContent = "";
     $("label").textContent = "Watch off";
@@ -1209,6 +1243,7 @@
     $("options").hidden = false;
     $("site").textContent = "Trace my data";
     update();
+    if (!prior.started) $(prior.action ? "actionCheck" : prior.baseline ? "baseline" : prior.repeat ? "repeat" : "start").focus();
     checkPage(message);
   }
   const ended = () => stop("The page disconnected or changed. This trace was erased.");
@@ -1219,7 +1254,8 @@
     $("start").disabled = Boolean(watch) || !options.some(id => $(id).checked);
     $("actionCheck").disabled = $("actionDuration").disabled = Boolean(watch);
     $("baseline").disabled = $("repeat").disabled = Boolean(watch);
-    for (const id of options) $(id).disabled = Boolean(watch?.repeat);
+    for (const id of options) $(id).disabled = Boolean(watch);
+    $("cancelStart").hidden = !watch || Boolean(watch.started);
   }
   async function info() {
     if (!target) return null;
@@ -1247,9 +1283,17 @@
     const hashTest = test && $("hashTest").checked;
     const reads = canvas && email ? "both" : canvas ? "canvas" : email ? "email" : "";
     const mode = [reads, audio && "audio", device && "device", geometry && "geometry"].filter(Boolean).join("+") || "network";
-    const session = watch = {cleanup: [], until:Date.now()+300000, repeat, baseline, action, durationMs, generation:0};
+    const scope = action ? "One action · Requests only" : baseline ? "Controlled test · Requests only" :
+      repeat ? "Repeat a test · Requests only" : [canvas && "Canvas", audio && "Audio",
+      email && "Email fields", device && "Device capabilities", geometry && "Element layout", query && "URL check",
+      test && "Test address", hashTest && "SHA-256"].filter(Boolean).join(" + ");
+    const ticket = crypto.randomUUID();
+    const session = watch = {ticket, cleanup: [], until:Date.now()+300000, repeat, baseline, action, durationMs, generation:0};
     if (!action && !repeat) session.reviewOptions = {email, canvas, audio, device, geometry, query, test, hashTest};
     update();
+    $("label").textContent = "Watch pending";
+    $("message").textContent = "Starting · " + scope + (action ? " · " + durationMs / 1000 + " seconds per period" : "");
+    $("cancelStart").focus();
     const listen = (event, fn, ...args) => {
       event.addListener(fn, ...args);
       session.cleanup.push(() => event.removeListener(fn));
@@ -1258,7 +1302,6 @@
     const fail = () => {
       if (watch === session) stop("Could not attach to this page. Check website access, reload the page and reopen Trace.");
     };
-    const ticket = crypto.randomUUID();
     const timeout = setTimeout(fail, 4500);
     session.cleanup.push(() => clearTimeout(timeout));
     function tick() {
@@ -1289,11 +1332,8 @@
           session.started = true;
           clearTimeout(timeout);
           session.partial = msg.partial || !documentId;
-          $("label").textContent = action ? "Watching · One action · Requests only" :
-            baseline ? "Watching · Controlled test · Requests only" :
-            repeat ? "Watching · Repeat a test · Requests only" : "Watching · " + [canvas && "Canvas", audio && "Audio",
-            email && "Email fields", device && "Device capabilities", geometry && "Element layout", query && "URL check",
-            test && "Test address", hashTest && "SHA-256"].filter(Boolean).join(" + ");
+          $("label").textContent = "Watching · " + scope;
+          $("cancelStart").hidden = true;
           $("options").hidden = $("more").hidden = true;
           $("live").hidden = $("running").hidden = false;
           $("message").hidden = true;
@@ -1390,6 +1430,10 @@
   $("actionYes").onclick = () => confirmAction(true);
   $("actionNo").onclick = () => confirmAction(false);
   $("start").onclick = () => start(false);
+  $("cancelStart").onclick = () => {
+    if (!watch || watch.started) return;
+    stop("Start cancelled. This watch was erased.");
+  };
   $("repeat").onclick = () => start(true);
   $("baseline").onclick = () => start(true,true);
   $("selectRepeat").onclick = () => {
@@ -1461,5 +1505,6 @@
   document.addEventListener("visibilitychange", () => {
     if (watch && Date.now() >= watch.until) stop("Five minutes elapsed. The live trace was erased.");
   });
+  showAutomaticSetting();
   checkPage();
 })();

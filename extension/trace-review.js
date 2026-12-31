@@ -160,12 +160,13 @@
 
   function guide({groups, reports}, options) {
     const requests = [], pages = [];
-    let incomplete = false;
-    for (const {firstId, before, after} of groups) {
+    let checkGap = false, methodGap = false;
+    for (const {firstId, before, after, method} of groups) {
       const sides = [before, after];
       const testGap = sides.some(({test}) => test.skipped || test.unchecked || test.off);
       const queryGap = sides.some(({query}) => query.skipped || query.off);
-      if ((options.test && testGap) || (options.query && queryGap)) incomplete = true;
+      if ((options.test && testGap) || (options.query && queryGap)) checkGap = true;
+      if (method === "OTHER") methodGap = true;
 
       // A gap invalidates only that check. One-sided activity can support
       // a change in starts, never a change in matches.
@@ -189,7 +190,7 @@
     }
     // Stable sort preserves the report table order for ties.
     pages.sort((a, b) => b.difference - a.difference);
-    return {requests:summary(requests, incomplete), reports:summary(pages)};
+    return {requests:summary(requests, checkGap || methodGap), reports:summary(pages), checkGap, methodGap};
   }
 
   const nearbyMs = 5000;

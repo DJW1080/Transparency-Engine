@@ -257,6 +257,40 @@ function duringVerification(t, change) {
   }, {times:1});
 }
 
+test("follow-ups cannot retain a copied row past its original expiry", async t => {
+  const rows = await setup(t);
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const page = automaticPage();
+  const follow = {...page, parentPage:page.pageId, pageId:page.pageId+"-action"};
+  const id = await SnapshotHistory.save(await automaticReport(), 1, page);
+  const expires = rows.get(id).expires;
+  now += 300000;
+  const next = await automaticReport(2);
+  await assert.rejects(SnapshotHistory.save(next, 30, {...follow, parentPage:null}), {code:"parent-removed"});
+  const signed = await SnapshotHistory.save(next, 30, follow);
+  assert.equal(rows.get(signed).expires, expires);
+  assert.deepEqual(await SnapshotHistory.automaticPages(), new Map([[page.pageId, expires], [follow.pageId, expires]]));
+  now = expires;
+  await assert.rejects(SnapshotHistory.save(await automaticReport(3), 30, follow), {code:"parent-removed"});
+  assert.equal(rows.size, 0);
+});
+
+for (const when of ["before", "during"]) {
+  test("removal " + when + " follow-up verification leaves history empty", async t => {
+    const rows = await setup(t);
+    const page = automaticPage();
+    const id = await SnapshotHistory.save(await automaticReport(), 1, page);
+    const next = await automaticReport(2);
+    const remove = () => SnapshotHistory.remove([id]);
+    if (when === "before") await remove();
+    else duringVerification(t, remove);
+    await assert.rejects(SnapshotHistory.save(next, 1, {...page,
+      parentPage:page.pageId, pageId:page.pageId+"-action"}), {code:"parent-removed"});
+    assert.equal(rows.size, 0);
+  });
+}
+
 test("destination searches distinguish empty history, a single save and an unreadable store", async t => {
   await setup(t);
   const first = await SnapshotHistory.findDestination(destination);

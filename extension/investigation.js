@@ -18,9 +18,7 @@
   // Only browser-linked consecutive hops count. A missing first step is
   // possible after eviction. Never link across a gap or an ambiguous chain.
   function redirects(steps, suggest) {
-    const main = steps[0].type === "main_frame";
-    if (steps.some((e,i) => !positive(e.hop) || (e.type === "main_frame") !== main ||
-        (i && (e.hop <= steps[i-1].hop || steps[i-1].outcome !== "redirected")))) return;
+    if (!RequestInspector.validChain(steps)) return;
     for (let i = 1; i < steps.length; i++) {
       const from = steps[i-1], to = steps[i];
       if (to.hop === from.hop + 1 && from.host !== to.host) {
@@ -60,17 +58,27 @@
     return [...frames.values()];
   }
 
+  function stamp(value) {
+    if (!token(value) || !utc.test(value)) return NaN;
+    const ms = Date.parse(value);
+    return Number.isFinite(ms) && new Date(ms).toISOString() === value ? ms : NaN;
+  }
+
+  // Legacy receipts have only the recorded time. New captures explicitly
+  // store null for missing or incompatible clocks, never a guessed start.
+  function observedAt(row) {
+    const recorded = stamp(row?.time);
+    if (row?.kind !== "request" || !Object.hasOwn(row, "startedAt")) return recorded;
+    const start = stamp(row.startedAt);
+    return start > 0 && start <= recorded ? start : NaN;
+  }
+
   // Markers are separate from the browser's event IDs. Time only relates
   // observations within this document. Never infer a sender or a payload.
   function stories(snapshot) {
     const markers = snapshot?.interactions, events = snapshot?.events;
     if (!Array.isArray(markers) || !markers.length || markers.length > 8 ||
         !Array.isArray(events) || events.length > 200 || !Policy.canonicalHost(snapshot.site)) return [];
-    const stamp = value => {
-      if (!token(value) || !utc.test(value)) return NaN;
-      const ms = Date.parse(value);
-      return Number.isFinite(ms) && new Date(ms).toISOString() === value ? ms : NaN;
-    };
     let previous = -Infinity;
     const windows = [];
     for (const marker of markers) {
@@ -81,14 +89,16 @@
       windows.push({kind:marker.kind, time:marker.time, ms, requests:[], reports:[], links:[]});
     }
     previous = -Infinity;
-    let lastId = 0, index = -1;
+    let lastId = 0;
     for (const row of events) {
-      const ms = stamp(row?.time);
-      if (!Number.isFinite(ms) || ms < previous || !positive(row.id) || row.id <= lastId) return [];
-      previous = ms;
+      const recorded = stamp(row?.time);
+      if (!Number.isFinite(recorded) || recorded < previous || !positive(row.id) || row.id <= lastId) return [];
+      previous = recorded;
       lastId = row.id;
-      while (index + 1 < windows.length && windows[index + 1].ms <= ms) index++;
+      const ms = observedAt(row);
+      // Requests can be delivered in a different order from their starts.
       // A later marker always ends the previous interval, even on a tie.
+      const index = windows.findLastIndex(w => w.ms <= ms);
       if (index < 0 || ms - windows[index].ms > 5000 || !Policy.canonicalHost(row.host)) continue;
       const item = windows[index];
       if (row.kind === "canvas" && reads.has(row.api) && positive(row.count) && row.count <= 10000) {
@@ -202,5 +212,5 @@
     return {findings:findings.slice(0,6), total:findings.length};
   }
 
-  globalThis.Investigation = Object.freeze({analyse, stories, relevantInteractions});
+  globalThis.Investigation = Object.freeze({analyse, stories, relevantInteractions, observedAt});
 })();

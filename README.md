@@ -2,6 +2,14 @@
 
 Open the shield to see a page's network activity and canvas signals, change protection and save a signed receipt. The Firefox, Chrome and Microsoft Edge desktop pilots run locally without an account. Each browser profile has its own settings and signing key.
 
+## 2.0.1 · Desktop review
+
+[Download the review kit](output/Transparency-Engine-2.0.1-Review-Kit.zip) · [Offline examples](output/Transparency-Engine-2.0.1-Review.html) · [14 fixes and verification](docs/v2.0.1.md) · [Privacy](docs/privacy.md)
+
+A deleted automatic report can no longer be saved again by a pending follow-up. The map uses request start times to decide which requests followed a click, and active investigations survive downloads. The Trace panel explains which activity its erase control clears. Upgrading from 2.0.0 keeps your automatic saving preference.
+
+[Firefox ZIP](output/transparency-engine-2.0.1-firefox.zip) · [Chrome ZIP](output/transparency-engine-2.0.1-chrome.zip) · [Edge ZIP](output/transparency-engine-2.0.1-edge.zip). These are unsigned desktop review builds.
+
 ## 2.0.0 · Desktop review
 
 [Download the review kit](output/Transparency-Engine-2.0.0-Review-Kit.zip) · [Try the offline examples](output/Transparency-Engine-2.0.0-Review.html) · [Install and test](docs/stage-31.md) · [Privacy](docs/privacy.md)

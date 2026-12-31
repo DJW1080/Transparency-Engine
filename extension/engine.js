@@ -48,6 +48,7 @@
     const decision = Policy.decide({ host, thirdParty, mode, rule: main ? null : rule, once, tabBlock });
     return append(p, {
       kind: "request", host, thirdParty, method: ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "CONNECT", "TRACE"].includes(request.method) ? request.method : "OTHER", type: request.type,
+      startedAt:RequestInspector.requestStart(request),
       ...RequestInspector.capture(p, request, host, "Firefox"),
       mode, ...decision, outcome: "pending", _request: request.requestId
     });

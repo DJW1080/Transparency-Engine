@@ -7,8 +7,8 @@
   const sourceName = side => side === "Repeat" ? "Repeat of A" : "Receipt " + side;
   const inExtension = SnapshotHistory.extension(location.protocol);
 
-  function create({make, fmt, evidence, readFile, onOpen}) {
-    let source, sourceId, second, generation = 0, panelId = 0, expiry;
+  function create({make, fmt, evidence, readFile, checkSavedSource, onOpen}) {
+    let source, sourceId, second, generation = 0, panelId = 0, expiry, checkInputs;
     const picker = $("compareSaved");
     const baseline = $("baselineSaved");
     const repeatPanel = $("repeatBaseline");
@@ -40,6 +40,7 @@
       panelId++;
       generation++;
       clearTimeout(expiry);
+      checkInputs = null;
       panel.hidden = true;
       toggle.hidden = $("singleReceipt").hidden = false;
       toggle.setAttribute("aria-expanded", "false");
@@ -80,7 +81,7 @@
       try {
         const rows = await SnapshotHistory.list();
         if (active !== panelId) return;
-        const others = rows.filter(r => r.site && Number.isSafeInteger(r.id) && Number.isFinite(r.expires) &&
+        let others = rows.filter(r => r.site && Number.isSafeInteger(r.id) && Number.isFinite(r.expires) &&
           r.checkpoint !== source.checkpoint &&
           Policy.canonicalHost(r.site) === Policy.canonicalHost(source.snapshot.site));
         if (!others.length) return;
@@ -96,30 +97,43 @@
         $("useComparison").disabled = true;
         // Selection and panel lifetime are independent. Do not clear an
         // unrelated file comparison when a saved option disappears.
-        function checkExpiry() {
+        function prune(saved) {
           if (active !== panelId) return;
+          clearTimeout(expiry);
           const now = Date.now();
           let next = Infinity;
-          for (const row of others) {
-            if (row.expires > now) { next = Math.min(next, row.expires); continue; }
+          others = others.filter(row => {
+            const expired = row.expires <= now;
+            if (!expired && (saved === undefined || saved?.some(r => r.id === row.id &&
+                r.checkpoint === row.checkpoint && r.expires === row.expires))) {
+              next = Math.min(next, row.expires);
+              return true;
+            }
+            const reason = expired ? "expired" : saved ? "was removed or changed" : "could not be checked";
             if (Number(picker.value) === row.id) {
               generation++;
+              picker.value = "";
               resetSecond();
-              error("Receipt B expired. Choose another signed receipt.");
+              error("Receipt B " + reason + ". Choose another signed receipt.");
               $("useComparison").disabled = true;
             } else if (Number(baseline.value) === row.id) {
               generation++;
-              error("The repeat expired. Choose another receipt or remove the repeat.");
+              baseline.value = "";
+              error("The repeat " + reason + ". Choose another receipt or remove the repeat.");
               $("useBaseline").disabled = true;
             }
             picker.querySelector('option[value="' + row.id + '"]')?.remove();
             baseline.querySelector('option[value="' + row.id + '"]')?.remove();
-          }
+            return false;
+          });
           updateBaselineChoices();
           $("compareHistory").hidden = !Number.isFinite(next);
-          if (Number.isFinite(next)) expiry = setTimeout(checkExpiry, Math.min(86400000, next - now));
+          if (Number.isFinite(next)) expiry = setTimeout(prune, Math.min(86400000, next - now));
+          else checkInputs = null;
         }
-        checkExpiry();
+        checkInputs = prune;
+        // List verification may have overlapped a change notification.
+        await checkSavedSource();
       } catch {
         if (active === panelId && result.hidden) $("comparisonStatus").textContent = "History unavailable. You can still choose a file.";
       }
@@ -238,8 +252,12 @@
           readRepeat?.()
         ]);
         if (active !== generation) return;
-        if (source.checkpoint !== a.checkpoint || (!readB && second.checkpoint !== b.checkpoint)) throw new Error();
+        if (source.checkpoint !== a.checkpoint || (!readB && second.checkpoint !== b.checkpoint) ||
+            (id && picker.selectedOptions[0]?.dataset.checkpoint !== b.checkpoint) ||
+            (baseline.value && baseline.selectedOptions[0]?.dataset.checkpoint !== repeat?.checkpoint)) throw new Error();
         const data = await ReceiptComparison.compare(a,b,repeat);
+        if (active !== generation) return;
+        if (sourceId || id || baseline.value) await checkSavedSource();
         if (active !== generation) return;
         second = {checkpoint:b.checkpoint, record:id ? null : b};
         updateBaselineChoices();
@@ -297,6 +315,7 @@
       compare();
     };
     return {close, reset() { close(); source = sourceId = null; },
+      get checkInputs() { return checkInputs; },
       setSource(record,id) { source = record; sourceId = id; }};
   }
   globalThis.ComparisonView = Object.freeze({create});

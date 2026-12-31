@@ -400,7 +400,7 @@
   let fresh, destinationSource, expiryTimer, openExpiry, busy = false;
   let pendingHistory = false, historyUpdate;
   const destinations = DestinationHistoryView.create({make, fmt, evidence, redirectPaths, checkSavedSource, reference, hideHistory:() => showHistory(false)});
-  const comparison = ComparisonView.create({evidence, make, fmt, readFile, onOpen() {
+  const comparison = ComparisonView.create({evidence, make, fmt, readFile, checkSavedSource, onOpen() {
     destinations.close();
     if (!$("historyPanel").hidden) showHistory(false);
     $("historyStatus").textContent = "";
@@ -493,17 +493,21 @@
   // can be inspected but never acquires the live session's save action.
   if (!SnapshotHistory.extension(location.protocol)) return;
 
-  // A second inspector may remove the source while this page is checking it.
+  // A second inspector may remove A, B or Repeat during verification. Keep
+  // this check bound to the original receipt and comparison panel.
   async function checkSavedSource() {
     const source = destinationSource;
-    if (!source?.id) return true;
-    let present;
-    try { ({present} = await SnapshotHistory.validate(null, source)); }
-    catch { present = null; }
+    const checkInputs = comparison.checkInputs;
+    if (!source?.id && !checkInputs) return true;
+    let saved;
+    try { saved = await SnapshotHistory.savedInputs(); }
+    catch { saved = null; }
     if (source !== destinationSource) return false;
-    if (present) return true;
+    checkInputs?.(saved);
+    if (!source?.id || saved?.some(row => row.id === source.id && row.checkpoint === source.checkpoint &&
+        row.expires > Date.now())) return true;
     showHistory(false);
-    withdraw(present === false ? "The displayed receipt expired or was removed." :
+    withdraw(saved ? "The displayed receipt expired or was removed." :
       "Could not check the saved receipt. Check local storage and reopen history.");
     return false;
   }

@@ -10,15 +10,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import package
 
-CANDIDATE = "2.0.0"
-REFERENCE = "1.0.0"
-BACKGROUND = ("investigation.js", "automatic.js")
-ADDITIONS = (*BACKGROUND, "action-view.js", "action-view.css")
-# Validated 1.0.0 archives from docs/stage-27.md.
+CANDIDATE = "2.0.1"
+REFERENCE = "2.0.0"
+# Verified 2.0.0 archives from docs/stage-31.md.
 REFERENCE_SHA256 = {
-    "firefox": "dc65e9481dc1bdfdb7a593ec89637f2a461d3d5cc302830eb7ce57c8e9497b31",
-    "chrome": "8a9fd1ac592557d44243407a291a07c6d30d61f180a6b786d93399d7c2891712",
-    "edge": "cda8f6a720a2ee98f36337da896d8ad9c8d8f01e92b6bc906cc88e751b09c729",
+    "firefox": "0901a7d24b87cfab484c0f1a54a40748b98c0c0d4619a61b12c55fbbfd5fc71c",
+    "chrome": "473c69c7938f677f7893cddd8c389d9dbe27011a2a98dd2719f2bcd2e5e9be3a",
+    "edge": "2816869204c2805b1f57184a9fe08badb2f98d47ab12a608f73b61257bf55287",
 }
 
 
@@ -33,13 +31,9 @@ def verify(path, previous, expected):
         if reference.get("version") != REFERENCE:
             raise ValueError(f"Expected a {REFERENCE} reference package")
         reference["version"] = CANDIDATE
-        # Firefox loads the existing history module and the two new modules
-        # before background.js. Chromium keeps its existing worker entry point.
-        if "scripts" in reference["background"]:
-            reference["background"]["scripts"][-1:-1] = ["history.js", *BACKGROUND]
         if json.loads(archive.read("manifest.json")) != reference:
-            raise ValueError("Unexpected manifest change beyond the version and Firefox background scripts")
-        if sorted(archive.namelist()) != sorted([*prior.namelist(), *ADDITIONS]):
+            raise ValueError("Unexpected manifest change beyond the version")
+        if sorted(archive.namelist()) != sorted(prior.namelist()):
             raise ValueError(f"Unexpected change from the {REFERENCE} inventory")
     return sha256(path.read_bytes()).hexdigest()
 

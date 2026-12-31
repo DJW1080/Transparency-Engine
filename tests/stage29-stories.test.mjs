@@ -184,12 +184,12 @@ test("redacted Firefox and Chromium action reports reproduce the same source ref
   for (const engine of [Engine, ChromeEngine]) {
     const p = engine.page(site);
     const details = {url:"https://assets.test/private?secret=value", method:"GET", type:"image",
-      requestId:"real-request-id",thirdParty:true,frameId:0};
+      timeStamp:Date.now()-6000,requestId:"real-request-id",thirdParty:true,frameId:0};
     engine.begin(p,details,"standard");
     assert(engine.finish(p,{...details,statusCode:200},"complete"));
     const snapshot = engine.snapshot(p,"standard");
-    const epoch = Date.parse(snapshot.events[0].time);
-    const marker = {kind:"click",time:new Date(epoch-100).toISOString()};
+    const epoch = Date.parse(snapshot.events[0].startedAt);
+    const marker = {kind:"click",time:new Date(epoch-5000).toISOString()};
     const quiet = {kind:"submit",time:new Date(epoch+100).toISOString()};
     const live = {...snapshot, interactions:[marker,quiet]};
     const kept = relevantInteractions(live);
@@ -206,6 +206,7 @@ test("redacted Firefox and Chromium action reports reproduce the same source ref
     assert.equal(offline.investigation.findings[0].kind,"action");
     assert.equal("interactions" in snapshot,false);
     for (const mutate of [
+      snapshot => { snapshot.events[0].startedAt = snapshot.events[0].time; },
       snapshot => { snapshot.interactions[0].kind = "submit"; },
       snapshot => { snapshot.interactions[0].time = stamp(0); },
       snapshot => { delete snapshot.interactions; },
@@ -215,5 +216,49 @@ test("redacted Firefox and Chromium action reports reproduce the same source ref
       mutate(modified.snapshot);
       await assert.rejects(Receipts.verify(modified), /checkpoint/i);
     }
+  }
+});
+
+test("browser start times select the right action independently of processing order", () => {
+  const events = [99, 100, 400, 399, 5400, 5401].map((start,i) =>
+    request(i+1,6000+i,{startedAt:stamp(start)}));
+  const input = page([click(100),submit(400)], events);
+  assert.deepEqual(stories(input).map(s => ids(s.requests)), [[2,4],[3,5]]);
+  assert.deepEqual(analyse(page([click(100)],[events[0]])).findings, []);
+  for (const startedAt of [null, false, 20, stamp(6100), "broken", stamp(300).replace("Z","+00:00")]) {
+    const row = request(1,6000,{startedAt});
+    assert(Number.isNaN(Investigation.observedAt(row)));
+    assert.deepEqual(relevantInteractions(page([click(1500)],[row])), []);
+  }
+  assert.equal(Investigation.observedAt(request(1,500)), Date.parse(stamp(500)));
+});
+
+test("a completed request queued before a click creates no action finding in either engine", () => {
+  const now = Date.now();
+  const marker = {kind:"click", time:new Date(now-10).toISOString()};
+  for (const engine of [Engine, ChromeEngine]) {
+    for (const timeStamp of [now-100+0.75, null, undefined, -1, Infinity, now+60000]) {
+      const p = engine.page(site);
+      const details = {url:"https://assets.test/", method:"GET", type:"image",
+        requestId:"queued", frameId:0, thirdParty:true, timeStamp};
+      engine.begin(p,details,"standard");
+      engine.finish(p,{...details,timeStamp:now-80,statusCode:200},"complete");
+      const snap = {...engine.snapshot(p,"standard"),interactions:[marker]};
+      assert.equal(snap.events[0].startedAt, timeStamp > 0 && timeStamp < now ?
+        new Date(now-100).toISOString() : null);
+      assert.deepEqual(relevantInteractions(snap), []);
+      assert.equal(analyse(snap).total, 0);
+    }
+  }
+});
+
+test("Inspector rejects contradictory redirects and labels a genuine gap", () => {
+  const from = request(1,0,{host:"start.test",outcome:"redirected"});
+  const to = request(2,1,{chain:1,hop:2});
+  assert.equal(RequestInspector.chain(to,[from,to]), "start.test → assets.test");
+  assert.equal(RequestInspector.chain(from,[from,{...to,hop:3}]), "start.test → Missing steps → assets.test");
+  for (const [first,second] of [[{...from,outcome:"completed"},to], [from,{...to,hop:1}],
+    [from,{...to,id:1}], [from,{...to,hop:0}], [from,{...to,type:"main_frame"}], [to,from]]) {
+    for (const row of [first,second]) assert.equal(RequestInspector.chain(row,[first,second]), "");
   }
 });
